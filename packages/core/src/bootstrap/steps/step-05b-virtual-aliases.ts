@@ -85,10 +85,9 @@ function warnOrThrowAliasConflicts(
     const channel = key.slice(0, key.indexOf("/"));
 
     for (const [alias, target] of aliases) {
-      const aliasBase = alias.endsWith("/*") ? alias.slice(0, -2) : alias;
-      if (specifier !== aliasBase && !specifier.startsWith(`${aliasBase}/`)) continue;
+      if (specifier !== alias && !specifier.startsWith(`${alias}/`)) continue;
 
-      const suffix = specifier === aliasBase ? "" : specifier.slice(aliasBase.length + 1);
+      const suffix = specifier === alias ? "" : specifier.slice(alias.length + 1);
       const destination = getExistingAliasDestination(target, suffix, channel);
       if (!destination) continue;
 

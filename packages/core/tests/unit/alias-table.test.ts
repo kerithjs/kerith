@@ -311,6 +311,65 @@ describe('7.2 Tabla generada y caché de bootstrap (bootstrap/alias-table.ts)', 
       expect(getAliasRuntime().table.has('config/app')).toBe(true);
     });
 
+    it('throws ALIAS_CONFLICT in strict mode during the production fallback scan', async () => {
+      process.env.NODE_ENV = 'production';
+      writeFile(
+        'tsconfig.json',
+        JSON.stringify({
+          compilerOptions: {
+            rootDir: './src',
+            outDir: './dist',
+          },
+        }),
+      );
+      writeFile(
+        'src/config/app.config.ts',
+        `import { Config } from '@kerith/identifiers'; Config('app', () => ({}));`,
+      );
+
+      const ctx: BootstrapContext = {
+        cwd: tmpDir,
+        options: {},
+        registry: createRegistry(),
+        config: {
+          resolveAliases: true,
+          strict: true,
+          resolvedAliases: new Map([['@config', path.join(tmpDir, 'src', 'config')]]),
+        } as any,
+      };
+
+      await expect(runVirtualAliases(ctx)).rejects.toMatchObject({ code: 'ALIAS_CONFLICT' });
+    });
+
+    it('warns about alias conflicts during the development fallback scan', async () => {
+      process.env.NODE_ENV = 'development';
+      writeFile(
+        'src/config/app.config.ts',
+        `import { Config } from '@kerith/identifiers'; Config('app', () => ({}));`,
+      );
+      const warn = vi.fn();
+
+      const ctx: BootstrapContext = {
+        cwd: tmpDir,
+        options: {},
+        registry: createRegistry(),
+        config: {
+          resolveAliases: true,
+          strict: false,
+          resolvedAliases: new Map([['@config', path.join(tmpDir, 'src', 'config')]]),
+        } as any,
+        log: { warn } as any,
+      };
+
+      await runVirtualAliases(ctx);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[ALIAS_CONFLICT] User alias "@config" resolves "@config/app"'),
+        expect.objectContaining({ alias: '@config', specifier: '@config/app' }),
+      );
+      expect(getAliasRuntime().table.has('config/app')).toBe(true);
+    });
+
     it('falls back to scan and warns in production when alias-table.json is missing', async () => {
       process.env.NODE_ENV = 'production';
       writeFile(

@@ -297,7 +297,7 @@ Thrown by `createApp()` and the bootstrap pipeline at startup.
 | `DUPLICATE_MODULE` | Two modules registered with the same name |
 | `DUPLICATE_DOMAIN` | Two domains registered with the same name |
 | `CIRCULAR_DEPENDENCY` | Circular import detected during bootstrap |
-| `ALIAS_CONFLICT` | Two aliases resolve to conflicting targets |
+| `ALIAS_CONFLICT` | A user folder alias covers a virtual alias-channel specifier whose destination file exists (strict throws, non-strict warns) |
 | `ALIAS_RESERVED` | An alias key conflicts with a Kerith-reserved name |
 | `MODULE_LOAD_TIMEOUT` | A module failed to load within `moduleLoadTimeout` ms |
 | `PRELOADER_REQUIRED` | Alias hook not registered before `createApp()` |
