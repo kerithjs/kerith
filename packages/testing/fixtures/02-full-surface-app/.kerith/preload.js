@@ -4,7 +4,7 @@
 import { registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
-import { createResolveHook } from 'file:///home/kevin/Projects/KerithJS/kerith/packages/core/dist/preload/preload-hook.js';
+import { createResolveHook, initPreloadVirtualAliases } from 'file:///home/kevin/Projects/KerithJS/kerith/packages/core/dist/preload/preload-hook.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -13,9 +13,31 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@modules/health': resolve(__dirname, '../src/modules/health'),
     '@modules/catalog': resolve(__dirname, '../src/modules/catalog'),
+    '@modules/health': resolve(__dirname, '../src/modules/health'),
   },
+  aliasTable: {
+  "config/app": {
+    "src": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/app.config.ts",
+    "dist": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/dist/infrastructure/app.config.js",
+    "deps": []
+  },
+  "store/cache": {
+    "src": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/cache.store.ts",
+    "dist": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/dist/infrastructure/cache.store.js",
+    "deps": []
+  },
+  "provider/data": {
+    "src": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/data.provider.ts",
+    "dist": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/dist/infrastructure/data.provider.js",
+    "deps": []
+  },
+  "client/http": {
+    "src": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/http.client.ts",
+    "dist": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/dist/infrastructure/http.client.js",
+    "deps": []
+  }
+},
   preloaded: true,
   _version: '2.0.0-alpha.1'
 };
@@ -29,3 +51,6 @@ const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases);
 registerHooks({
   resolve: resolveHook
 });
+
+// Initialize virtual alias runtime table and register virtual hooks ({ resolve, load })
+initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, resolve(__dirname, '..'), KERITH_PRELOAD_CONFIG._version);

@@ -1,12 +1,33 @@
 {
   "version": "2.0.0-alpha.1",
+  "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-11-20T18:23:37.621Z",
+  "savedAt": "2026-12-02T01:51:27.504Z",
   "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate",
   "configHash": "ac112f50",
   "data": {
     "domains": [],
     "modules": [
+      {
+        "name": "health",
+        "dirPath": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health",
+        "indexPath": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health/index.ts",
+        "imports": [],
+        "exports": [],
+        "shared": [],
+        "options": {
+          "imports": [],
+          "exports": []
+        },
+        "id": "mod_f97e7e53",
+        "files": [
+          "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health/health.routes.ts"
+        ],
+        "identifiers": [],
+        "aliases": [],
+        "cachedSize": 243,
+        "cachedMtime": 1789854322935.5898
+      },
       {
         "name": "users",
         "dirPath": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/users",
@@ -27,26 +48,6 @@
         "aliases": [],
         "cachedSize": 761,
         "cachedMtime": 1789854322935.7397
-      },
-      {
-        "name": "health",
-        "dirPath": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health",
-        "indexPath": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health/index.ts",
-        "imports": [],
-        "exports": [],
-        "shared": [],
-        "options": {
-          "imports": [],
-          "exports": []
-        },
-        "id": "mod_f97e7e53",
-        "files": [
-          "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/validate/src/modules/health/health.routes.ts"
-        ],
-        "identifiers": [],
-        "aliases": [],
-        "cachedSize": 243,
-        "cachedMtime": 1789854322935.5898
       }
     ],
     "submodules": [],

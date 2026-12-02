@@ -1,7 +1,8 @@
 {
   "version": "2.0.0-alpha.1",
+  "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-11-20T18:23:41.292Z",
+  "savedAt": "2026-12-02T01:51:30.975Z",
   "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/05-decorators/param-query",
   "configHash": "4a13f453",
   "data": {
