@@ -7,7 +7,7 @@ file's own exports.
 
 ```ts
 // src/infrastructure/app.config.ts
-import { Config } from '@kerith/identifiers';
+import { Config } from '@kerith/app';
 
 Config('app', () => ({
   port: Number(process.env.PORT ?? 3000),
@@ -40,6 +40,10 @@ Only five alias-channel identifiers are part of the current catalog. Each one ow
 `Vault`, `Publisher`, and `Tracer` appear in some older docs but are **not** part of the
 current catalog and are not discovered by the scanner.
 
+All five identifiers use the same runtime resolution, memoization, options, and disposal
+behavior. Their distinction is semantic and organizational: choose the identifier that best
+describes the value your application exposes.
+
 ### Client vs. Store (Redis example)
 
 The distinction is about **what the value is**, not which library produced it:
@@ -47,7 +51,7 @@ The distinction is about **what the value is**, not which library produced it:
 - **`Client` — a connection/SDK handle you use directly.**
   ```ts
   // src/infrastructure/redis.client.ts
-  import { Client } from '@kerith/identifiers';
+  import { Client } from '@kerith/app';
   import { createClient } from 'redis';
 
   Client('redis', async () => {
@@ -64,7 +68,7 @@ The distinction is about **what the value is**, not which library produced it:
 - **`Store` — your own facade over Redis** (sessions, cache keys, repositories).
   ```ts
   // src/infrastructure/session.store.ts
-  import { Store } from '@kerith/identifiers';
+  import { Store } from '@kerith/app';
   import redis from '@client/redis';
 
   Store('session', () => new SessionStore(redis));
@@ -108,8 +112,8 @@ Recommended layout and naming:
   `@client/Database` — valid, but inconsistent with the convention.
 - Declarations can live anywhere under `origin`. `src/infrastructure/` and `src/config/` are
   the common choices. They do **not** need to be inside a `Module()`.
-- Import the identifier from **`@kerith/identifiers`** (canonical). `@kerith/app` re-exports the
-  same identifiers for compatibility, and both imports are accepted by the scanner.
+- In application documentation, import identifiers from **`@kerith/app`**. The scaffold imports
+  from **`@kerith/identifiers`**, which is also accepted by the scanner.
 - Renamed imports (`import { Client as K }`) are not supported in v1: the scanner emits a
   warning and skips them.
 - A name cannot be empty or contain `/` or whitespace (`INVALID_IDENTIFIER_NAME`).
@@ -157,7 +161,7 @@ Client('db', () => createPool(...), {
 | ---------- | ----------------------------------- | ------- | --------- |
 | `lazy`     | `boolean`                           | `false` | `false`: resolved eagerly during bootstrap (Step 06b). `true`: skipped at bootstrap and resolved on first import. |
 | `timeout`  | non-negative integer (ms)           | `30000` | Maximum time to await an async factory. **`0` disables the timeout.** Invalid values throw `ALIAS_INVALID`. |
-| `required` | `boolean`                           | `true`  | `true`: a factory failure is thrown — aborting bootstrap for eager aliases, or the importing module for lazy ones. `false`: the failure is logged once and `undefined` is memoized instead of throwing. |
+| `required` | `boolean` | `true`  | `true`: a factory failure is thrown — aborting bootstrap for eager aliases, or the importing module for lazy ones. `false`: the failure is logged once and `undefined` is memoized instead of throwing. This applies to `Config` too; a failed config factory does not abort bootstrap when `required: false`. |
 | `dispose`  | `(instance) => void \| Promise<void>`| —      | Cleanup on graceful shutdown. |
 
 Details that matter:
@@ -224,6 +228,9 @@ Cycles are detected in two places:
 
 `timeout` also acts as a safety net: if several keys are in flight when a factory times out, the
 `ALIAS_FACTORY_TIMEOUT` message includes the in-flight keys as a cycle hint.
+Setting `timeout: 0` disables this bound. Static cycles and cycles caught by the runtime
+re-entry guard are still detected, but a dynamic-import cycle that evades both can remain
+pending indefinitely.
 
 ---
 
@@ -253,15 +260,14 @@ For each discovered alias, `sync-types` emits a module declaration whose default
 
 Inference is best-effort: local types, default/namespace imports, and relative imports are not
 always referenceable from the generated declaration file, so those aliases fall back to
-`unknown`. **Casts may still be necessary** — this is not "complete typing", and the docs should
-not promise it.
+`unknown`. This is not complete typing; casts may still be necessary.
 
 ---
 
 ## 7. Production and tooling
 
-Development (`kerith dev`) runs `sync-preload` and `sync-tsconfig` for you. For a production
-build:
+Development (`kerith dev`) runs `sync-preload` and `sync-tsconfig` for you. Both `kerith build`
+and an explicit `kerith sync-preload` generate `.kerith/alias-table.json`. For a production build:
 
 ```bash
 kerith build

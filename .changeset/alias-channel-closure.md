@@ -10,7 +10,8 @@ docs(alias-channel): close the alias-channel gaps and align the scaffold.
 - **`@kerith/core`**: `kerith sync-types` now infers the factory return type with the TypeScript
   checker (including awaited async factories and generic factories) and falls back to `unknown`
   when a type cannot be referenced safely. It no longer emits an unusable `@kerith/app` import
-  when that module is not resolvable.
+  when that module is not resolvable. `sync-preload` and `build` generate
+  `.kerith/alias-table.json`, including compiled output paths for production.
 - **`@kerith/app`**: corrected the alias-channel documentation — the alias default export is the
   factory value (not the declaring file), `lazy`/`timeout`/`required`/`dispose` are honored, and
   only `Config`, `Client`, `Store`, `Provider`, and `Adapter` are part of the catalog. Added

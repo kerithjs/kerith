@@ -97,7 +97,12 @@ This subpath (`@kerith/core/extension`) is internal API: it is designed exclusiv
 
 ## 5. Runtime Zero and the cost model
 
-Kerith charges the cost of architecture exactly **once**, during bootstrap. After `createApp()` returns, the framework is gone: no DI container alive in memory, no proxies, no interceptors on any request path.
+Kerith performs architecture discovery and eager alias resolution during bootstrap. After
+`createApp()` returns, no DI container, proxies, or request interceptors remain alive. The
+alias runtime retains resolved instances, and Node's ESM virtual-alias hook remains registered
+for the process lifetime so later imports can still resolve. Factories marked `lazy: true` run
+on first import, which may be after bootstrap; alias resolution is not part of the per-request
+path.
 
 | Factor                       | Affects bootstrap | Affects request latency |
 | ---------------------------- | :---------------: | :---------------------: |
@@ -121,7 +126,7 @@ The ecosystem classifies every error and log into two tiers, and this classifica
 
 This distinction is the reasoning behind concrete decisions already made in the Extension API: Binding is fail-fast (`BINDING_EXECUTION_FAILED` aborts bootstrap) because a broken critical-infrastructure provider (queues, DB) shouldn't leave the app running in an inconsistent state; Schedule is fail-soft (logs and continues) because a single broken `Cron()` is an isolated user code error, not a structural failure.
 
-Alias identifiers (`Config()`, `Client()`, `Store()`, `Provider()`, `Adapter()`) are split along the same line. Structural problems detected at registration or discovery — an invalid name, a duplicate key, a circular dependency, an invalid `timeout`/`lazy`/`required` value — are `[system]` errors (`ALIAS_INVALID`, `DUPLICATE_*`, `ALIAS_CIRCULAR`). The factory itself is plain user code: the alias runtime executes it eagerly (Step 06b) or on first import (`lazy: true`) and reports its failures as the `[app]` tier (`ALIAS_FACTORY_FAILED`, `ALIAS_FACTORY_TIMEOUT`), respecting `required: false` as an opt-out from aborting bootstrap. Kerith never inspects the resolved instance — only the mechanics of resolving it. See [`docs/concepts/alias-channels.md`](./concepts/alias-channels.md) for the full contract.
+Alias identifiers (`Config()`, `Client()`, `Store()`, `Provider()`, `Adapter()`) are split along the same line. Structural problems detected at registration or discovery — an invalid name, a duplicate key, a circular dependency, an invalid `timeout`/`lazy`/`required` value — are `[system]` errors (`ALIAS_INVALID`, `DUPLICATE_*`, `ALIAS_CIRCULAR`). The factory itself is plain user code: the alias runtime executes it eagerly (Step 06b) or on first import (`lazy: true`) and reports its failures as the `[app]` tier (`ALIAS_FACTORY_FAILED`, `ALIAS_FACTORY_TIMEOUT`), respecting `required: false` as an opt-out from aborting bootstrap. Kerith executes the factory but does not validate the returned value's contents; schema and domain validation remain the application's responsibility. See [`docs/concepts/alias-channels.md`](./concepts/alias-channels.md) for the full contract.
 
 ---
 
