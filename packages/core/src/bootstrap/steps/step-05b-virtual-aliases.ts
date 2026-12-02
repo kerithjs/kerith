@@ -33,6 +33,85 @@ import {
 import { CacheManager } from "../../cache/bootstrap-cache.js";
 import { KERITH_VERSION } from "../version.js";
 import type { BootstrapContext } from "../context.js";
+import { KerithError } from "../../core/errors.js";
+
+const ALIAS_DESTINATION_EXTENSIONS = [
+  "",
+  ".ts",
+  ".js",
+  ".mts",
+  ".mjs",
+  ".cts",
+  ".cjs",
+  ".tsx",
+  ".jsx",
+  ".json",
+] as const;
+
+function getExistingAliasDestination(
+  target: string,
+  suffix: string,
+  channel: string,
+): string | undefined {
+  const basePath = path.resolve(target, suffix);
+  const candidates = [
+    ...ALIAS_DESTINATION_EXTENSIONS.map((extension) => `${basePath}${extension}`),
+    ...ALIAS_DESTINATION_EXTENSIONS.slice(1).map(
+      (extension) => `${basePath}.${channel}${extension}`,
+    ),
+    ...ALIAS_DESTINATION_EXTENSIONS.slice(1).map((extension) =>
+      path.join(basePath, `index${extension}`),
+    ),
+  ];
+
+  return candidates.find((candidate) => {
+    try {
+      return fs.statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+function warnOrThrowAliasConflicts(
+  ctx: BootstrapContext,
+  entries: Array<{ key: string }>,
+): void {
+  const aliases = ctx.config?.resolvedAliases;
+  if (!aliases?.size) return;
+
+  for (const { key } of entries) {
+    const specifier = `@${key}`;
+    const channel = key.slice(0, key.indexOf("/"));
+
+    for (const [alias, target] of aliases) {
+      const aliasBase = alias.endsWith("/*") ? alias.slice(0, -2) : alias;
+      if (specifier !== aliasBase && !specifier.startsWith(`${aliasBase}/`)) continue;
+
+      const suffix = specifier === aliasBase ? "" : specifier.slice(aliasBase.length + 1);
+      const destination = getExistingAliasDestination(target, suffix, channel);
+      if (!destination) continue;
+
+      const message =
+        `[ALIAS_CONFLICT] User alias "${alias}" resolves "${specifier}" to an existing file ` +
+        `"${destination}", which conflicts with the virtual alias "${specifier}". ` +
+        "The virtual alias takes precedence for this specifier.";
+      if (ctx.config?.strict === true) {
+        throw new KerithError(
+          "ALIAS_CONFLICT",
+          message,
+          `User alias "${alias}" points to "${target}".`,
+        );
+      }
+
+      if (ctx.log) {
+        ctx.log.warn(message, { _module: "alias", alias, specifier, destination });
+      } else {
+        console.warn(`[Kerith] ${message}`);
+      }
+    }
+  }
+}
 
 /**
  * Registers virtual alias hooks in the ESM loader and populates the static alias table.
@@ -86,6 +165,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
         }
 
         ctx.aliasScanEntries = scanEntries;
+        warnOrThrowAliasConflicts(ctx, scanEntries);
         if (tableMap.size > 0) {
           getAliasRuntime().setTable(tableMap);
         }
@@ -111,6 +191,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
             warn: warnCallback,
           });
           ctx.aliasScanEntries = scan.entries;
+          warnOrThrowAliasConflicts(ctx, scan.entries);
 
           const tableMap = new Map<string, string>();
           for (const entry of scan.entries) {
@@ -144,6 +225,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
             warn: warnCallback,
           });
           ctx.aliasScanEntries = scan.entries;
+          warnOrThrowAliasConflicts(ctx, scan.entries);
 
           const tableMap = new Map<string, string>();
           for (const entry of scan.entries) {
@@ -170,7 +252,8 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
         code === 'DUPLICATE_ALIAS_IDENTIFIER' ||
         code === 'DUPLICATE_EXTENSION_PROVIDER' ||
         code === 'ALIAS_INVALID' ||
-        code === 'ALIAS_NOT_FOUND'
+        code === 'ALIAS_NOT_FOUND' ||
+        code === 'ALIAS_CONFLICT'
       ) {
         throw err;
       }
@@ -186,4 +269,3 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
   // ── Virtual alias hooks registration ────────────────────────────────────────
   registerVirtualAliasHooks({ resolveAliases: ctx.config?.resolveAliases });
 }
-

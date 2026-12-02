@@ -251,6 +251,66 @@ describe('7.2 Tabla generada y caché de bootstrap (bootstrap/alias-table.ts)', 
       expect(runtime.table.get('client/db')).toContain('src/infra/db.client.ts');
     });
 
+    it('throws ALIAS_CONFLICT in strict mode when a user alias resolves to an existing channel file', async () => {
+      const sourceFile = writeFile(
+        'src/config/app.config.ts',
+        `import { Config } from '@kerith/identifiers'; Config('app', () => ({}));`,
+      );
+      writeAliasTableFile(tmpDir, {
+        version: KERITH_VERSION,
+        entries: {
+          'config/app': { src: sourceFile, deps: [] },
+        },
+      });
+
+      const ctx: BootstrapContext = {
+        cwd: tmpDir,
+        options: {},
+        registry: createRegistry(),
+        config: {
+          resolveAliases: true,
+          strict: true,
+          resolvedAliases: new Map([['@config', path.join(tmpDir, 'src', 'config')]]),
+        } as any,
+      };
+
+      await expect(runVirtualAliases(ctx)).rejects.toMatchObject({ code: 'ALIAS_CONFLICT' });
+    });
+
+    it('warns about an existing user-alias destination in non-strict mode', async () => {
+      const sourceFile = writeFile(
+        'src/config/app.config.ts',
+        `import { Config } from '@kerith/identifiers'; Config('app', () => ({}));`,
+      );
+      writeAliasTableFile(tmpDir, {
+        version: KERITH_VERSION,
+        entries: {
+          'config/app': { src: sourceFile, deps: [] },
+        },
+      });
+      const warn = vi.fn();
+
+      const ctx: BootstrapContext = {
+        cwd: tmpDir,
+        options: {},
+        registry: createRegistry(),
+        config: {
+          resolveAliases: true,
+          strict: false,
+          resolvedAliases: new Map([['@config', path.join(tmpDir, 'src', 'config')]]),
+        } as any,
+        log: { warn } as any,
+      };
+
+      await runVirtualAliases(ctx);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[ALIAS_CONFLICT] User alias "@config" resolves "@config/app"'),
+        expect.objectContaining({ alias: '@config', specifier: '@config/app' }),
+      );
+      expect(getAliasRuntime().table.has('config/app')).toBe(true);
+    });
+
     it('falls back to scan and warns in production when alias-table.json is missing', async () => {
       process.env.NODE_ENV = 'production';
       writeFile(

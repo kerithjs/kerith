@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import {
   computeDistPath,
@@ -317,6 +318,55 @@ Client('db', () => ({ connected: true }));
   });
 
   describe('Top-level import before createApp & independence from activateAliasResolver', () => {
+    it('gives virtual aliases precedence over a registered user-alias hook', () => {
+      const physicalFile = path.join(tmpDir, 'src', 'config', 'app.js');
+      fs.mkdirSync(path.dirname(physicalFile), { recursive: true });
+      fs.writeFileSync(physicalFile, `export default { source: 'physical' };`);
+
+      const preloadHookUrl = pathToFileURL(
+        path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js'),
+      ).href;
+      const runtimeUrl = pathToFileURL(
+        path.resolve(import.meta.dirname, '../../dist/index.js'),
+      ).href;
+      const script = `
+import { registerHooks } from 'node:module';
+import { initPreloadVirtualAliases } from ${JSON.stringify(preloadHookUrl)};
+import { getAliasRuntime } from ${JSON.stringify(runtimeUrl)};
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@config/app') {
+      return { shortCircuit: true, url: ${JSON.stringify(pathToFileURL(physicalFile).href)} };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const runtime = getAliasRuntime();
+runtime.declare({
+  prefix: 'config',
+  name: 'app',
+  filePath: ${JSON.stringify(physicalFile)},
+  factory: () => ({ source: 'virtual' }),
+});
+initPreloadVirtualAliases(
+  { 'config/app': { src: ${JSON.stringify(physicalFile)}, deps: [] } },
+  ${JSON.stringify(tmpDir)},
+  ${JSON.stringify(KERITH_VERSION)},
+);
+const imported = await import('@config/app');
+console.log(JSON.stringify(imported.default));
+`;
+
+      const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+
+      expect(stdout.trim()).toBe('{"source":"virtual"}');
+    });
+
     it('allows alias resolution before createApp runs and remains functional after activateAliasResolver', async () => {
       // 1. Simulate declaring file
       const configFile = path.join(tmpDir, 'app.config.ts');

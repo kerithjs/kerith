@@ -211,6 +211,12 @@ interface AliasProvider {
 >
 > On graceful shutdown, `dispose(instance)` runs once per resolved alias in reverse resolution order (LIFO), with a 5000 ms budget per alias. A failing or timed-out `dispose` is logged and does not stop the remaining disposals. Aliases that never resolved an instance (lazy and never imported, or failed) are never disposed.
 
+#### Alias-channel and user-alias precedence
+
+User folder aliases such as `@config` remain valid; channel prefixes are not reserved. If a user alias covers a virtual channel specifier and its mapped destination exists, Kerith reports `ALIAS_CONFLICT`: it throws in strict mode and warns otherwise. For example, `@config: './src/config'` conflicts with `Config('app')` in `src/config/app.config.ts` when that file is a physical destination for `@config/app`.
+
+For keys present in the alias table, the virtual alias hook wins over the user folder-alias hook. Kerith registers it later, so Node's LIFO hook ordering resolves `import config from '@config/app'` to the alias-channel instance. Other specifiers covered by the folder alias continue to resolve physically.
+
 #### Middleware
 
 Registers request/response processing middleware. Identifiers: `Guard`, `RateLimit`, `Firewall`, `Middleware`, `Interceptor`, `Pipe`, `Filter`, `Webhook`.

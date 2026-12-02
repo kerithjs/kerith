@@ -76,6 +76,6 @@ describe('RESERVED_ALIASES', () => {
   it('contains @modules and @shared', () => {
     expect(RESERVED_ALIASES).toContain('@modules');
     expect(RESERVED_ALIASES).toContain('@shared');
+    expect(RESERVED_ALIASES).not.toContain('@config');
   });
 });
-
