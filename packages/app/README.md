@@ -25,7 +25,7 @@ declare module '@kerith/app' {
 }
 ```
 
-Generated alias declarations use the configured type when present and `unknown` otherwise.
+Generated alias declarations use the configured type when present. Otherwise, `kerith sync-types` infers the factory return type with the TypeScript checker and falls back to `unknown` when it cannot. Inference is not complete for every factory or dependency, so casts may still be necessary.
 
 **Provider Interface:**
 ```typescript
@@ -324,4 +324,3 @@ class ItemsController {
 ## Version
 
 Current version: v2.0.0-alpha.2
-

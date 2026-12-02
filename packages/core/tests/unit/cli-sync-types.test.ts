@@ -26,7 +26,27 @@ describe('CLI: sync-types', () => {
     );
     fs.writeFileSync(
       path.join(clientDir, 'db.client.ts'),
-      `import { Client } from '@kerith/identifiers'; Client('db', () => ({}));`,
+      `import { Client } from '@kerith/identifiers'; declare const factory: () => unknown; Client('db', factory);`,
+    );
+
+    const appTypesDir = path.join(tmpDir, 'node_modules', '@kerith', 'app');
+    fs.mkdirSync(appTypesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(appTypesDir, 'index.d.ts'),
+      'export interface KerithAliasTypes {}\n',
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        include: ['src/**/*'],
+      }),
     );
 
     const count = await generateAliasTypes({ origin: 'src' }, tmpDir);
@@ -42,8 +62,8 @@ describe('CLI: sync-types', () => {
     expect(count).toBe(2);
     expect(declarations).toContain('declare module "@config/app"');
     expect(declarations).toContain('declare module "@client/db"');
-    expect(declarations.match(/KerithAliasTypes\["config\/app"\]/g)).toHaveLength(1);
-    expect(declarations.match(/KerithAliasTypes\["client\/db"\]/g)).toHaveLength(1);
+    expect(declarations.match(/KerithAliasTypes extends Record<"config\/app", infer Explicit>/g)).toHaveLength(1);
+    expect(declarations.match(/KerithAliasTypes extends Record<"client\/db", infer Explicit>/g)).toHaveLength(1);
     expect(declarations.match(/const alias: AliasType;/g)).toHaveLength(2);
     expect(sourceReference).toContain(
       '/// <reference path="../.kerith/types/aliases.d.ts" />',
@@ -56,12 +76,6 @@ describe('CLI: sync-types', () => {
   export function Client(name: string, factory: () => unknown): void;
 }
 `,
-    );
-    const appTypesDir = path.join(tmpDir, 'node_modules', '@kerith', 'app');
-    fs.mkdirSync(appTypesDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(appTypesDir, 'index.d.ts'),
-      'export interface KerithAliasTypes {}\n',
     );
     fs.writeFileSync(
       path.join(tmpDir, 'src', 'kerith-alias-types.d.ts'),
@@ -82,19 +96,6 @@ const fallback: string = db;
 void port;
 void fallback;
 `,
-    );
-    fs.writeFileSync(
-      path.join(tmpDir, 'tsconfig.json'),
-      JSON.stringify({
-        compilerOptions: {
-          target: 'ES2022',
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          noEmit: true,
-          skipLibCheck: true,
-        },
-        include: ['src/**/*'],
-      }),
     );
     const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
     const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
@@ -151,5 +152,303 @@ void fallback;
     expect(
       fs.readFileSync(path.join(tmpDir, 'apps', 'api', 'kerith-env.d.ts'), 'utf8'),
     ).toContain('../../.kerith/types/aliases.d.ts');
+  });
+
+  it('infers imported factory return types in a project with more than 200 source files', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-sync-types-large-'));
+    const sourceDir = path.join(tmpDir, 'src');
+    const clientDir = path.join(sourceDir, 'client');
+    const typesDir = path.join(sourceDir, 'types');
+    fs.mkdirSync(clientDir, { recursive: true });
+    fs.mkdirSync(typesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(clientDir, 'db.client.ts'),
+      `import { Client } from '@kerith/identifiers';
+import type { Pool } from 'pg';
+declare const pool: Pool;
+Client('db', async () => pool);
+`,
+    );
+    fs.writeFileSync(
+      path.join(typesDir, 'pg.d.ts'),
+      `declare module 'pg' {
+  export interface Pool {
+    query(sql: string): Promise<void>;
+  }
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-identifiers.d.ts'),
+      `declare module '@kerith/identifiers' {
+  export function Client<T>(name: string, factory: () => T | Promise<T>): void;
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-app.d.ts'),
+      `declare module '@kerith/app' {
+  export interface KerithAliasTypes {}
+}
+`,
+    );
+    for (let index = 0; index < 205; index++) {
+      fs.writeFileSync(
+        path.join(sourceDir, `module-${index}.ts`),
+        `export const module${index} = ${index};\n`,
+      );
+    }
+    fs.writeFileSync(
+      path.join(sourceDir, 'consumer.ts'),
+      `import db from '@client/db';
+const query: (sql: string) => Promise<void> = db.query;
+void query;
+`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        include: ['src/**/*'],
+      }),
+    );
+
+    const startedAt = performance.now();
+    await generateAliasTypes({ origin: 'src' }, tmpDir);
+    const elapsedMs = performance.now() - startedAt;
+    const declarations = fs.readFileSync(
+      path.join(tmpDir, '.kerith', 'types', 'aliases.d.ts'),
+      'utf8',
+    );
+
+    expect(declarations).toContain(`declare module "@client/db"`);
+    expect(declarations).toContain(`import("pg").Pool`);
+    expect(elapsedMs).toBeGreaterThan(0);
+
+    const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
+    const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+    expect(parsedConfig.fileNames.length).toBeGreaterThan(200);
+    console.info(
+      `sync-types inference benchmark: ${parsedConfig.fileNames.length} TypeScript files in ${elapsedMs.toFixed(1)} ms`,
+    );
+    const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+    const errors = ts.getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    expect(errors).toEqual([]);
+  });
+
+  it('falls back to unknown for local types and default imports instead of emitting unresolved names', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-sync-types-fallback-'));
+    const sourceDir = path.join(tmpDir, 'src');
+    fs.mkdirSync(path.join(sourceDir, 'client'), { recursive: true });
+    fs.mkdirSync(path.join(sourceDir, 'types'), { recursive: true });
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-identifiers.d.ts'),
+      `declare module '@kerith/identifiers' {
+  export function Client<T>(name: string, factory: () => T | Promise<T>): void;
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'types', 'redis.d.ts'),
+      `declare module 'redis' {
+  export default class RedisClient { get(key: string): Promise<string>; }
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'client', 'db.client.ts'),
+      `import { Client } from '@kerith/identifiers';
+interface LocalPool { query(sql: string): Promise<void>; }
+declare const pool: LocalPool;
+Client('db', async () => pool);
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'client', 'redis.client.ts'),
+      `import { Client } from '@kerith/identifiers';
+import Redis from 'redis';
+Client('redis', () => new Redis());
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'consumer.ts'),
+      `import db from '@client/db';
+import redis from '@client/redis';
+const a: string = db;
+const b: string = redis;
+void a;
+void b;
+`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+        },
+        include: ['src/**/*'],
+      }),
+    );
+
+    await generateAliasTypes({ origin: 'src' }, tmpDir);
+    const declarations = fs.readFileSync(
+      path.join(tmpDir, '.kerith', 'types', 'aliases.d.ts'),
+      'utf8',
+    );
+
+    expect(declarations.match(/type AliasType = unknown;/g)).toHaveLength(2);
+    expect(declarations).not.toContain("@kerith/app");
+
+    const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
+    const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+    const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+    const errors = ts.getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    expect(errors).toEqual([
+      "Type 'unknown' is not assignable to type 'string'.",
+      "Type 'unknown' is not assignable to type 'string'.",
+    ]);
+  });
+
+  it('falls back to unknown for types imported through relative paths', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-sync-types-relative-'));
+    const sourceDir = path.join(tmpDir, 'src');
+    fs.mkdirSync(path.join(sourceDir, 'client'), { recursive: true });
+    fs.mkdirSync(path.join(sourceDir, 'types'), { recursive: true });
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-identifiers.d.ts'),
+      `declare module '@kerith/identifiers' {
+  export function Client<T>(name: string, factory: () => T | Promise<T>): void;
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'types', 'local.ts'),
+      `export interface RelType { value: number }\n`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'client', 'rel.client.ts'),
+      `import { Client } from '@kerith/identifiers';
+import type { RelType } from '../types/local';
+declare const rel: RelType;
+Client('rel', () => rel);
+`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+        },
+        include: ['src/**/*'],
+      }),
+    );
+
+    await generateAliasTypes({ origin: 'src' }, tmpDir);
+    const declarations = fs.readFileSync(
+      path.join(tmpDir, '.kerith', 'types', 'aliases.d.ts'),
+      'utf8',
+    );
+
+    expect(declarations).toContain('type AliasType = unknown;');
+    expect(declarations).not.toContain('RelType');
+
+    const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
+    const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+    const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+    const errors = ts.getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    expect(errors).toEqual([]);
+  });
+
+  it('type-checks explicit and inferred aliases without skipLibCheck', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-sync-types-strict-'));
+    const sourceDir = path.join(tmpDir, 'src');
+    fs.mkdirSync(path.join(sourceDir, 'client'), { recursive: true });
+    const appTypesDir = path.join(tmpDir, 'node_modules', '@kerith', 'app');
+    fs.mkdirSync(appTypesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(appTypesDir, 'index.d.ts'),
+      'export interface KerithAliasTypes {}\n',
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-identifiers.d.ts'),
+      `declare module '@kerith/identifiers' {
+  export function Client<T>(name: string, factory: () => T | Promise<T>): void;
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'kerith-alias-types.d.ts'),
+      `import '@kerith/app';
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'client/db': { explicit: true };
+  }
+}
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'client', 'db.client.ts'),
+      `import { Client } from '@kerith/identifiers';
+Client('db', () => ({ inferred: true }));
+Client('cache', () => ({ get: (key: string) => key }));
+`,
+    );
+    fs.writeFileSync(
+      path.join(sourceDir, 'consumer.ts'),
+      `import db from '@client/db';
+import cache from '@client/cache';
+const explicit: true = db.explicit;
+const value: string = cache.get('k');
+void explicit;
+void value;
+`,
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+        },
+        include: ['src/**/*'],
+      }),
+    );
+
+    await generateAliasTypes({ origin: 'src' }, tmpDir);
+
+    const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
+    const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+    const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+    const errors = ts.getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    expect(errors).toEqual([]);
   });
 });

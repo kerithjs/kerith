@@ -128,6 +128,8 @@ Worker('email', async (job) => {
 });
 ```
 
+Alias identifiers preserve the factory's inferred return type for synchronous and asynchronous factories. `kerith sync-types` uses the TypeScript checker to generate corresponding import-alias declarations; inference is not complete for every factory or dependency, so some aliases may remain `unknown` and require casts. See the [`sync-types` documentation](../core/README.md#kerith-sync-types).
+
 ## Version
 
 Current version: v1.0.0-alpha.1

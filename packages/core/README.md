@@ -964,7 +964,7 @@ npx kerith sync-tsconfig
 
 ### `kerith sync-types`
 
-Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses the corresponding `KerithAliasTypes` entry when declared, and falls back to `unknown`. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
 
 ```bash
 npx kerith sync-types
@@ -982,7 +982,9 @@ declare module '@kerith/app' {
 }
 ```
 
-After synchronization, importing `@client/db` has type `Pool`; aliases without an entry remain `unknown`.
+After synchronization, importing `@client/db` has type `Pool`, either from the factory's inferred return type or from the explicit interface augmentation. Explicit interface entries take precedence over inference.
+
+Inference requires a TypeScript project configuration and a factory expression with an inferable return type. It does not guarantee complete typing for every factory or dependency; unresolved or unsupported types can remain `unknown`, so casts may still be necessary.
 
 The generated source reference makes the declarations available when TypeScript includes the configured source directory. TypeScript's `extends` does not reliably inherit `include`, so projects that specify `include` must ensure it includes `<origin>/kerith-env.d.ts` (or otherwise includes that reference file).
 

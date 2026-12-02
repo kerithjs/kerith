@@ -54,10 +54,14 @@ export interface AliasIdentifierOptions {
 export function createAliasIdentifier(
   prefix: string,
   publicName: string,
-): (name: string, factory: () => unknown, options?: AliasIdentifierOptions) => void {
-  return function (
+): <T>(
+  name: string,
+  factory: () => T | Promise<T>,
+  options?: AliasIdentifierOptions,
+) => void {
+  return function <T>(
     name: string,
-    factory: () => unknown,
+    factory: () => T | Promise<T>,
     options: AliasIdentifierOptions = {},
   ): void {
     const { filePath } = getFileCallerInfo(`${publicName}()`);
