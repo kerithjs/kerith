@@ -251,6 +251,50 @@ describe('7.2 Tabla generada y caché de bootstrap (bootstrap/alias-table.ts)', 
       expect(runtime.table.get('client/db')).toContain('src/infra/db.client.ts');
     });
 
+    it('aborts alias bootstrap with the complete cycle chain instead of hanging', async () => {
+      writeFile(
+        'src/config/a.config.ts',
+        `import { Config } from '@kerith/identifiers';
+import b from '@client/b';
+Config('a', () => ({ b }));
+`,
+      );
+      writeFile(
+        'src/client/b.client.ts',
+        `import { Client } from '@kerith/identifiers';
+import a from '@config/a';
+Client('b', () => ({ a }));
+`,
+      );
+      const ctx: BootstrapContext = {
+        cwd: tmpDir,
+        options: {},
+        registry: createRegistry(),
+        config: { origin: 'src', resolveAliases: true, strict: true } as any,
+        log: { warn: vi.fn() } as any,
+      };
+
+      const result = runVirtualAliases(ctx);
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(
+          () => reject(new Error('Alias bootstrap hung while scanning a cycle.')),
+          3000,
+        );
+      });
+
+      try {
+        await expect(Promise.race([result, timeout])).rejects.toMatchObject({
+          code: 'ALIAS_CIRCULAR',
+          message: expect.stringMatching(
+            /@(?:config\/a|client\/b).*→.*@(?:config\/a|client\/b).*→.*@(?:config\/a|client\/b)/,
+          ),
+        });
+      } finally {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      }
+    });
+
     it('throws ALIAS_CONFLICT in strict mode when a user alias resolves to an existing channel file', async () => {
       const sourceFile = writeFile(
         'src/config/app.config.ts',

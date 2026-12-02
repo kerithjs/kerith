@@ -100,8 +100,10 @@ void fallback;
     const configFile = ts.readConfigFile(path.join(tmpDir, 'tsconfig.json'), ts.sys.readFile);
     const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
     const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
-    const errors = ts.getPreEmitDiagnostics(program)
-      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+    const diagnostics = ts.getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+    expect(diagnostics.some((diagnostic) => diagnostic.code === 2307)).toBe(false);
+    const errors = diagnostics
       .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
     expect(errors).toEqual(["Type 'unknown' is not assignable to type 'string'."]);
   });

@@ -151,6 +151,54 @@ describe('7.1 Escaneo estático del canal alias (bootstrap/alias-scan.ts)', () =
       expect(result.table.get('adapter/stripe')).toContain('stripe.adapter.ts');
     });
 
+    it('matches uncached results and rescans only the changed alias declaration file', async () => {
+      writeFile(
+        'src/config/database.config.ts',
+        `import { Config } from '@kerith/identifiers'; Config('database', () => ({ url: 'db' }));`,
+      );
+      const clientFile = writeFile(
+        'src/client/db.client.ts',
+        `import { Client } from '@kerith/identifiers'; Client('db', () => ({ connected: true }));`,
+      );
+      const originPath = path.join(tmpDir, 'src');
+      const initialScan = await scanAliasDeclarations({ originPath });
+      const cachedAliases = initialScan.entries.map((entry) => ({
+        prefix: entry.prefix,
+        name: entry.name,
+        key: entry.key,
+        filePath: entry.filePath,
+        deps: entry.deps,
+        mtimeMs: entry.mtimeMs!,
+        size: entry.size!,
+      }));
+      const initialConfig = cachedAliases.find((entry) => entry.key === 'config/database')!;
+      const initialClient = cachedAliases.find((entry) => entry.key === 'client/db')!;
+
+      fs.writeFileSync(
+        clientFile,
+        `import { Client } from '@kerith/identifiers'; Client('cache', () => ({ connected: true, cached: true }));`,
+      );
+
+      const cachedScan = await scanAliasDeclarations({ originPath, cachedAliases });
+      const uncachedScan = await scanAliasDeclarations({ originPath });
+
+      expect([...cachedScan.table]).toEqual([...uncachedScan.table]);
+      expect(cachedScan.entries.map(({ key, deps }) => ({ key, deps }))).toEqual(
+        uncachedScan.entries.map(({ key, deps }) => ({ key, deps })),
+      );
+      expect(cachedScan.entries.map((entry) => entry.key).sort()).toEqual([
+        'client/cache',
+        'config/database',
+      ]);
+      expect(cachedScan.entries.find((entry) => entry.key === 'config/database')).toMatchObject({
+        mtimeMs: initialConfig.mtimeMs,
+        size: initialConfig.size,
+      });
+      expect(cachedScan.entries.find((entry) => entry.key === 'client/cache')?.size).not.toBe(
+        initialClient.size,
+      );
+    });
+
     it('excludes node_modules, dist, .kerith and test files', async () => {
       writeFile('src/config/app.config.ts', `import { Config } from '@kerith/identifiers'; Config('app', () => ({}));`);
       writeFile('src/node_modules/bad.client.ts', `import { Client } from '@kerith/identifiers'; Client('bad-nm', () => ({}));`);

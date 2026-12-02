@@ -9,6 +9,7 @@ import {
   computeDistPath,
   generateAliasTable,
   readAliasTableFile,
+  writeAliasTableFile,
 } from '../../src/bootstrap/alias-table.js';
 import { generatePreloadFile } from '../../src/cli/lib/preload-generator.js';
 import {
@@ -491,6 +492,141 @@ initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, '${tmpDir}', KERITH_
       );
 
       expect(stdout).toContain('REAL_TOP_LEVEL:{"port":3000,"ok":true}');
+    });
+
+    it('loads a client alias before its declaration evaluates and resolves its top-level config import', () => {
+      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/index.js');
+      const preloadHookDist = path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js');
+      const configFilePath = path.join(tmpDir, 'src', 'config', 'database.config.mjs');
+      const clientFilePath = path.join(tmpDir, 'src', 'client', 'db.client.mjs');
+
+      fs.mkdirSync(path.dirname(configFilePath), { recursive: true });
+      fs.mkdirSync(path.dirname(clientFilePath), { recursive: true });
+      fs.writeFileSync(
+        configFilePath,
+        `import { getAliasRuntime } from '${pathToFileURL(coreDistIndex).href}';
+getAliasRuntime().declare({
+  prefix: 'config',
+  name: 'database',
+  filePath: import.meta.url,
+  factory: () => ({ url: 'postgres://preloaded' }),
+});
+`,
+      );
+      fs.writeFileSync(
+        clientFilePath,
+        `import { getAliasRuntime } from '${pathToFileURL(coreDistIndex).href}';
+import database from '@config/database';
+getAliasRuntime().declare({
+  prefix: 'client',
+  name: 'db',
+  filePath: import.meta.url,
+  factory: () => ({ url: database.url }),
+});
+`,
+      );
+
+      const aliasTable = {
+        'config/database': { src: configFilePath, deps: [] },
+        'client/db': { src: clientFilePath, deps: ['config/database'] },
+      };
+      const preloadPath = path.join(tmpDir, 'preload.mjs');
+      fs.writeFileSync(
+        preloadPath,
+        `import { initPreloadVirtualAliases } from '${pathToFileURL(preloadHookDist).href}';
+initPreloadVirtualAliases(${JSON.stringify(aliasTable)}, ${JSON.stringify(tmpDir)}, '${KERITH_VERSION}');
+`,
+      );
+
+      const stdout = execFileSync(
+        process.execPath,
+        [
+          '--import',
+          preloadPath,
+          '--input-type=module',
+          '-e',
+          `import db from '@client/db'; console.log('CLIENT_DB:' + db.url);`,
+        ],
+        { cwd: tmpDir, encoding: 'utf8', timeout: 5000 },
+      );
+
+      expect(stdout.trim()).toBe('CLIENT_DB:postgres://preloaded');
+    });
+
+    it('resolves aliases from dist/server.js using the generated alias table after src is absent', () => {
+      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/index.js');
+      const preloadHookDist = path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js');
+      const sourceConfigPath = path.join(tmpDir, 'src', 'config', 'database.config.js');
+      const sourceClientPath = path.join(tmpDir, 'src', 'client', 'db.client.js');
+      const distConfigPath = path.join(tmpDir, 'dist', 'config', 'database.config.js');
+      const distClientPath = path.join(tmpDir, 'dist', 'client', 'db.client.js');
+      const distServerPath = path.join(tmpDir, 'dist', 'server.js');
+
+      fs.mkdirSync(path.dirname(distConfigPath), { recursive: true });
+      fs.mkdirSync(path.dirname(distClientPath), { recursive: true });
+      fs.mkdirSync(path.dirname(distServerPath), { recursive: true });
+      fs.writeFileSync(
+        distConfigPath,
+        `import { getAliasRuntime } from '${pathToFileURL(coreDistIndex).href}';
+getAliasRuntime().declare({
+  prefix: 'config',
+  name: 'database',
+  filePath: import.meta.url,
+  factory: () => ({ url: 'postgres://dist' }),
+});
+`,
+      );
+      fs.writeFileSync(
+        distClientPath,
+        `import { getAliasRuntime } from '${pathToFileURL(coreDistIndex).href}';
+import database from '@config/database';
+getAliasRuntime().declare({
+  prefix: 'client',
+  name: 'db',
+  filePath: import.meta.url,
+  factory: () => ({ url: database.url }),
+});
+`,
+      );
+      fs.writeFileSync(
+        distServerPath,
+        `import db from '@client/db';
+console.log('DIST_DB:' + db.url);
+`,
+      );
+
+      writeAliasTableFile(tmpDir, {
+        version: KERITH_VERSION,
+        entries: {
+          'config/database': { src: sourceConfigPath, dist: distConfigPath, deps: [] },
+          'client/db': {
+            src: sourceClientPath,
+            dist: distClientPath,
+            deps: ['config/database'],
+          },
+        },
+      });
+
+      const aliasTablePath = path.join(tmpDir, '.kerith', 'alias-table.json');
+      const preloadPath = path.join(tmpDir, '.kerith', 'preload.mjs');
+      fs.writeFileSync(
+        preloadPath,
+        `import { readFileSync } from 'node:fs';
+import { initPreloadVirtualAliases } from '${pathToFileURL(preloadHookDist).href}';
+const table = JSON.parse(readFileSync(new URL('./alias-table.json', import.meta.url), 'utf8'));
+initPreloadVirtualAliases(table.entries, ${JSON.stringify(tmpDir)}, table.version);
+`,
+      );
+
+      expect(fs.existsSync(aliasTablePath)).toBe(true);
+      expect(fs.existsSync(path.join(tmpDir, 'src'))).toBe(false);
+      const stdout = execFileSync(
+        process.execPath,
+        ['--import', preloadPath, distServerPath],
+        { cwd: tmpDir, encoding: 'utf8', timeout: 5000 },
+      );
+
+      expect(stdout.trim()).toBe('DIST_DB:postgres://dist');
     });
   });
 });

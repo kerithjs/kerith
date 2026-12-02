@@ -481,13 +481,33 @@ This creates `.kerith/preload.js` — **commit it to version control**. It conta
 
 ```ts
 // ✅ Works once the pre-loader is active
-import { db } from "@config/database.js";
+import db from "@client/db";
 import { UserService } from "@modules/users";
 
 const app = express();
 const { runtime } = await createApp(app);
 console.log(runtime.preloaderActive); // true
 ```
+
+Alias declaration files can import other aliases at the top level. For example, `database.client.ts` can import `@config/database`; Kerith discovers both declarations and resolves the config before evaluating the client declaration, without a manual import of either declaration file:
+
+```ts
+// src/config/database.config.ts
+import { Config } from "@kerith/identifiers";
+
+Config("database", () => ({
+  connectionString: process.env.DATABASE_URL,
+}));
+
+// src/client/database.client.ts
+import { Client } from "@kerith/identifiers";
+import database from "@config/database";
+import { createPool } from "some-database-driver";
+
+Client("db", () => createPool(database.connectionString));
+```
+
+The application can then import `@client/db` at top level when the pre-loader is active. Without it, top-level alias imports before `createApp()` are not available.
 
 Re-run `kerith sync-preload` manually whenever you:
 
