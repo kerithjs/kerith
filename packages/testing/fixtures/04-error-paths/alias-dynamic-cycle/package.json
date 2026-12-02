@@ -1,0 +1,5 @@
+{
+  "name": "fixture-alias-dynamic-cycle",
+  "private": true,
+  "type": "module"
+}

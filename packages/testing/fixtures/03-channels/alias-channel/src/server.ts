@@ -1,7 +1,6 @@
 import express from 'express'
 import { createApp, KerithError, useLogger, useHttpLogger } from '@kerith/app'
-
-import './infrastructure/flags.alias.js'
+import database from '@client/db'
 
 const log = useLogger('app')
 const httpLogger = useHttpLogger({ ignore: ['/health'] })
@@ -12,6 +11,7 @@ app.use(httpLogger.requests())
 
 try {
   const kerith = await createApp(app)
+  log.info(`Top-level alias loaded: ${database.featureFlags.v2}`)
   
   if (!kerith.runtime.preloaderActive) {
     log.warn('Pre-loader not detected. Run: npm run setup')

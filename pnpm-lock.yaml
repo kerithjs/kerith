@@ -605,6 +605,14 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  packages/testing/fixtures/04-error-paths/alias-dynamic-cycle: {}
+
+  packages/testing/fixtures/04-error-paths/alias-required-failure: {}
+
+  packages/testing/fixtures/04-error-paths/alias-static-cycle: {}
+
+  packages/testing/fixtures/04-error-paths/alias-timeout: {}
+
   packages/testing/fixtures/04-error-paths/binding-bind-failfast:
     dependencies:
       '@kerith/app':

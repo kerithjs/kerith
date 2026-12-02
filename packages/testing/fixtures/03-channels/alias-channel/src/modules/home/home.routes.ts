@@ -1,6 +1,6 @@
 import { Controller } from '@kerith/app'
 import { Router } from 'express'
-import { FEATURE_FLAGS } from '../../infrastructure/flags.alias.js'
+import database from '@client/db'
 
 Controller('/')
 
@@ -9,7 +9,7 @@ const router = Router()
 router.get('/', (_req, res) => {
   res.json({
     status: 'ok',
-    featureFlag: FEATURE_FLAGS.v2
+    featureFlag: database.featureFlags.v2
   })
 })
 

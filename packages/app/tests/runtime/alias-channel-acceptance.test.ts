@@ -1,202 +1,387 @@
-import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { execSync } from 'node:child_process'
+import { afterEach, describe, expect, it } from 'vitest';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+const testDirectory = path.dirname(fileURLToPath(import.meta.url));
+const appNodeModules = path.resolve(testDirectory, '../../node_modules');
+const coreCli = path.resolve(testDirectory, '../../../core/dist/cli/index.js');
+const appSourceUrl = pathToFileURL(path.resolve(testDirectory, '../../src/index.ts')).href;
+const tempDirectories: string[] = [];
 
-const KERITH_APP_SRC = path.resolve(__dirname, '../../src/index.ts')
-const KERITH_APP_URL = pathToFileURL(KERITH_APP_SRC).href
+const aliasIdentifiers = [
+  { prefix: 'client', identifier: 'Client' },
+  { prefix: 'config', identifier: 'Config' },
+  { prefix: 'store', identifier: 'Store' },
+  { prefix: 'provider', identifier: 'Provider' },
+  { prefix: 'adapter', identifier: 'Adapter' },
+] as const;
 
-describe('5.5 Criterios de aceptación (Canal Alias — Nivel 1)', () => {
-  it('cumple los 5 criterios de aceptación de extremo a extremo en Node.js real', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-alias-acceptance-'))
+afterEach(() => {
+  for (const directory of tempDirectories.splice(0)) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
 
-    try {
-      fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ type: 'module' }))
-      fs.writeFileSync(path.join(tmpDir, 'kerith.config.js'), 'export default { strict: false };')
+function createProject(): string {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-alias-acceptance-'));
+  tempDirectories.push(cwd);
+  fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ type: 'module' }));
+  fs.writeFileSync(
+    path.join(cwd, 'kerith.config.js'),
+    `export default { origin: 'src', strict: false };`,
+  );
+  fs.symlinkSync(appNodeModules, path.join(cwd, 'node_modules'), 'junction');
+  fs.mkdirSync(path.join(cwd, 'src', 'infrastructure'), { recursive: true });
+  syncPreload(cwd);
+  return cwd;
+}
 
-      // Junction node_modules
-      fs.symlinkSync(
-        path.resolve(__dirname, '../../node_modules'),
-        path.join(tmpDir, 'node_modules'),
-        'junction',
-      )
+function syncPreload(cwd: string): void {
+  execFileSync(process.execPath, [coreCli, 'sync-preload', '--silent'], {
+    cwd,
+    stdio: 'pipe',
+    timeout: 10_000,
+  });
+}
 
-      const writeModule = (relativePath: string, source: string): string => {
-        const fullPath = path.join(tmpDir, relativePath)
-        fs.mkdirSync(path.dirname(fullPath), { recursive: true })
-        fs.writeFileSync(fullPath, source)
-        return fullPath
+function runWithPreload(cwd: string, entrypoint: string): string {
+  return execFileSync(
+    process.execPath,
+    ['--import', 'tsx', '--import', './.kerith/preload.js', entrypoint],
+    { cwd, encoding: 'utf8', timeout: 15_000 },
+  );
+}
+
+describe.each(aliasIdentifiers)('$identifier alias ESM contract', ({ prefix, identifier }) => {
+  it('resolves an unexported async factory before createApp and memoizes its instance', () => {
+    const cwd = createProject();
+    const aliasName = `service${prefix}`;
+    const key = `${prefix}/${aliasName}`;
+    const declarationFile = path.join(
+      cwd,
+      'src',
+      'infrastructure',
+      `${aliasName}.${prefix}.ts`,
+    );
+    fs.writeFileSync(
+      declarationFile,
+      `import { ${identifier} } from '@kerith/identifiers';
+globalThis.__aliasFactoryCalls = 0;
+const instance = { key: ${JSON.stringify(key)} };
+${identifier}(${JSON.stringify(aliasName)}, async () => {
+  globalThis.__aliasFactoryCalls += 1;
+  return instance;
+});
+`,
+    );
+    syncPreload(cwd);
+
+    const entrypoint = path.join(cwd, 'server.mjs');
+    fs.writeFileSync(
+      entrypoint,
+      `import service from ${JSON.stringify(`@${key}`)};
+import { createApp } from ${JSON.stringify(appSourceUrl)};
+import { getAliasRuntime } from '@kerith/core';
+const again = await import(${JSON.stringify(`@${key}`)});
+await createApp();
+console.log(JSON.stringify({
+  key: service.key,
+  same: service === again.default,
+  calls: globalThis.__aliasFactoryCalls,
+  runtimeSame: service === await getAliasRuntime().get(${JSON.stringify(key)}),
+}));
+`,
+    );
+
+    const output = runWithPreload(cwd, entrypoint);
+    const cleanOutput = output.replace(/\u001b\[[0-9;]*m/g, '');
+    const jsonStart = cleanOutput.lastIndexOf('{"key":');
+    expect(jsonStart, cleanOutput).toBeGreaterThanOrEqual(0);
+    const result = JSON.parse(cleanOutput.slice(jsonStart).split(/\r?\n/, 1)[0]!);
+    expect(result).toEqual({
+      key,
+      same: true,
+      calls: 1,
+      runtimeSame: true,
+    });
+  });
+});
+
+describe('alias channel lifecycle across all identifiers', () => {
+    it('resolves eager aliases, defers lazy factories, resolves config dependencies, and disposes in LIFO order', () => {
+      const cwd = createProject();
+      const eagerKeys: string[] = [];
+      const lazyKeys: string[] = [];
+      const imports: string[] = [];
+
+      for (const { prefix, identifier } of aliasIdentifiers) {
+        for (const mode of ['eager', 'lazy'] as const) {
+          const aliasName = `${mode}${prefix}`;
+          const key = `${prefix}/${aliasName}`;
+          (mode === 'eager' ? eagerKeys : lazyKeys).push(key);
+
+          const declarationFile = path.join(
+            cwd,
+            'src',
+            'infrastructure',
+            `${aliasName}.${prefix}.ts`,
+          );
+          const configImport =
+            key === 'client/eagerclient' ? `import database from '@config/database';\n` : '';
+          const factoryValue =
+            key === 'client/eagerclient'
+              ? `{ key: ${JSON.stringify(key)}, database: database.url }`
+              : `{ key: ${JSON.stringify(key)} }`;
+
+          fs.writeFileSync(
+            declarationFile,
+            `${configImport}import { ${identifier} } from '@kerith/identifiers';
+  ${identifier}(${JSON.stringify(aliasName)}, async () => {
+    globalThis.__aliasFactoryCalls[${JSON.stringify(key)}] =
+      (globalThis.__aliasFactoryCalls[${JSON.stringify(key)}] ?? 0) + 1;
+    return ${factoryValue};
+  }, {
+    lazy: ${mode === 'lazy'},
+    dispose: () => globalThis.__aliasDisposed.push(${JSON.stringify(key)}),
+  });
+  `,
+          );
+          imports.push(`import '../../infrastructure/${aliasName}.${prefix}.js';`);
+        }
       }
 
-      // Module core index
-      writeModule('src/modules/core/index.ts', `import { Module } from '@kerith/core'; Module('core');`)
-
-      // ── Declarantes SIN export (criterios 1, 2, 3 y 4) ─────────────────────
-      const declarants = [
-        {
-          file: 'src/config/app.config.ts',
-          channel: 'Config',
-          body: `Config('app', () => ({ port: 3000 }));`,
-        },
-        {
-          file: 'src/infra/db.client.ts',
-          channel: 'Client',
-          body: `Client('db', () => ({ pool: 'pg-connection-pool' }));`,
-        },
-        {
-          file: 'src/infra/cache.store.ts',
-          channel: 'Store',
-          body: `Store('cache', () => ({ storeMap: new Map([['initialized', true]]) }));`,
-        },
-        {
-          file: 'src/infra/payment.provider.ts',
-          channel: 'Provider',
-          body: `Provider('payment', () => ({ gateway: 'stripe' }));`,
-        },
-        {
-          file: 'src/infra/queue.adapter.ts',
-          channel: 'Adapter',
-          body: `Adapter('queue', () => ({ redisQueue: 'bullmq' }));`,
-        },
-        {
-          file: 'src/infra/singleton.client.ts',
-          channel: 'Client',
-          body: `let count = 0;
-Client('singleton', async () => {
-  count++;
-  await new Promise((r) => setTimeout(r, 10));
-  return { count, token: 'async-token-' + Math.random() };
-});`,
-        },
-      ]
-
-      const declarantPaths = declarants.map(({ file, channel, body }) =>
-        writeModule(file, `import { ${channel} } from '${KERITH_APP_URL}';\n${body}\n`),
-      )
-
-      // ── Dos importadores independientes para el criterio 3 ─────────────────
-      // Deben ser archivos distintos: así la igualdad de referencia no se
-      // explica solo por el cache de módulos de Node dentro de un archivo.
-      const importerPaths = ['first', 'second'].map((name) =>
-        writeModule(
-          `src/importers/${name}.ts`,
-          `const ns = await import('@client/singleton');
-export const instance = ns.default;
-export const marker = {};
-`,
-        ),
-      )
-      const [firstImporterPath, secondImporterPath] = importerPaths
-
-      const preimportLines = declarantPaths
-        .map((filePath) => `await import(${JSON.stringify(pathToFileURL(filePath).href)});`)
-        .join('\n')
-
-      // ── E2E Runner script ──────────────────────────────────────────────────
-      const runnerScript = path.join(tmpDir, 'runner.mjs')
+      const configDirectory = path.join(cwd, 'src', 'config');
+      fs.mkdirSync(configDirectory, { recursive: true });
       fs.writeFileSync(
-        runnerScript,
-        `import { createApp } from ${JSON.stringify(KERITH_APP_URL)};
-import express from 'express';
-import assert from 'node:assert/strict';
+        path.join(configDirectory, 'database.config.ts'),
+        `import { Config } from '@kerith/identifiers';
+  Config('database', async () => {
+    globalThis.__aliasFactoryCalls['config/database'] =
+      (globalThis.__aliasFactoryCalls['config/database'] ?? 0) + 1;
+    return { url: 'postgres://test' };
+  }, {
+    dispose: () => globalThis.__aliasDisposed.push('config/database'),
+  });
+  `,
+      );
+      imports.push(`import '../../config/database.config.js';`);
 
-// Pre-import declaring files (Level 1 prerequisite: imported before/during boot)
-${preimportLines}
+      const moduleDirectory = path.join(cwd, 'src', 'modules', 'boot');
+      fs.mkdirSync(moduleDirectory, { recursive: true });
+      fs.writeFileSync(
+        path.join(moduleDirectory, 'index.ts'),
+        `import { Module } from '@kerith/core';
+  ${imports.join('\n')}
+  Module('boot');
+  `,
+      );
+      fs.writeFileSync(
+        path.join(cwd, 'kerith.config.js'),
+        `export default { origin: 'src', modules: 'src/modules/*', strict: false };`,
+      );
+      syncPreload(cwd);
 
-// Boot application
-const app = express();
-await createApp(app, { logger: () => {} });
+      const entrypoint = path.join(cwd, 'server.mjs');
+      fs.writeFileSync(
+        entrypoint,
+        `import { createApp } from ${JSON.stringify(appSourceUrl)};
+  import { getAliasRuntime } from '@kerith/core';
+  globalThis.__aliasFactoryCalls = {};
+  globalThis.__aliasDisposed = [];
+  await createApp();
+  const runtime = getAliasRuntime();
+  const eagerBeforeLazy = ${JSON.stringify(eagerKeys)}.map((key) => runtime.instances.has(key));
+  const lazyBeforeImport = ${JSON.stringify(lazyKeys)}.map((key) => runtime.instances.has(key));
+  const importResults = [];
+  for (const key of ${JSON.stringify(lazyKeys)}) importResults.push(await import('@' + key));
+  const resolutionOrder = [...runtime.resolutionOrder];
+  const dependency = await import('@client/eagerclient');
+  await importResults[0];
+  await runtime.disposeAll();
+  console.log(JSON.stringify({
+    calls: globalThis.__aliasFactoryCalls,
+    eagerBeforeLazy,
+    lazyBeforeImport,
+    resolutionOrder,
+    disposed: globalThis.__aliasDisposed,
+    dependencyUrl: dependency.default.database,
+    lazyValues: importResults.map((entry) => entry.default.key),
+  }));
+  `,
+      );
 
-// ── Criterio 1: Config('app', () => ({ port: 3000 })) sin export ───────────
-const { default: config } = await import('@config/app');
-assert.deepEqual(config, { port: 3000 }, 'Criterio 1 fallido: config mismatch');
-process.stdout.write('CHECK 1 PASSED: Config without export\\n');
+      const output = runWithPreload(cwd, entrypoint);
+      const cleanOutput = output.replace(/\u001b\[[0-9;]*m/g, '');
+      const jsonStart = cleanOutput.lastIndexOf('{"calls":');
+      expect(jsonStart, cleanOutput).toBeGreaterThanOrEqual(0);
+      const result = JSON.parse(cleanOutput.slice(jsonStart).split(/\r?\n/, 1)[0]!);
+      expect(result.eagerBeforeLazy).toEqual(eagerKeys.map(() => true));
+      expect(result.lazyBeforeImport).toEqual(lazyKeys.map(() => false));
+      expect(result.calls['client/eagerclient']).toBe(1);
+      expect(result.calls['config/database']).toBe(1);
+      expect(result.lazyValues).toEqual(lazyKeys);
+      expect(result.disposed).toEqual([...result.resolutionOrder].reverse());
+      expect(result.dependencyUrl).toBe('postgres://test');
+      for (const key of [...eagerKeys, ...lazyKeys]) {
+        expect(result.calls[key]).toBe(1);
+      }
+    });
+  });
 
-// ── Criterio 2: Idéntico para Client, Store, Provider y Adapter ──────────────
-const { default: db } = await import('@client/db');
-assert.equal(db.pool, 'pg-connection-pool', 'Criterio 2 fallido: Client mismatch');
+  describe('alias hook precedence after createApp', () => {
+    it('keeps virtual aliases ahead of a re-registered user alias hook', () => {
+      const cwd = createProject();
+      const configDirectory = path.join(cwd, 'src', 'config');
+      const userConfigDirectory = path.join(cwd, 'src', 'user-config');
+      fs.mkdirSync(configDirectory, { recursive: true });
+      fs.mkdirSync(userConfigDirectory, { recursive: true });
+      fs.writeFileSync(
+        path.join(configDirectory, 'app.config.ts'),
+        `import { Config } from '@kerith/identifiers';
+  Config('app', () => ({ source: 'virtual' }));
+  `,
+      );
+      fs.writeFileSync(
+        path.join(userConfigDirectory, 'app.js'),
+        `export default { source: 'physical' };`,
+      );
+      fs.writeFileSync(
+        path.join(cwd, 'kerith.config.js'),
+        `export default {
+    origin: 'src',
+    strict: false,
+    aliases: { '@config': './src/user-config' },
+  };`,
+      );
+      syncPreload(cwd);
 
-const { default: cache } = await import('@store/cache');
-assert.equal(cache.storeMap.get('initialized'), true, 'Criterio 2 fallido: Store mismatch');
+      const entrypoint = path.join(cwd, 'server.mjs');
+      fs.writeFileSync(
+        entrypoint,
+        `import { createApp } from ${JSON.stringify(appSourceUrl)};
+  import { activateAliasResolver } from '@kerith/core';
+  await createApp();
+  globalThis.__KERITH_PRELOAD_CONFIG__.preloaded = false;
+  await activateAliasResolver({}, {
+    '@config': ${JSON.stringify(userConfigDirectory)},
+  }, { debug() {}, info() {}, warn() {} });
+  const appConfig = await import('@config/app');
+  console.log('HOOK_PRECEDENCE:' + appConfig.default.source);
+  `,
+      );
 
-const { default: payment } = await import('@provider/payment');
-assert.equal(payment.gateway, 'stripe', 'Criterio 2 fallido: Provider mismatch');
+      const output = runWithPreload(cwd, entrypoint);
+      expect(output).toContain('HOOK_PRECEDENCE:virtual');
+      expect(output).not.toContain('HOOK_PRECEDENCE:physical');
+    });
+  });
 
-const { default: queue } = await import('@adapter/queue');
-assert.equal(queue.redisQueue, 'bullmq', 'Criterio 2 fallido: Adapter mismatch');
-process.stdout.write('CHECK 2 PASSED: Client, Store, Provider, Adapter without export\\n');
+  describe('kerith dev tsx runtime', () => {
+    it('resolves a top-level alias through the CLI-managed preload', () => {
+      const cwd = createProject();
+      fs.writeFileSync(
+        path.join(cwd, 'src', 'infrastructure', 'devservice.client.ts'),
+        `import { Client } from '@kerith/identifiers';
+  Client('devservice', () => ({ source: 'virtual' }));
+  `,
+      );
+      fs.writeFileSync(
+        path.join(cwd, 'src', 'server.ts'),
+        `import service from '@client/devservice';
+  console.log('DEV_ALIAS:' + service.source);
+  `,
+      );
 
-// ── Criterio 3: Dos importadores reciben misma referencia y factory corre 1 vez
-const firstImporter = await import(${JSON.stringify(pathToFileURL(firstImporterPath).href)});
-const secondImporter = await import(${JSON.stringify(pathToFileURL(secondImporterPath).href)});
-const instA = firstImporter.instance;
-const instB = secondImporter.instance;
+      const output = execFileSync(
+        process.execPath,
+        [coreCli, 'dev', '--runtime', 'tsx', 'src/server.ts'],
+        { cwd, encoding: 'utf8', timeout: 10_000 },
+      );
 
-assert.notEqual(
-  firstImporter.marker,
-  secondImporter.marker,
-  'Criterio 3 fallido: los dos importadores no son módulos distintos',
-);
-assert.equal(instA, instB, 'Criterio 3 fallido: instA !== instB (referencia no idéntica entre importadores)');
+      expect(output).toContain('DEV_ALIAS:virtual');
+    });
 
-// The cached runtime instance must be the very same object exposed by both imports
-const runtime = globalThis[Symbol.for('kerith.alias-runtime')];
-assert.notEqual(runtime, undefined, 'Criterio 3 fallido: alias runtime no inicializado');
-const runtimeInstance = await runtime.get('client/singleton');
-assert.equal(instA, runtimeInstance, 'Criterio 3 fallido: el runtime devolvió otra instancia');
-assert.equal(instA.count, 1, 'Criterio 3 fallido: factory ejecutada más de una vez');
-process.stdout.write('CHECK 3 PASSED: Singleton reference across importers and single execution\\n');
+    it('resolves aliases again after a watched source change restarts the runtime', async () => {
+      const cwd = createProject();
+      fs.writeFileSync(
+        path.join(cwd, 'src', 'infrastructure', 'devservice.client.ts'),
+        `import { Client } from '@kerith/identifiers';
+  Client('devservice', () => ({ source: 'virtual' }));
+  `,
+      );
+      const serverPath = path.join(cwd, 'src', 'server.ts');
+      const writeServer = (marker: string) => {
+        fs.writeFileSync(
+          serverPath,
+          `import service from '@client/devservice';
+  console.log(${JSON.stringify(marker)} + ':' + service.source);
+  process.on('message', (message) => {
+    if (message === 'kerith:shutdown') process.exit(0);
+  });
+  setInterval(() => {}, 1000);
+  `,
+        );
+      };
+      writeServer('HOT_ALIAS:initial');
 
-// ── Criterio 4: Factory async entrega valor ya resuelto ──────────────────────
-assert.equal(typeof instA.token, 'string', 'Criterio 4 fallido: valor async no resuelto');
-assert.equal(instA instanceof Promise, false, 'Criterio 4 fallido: se devolvió una promesa sin resolver');
-process.stdout.write('CHECK 4 PASSED: Async factory unwrapped directly\\n');
+      const child = spawn(
+        process.execPath,
+        [coreCli, 'dev', '--watch', '--runtime', 'tsx', 'src/server.ts'],
+        { cwd, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let output = '';
+      const appendOutput = (chunk: Buffer) => {
+        output += chunk.toString();
+      };
+      child.stdout.on('data', appendOutput);
+      child.stderr.on('data', appendOutput);
 
-// ── Criterio 5: Alias inexistente lanza ALIAS_NOT_FOUND, no ERR_MODULE_NOT_FOUND
-let caught = null;
-try {
-  await import('@client/nonexistent');
-} catch (err) {
-  caught = err;
-}
-assert.notEqual(caught, null, 'Criterio 5 fallido: no lanzó error al importar alias inexistente');
-const errString = String(caught?.message || caught);
-assert(
-  errString.includes('ALIAS_NOT_FOUND') || caught?.code === 'ALIAS_NOT_FOUND',
-  'Criterio 5 fallido: se esperaba ALIAS_NOT_FOUND pero se recibió: ' + errString,
-);
-assert(
-  !errString.includes('ERR_MODULE_NOT_FOUND'),
-  'Criterio 5 fallido: se lanzó ERR_MODULE_NOT_FOUND genérico en lugar de ALIAS_NOT_FOUND',
-);
-process.stdout.write('CHECK 5 PASSED: ALIAS_NOT_FOUND for nonexistent alias\\n');
+      const waitForOutput = (expected: string) =>
+        new Promise<void>((resolve, reject) => {
+          let timer: NodeJS.Timeout;
+          const checkOutput = () => {
+            if (output.includes(expected)) {
+              cleanup();
+              resolve();
+            }
+          };
+          const onExit = (code: number | null) => {
+            cleanup();
+            reject(new Error(`kerith dev exited with code ${code}. Output:\n${output}`));
+          };
+          const cleanup = () => {
+            clearTimeout(timer);
+            child.stdout.off('data', checkOutput);
+            child.stderr.off('data', checkOutput);
+            child.off('exit', onExit);
+          };
 
-process.stdout.write('ALL 5 ACCEPTANCE CRITERIA PASSED!\\n');
-`,
-      )
+          timer = setTimeout(() => {
+            cleanup();
+            reject(new Error(`Timed out waiting for "${expected}". Output:\n${output}`));
+          }, 15_000);
+          child.stdout.on('data', checkOutput);
+          child.stderr.on('data', checkOutput);
+          child.on('exit', onExit);
+          checkOutput();
+        });
 
-      // Execute with local tsx
-      const tsxBin = path.resolve(__dirname, '../../node_modules/.bin/tsx')
-      const tsxCmd = process.platform === 'win32' ? `${tsxBin}.cmd` : tsxBin
-      const out = execSync(`"${tsxCmd}" "${runnerScript}"`, {
-        cwd: tmpDir,
-        encoding: 'utf-8',
-        timeout: 30_000,
-      })
-
-      expect(out).toContain('CHECK 1 PASSED')
-      expect(out).toContain('CHECK 2 PASSED')
-      expect(out).toContain('CHECK 3 PASSED')
-      expect(out).toContain('CHECK 4 PASSED')
-      expect(out).toContain('CHECK 5 PASSED')
-      expect(out).toContain('ALL 5 ACCEPTANCE CRITERIA PASSED!')
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true })
-    }
-  }, 30_000)
-})
+      try {
+        await waitForOutput('HOT_ALIAS:initial:virtual');
+        writeServer('HOT_ALIAS:updated');
+        await waitForOutput('HOT_ALIAS:updated:virtual');
+      } finally {
+        child.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            resolve();
+            return;
+          }
+          child.once('exit', () => resolve());
+        });
+      }
+    });
+  });

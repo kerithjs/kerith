@@ -35,13 +35,32 @@ describe('04-error-paths', () => {
     describe(fixtureName, () => {
       if (manifest.expect === 'failure') {
         it(`fails to boot with ${manifest.errorCode}`, async () => {
-          const failure = await runFixtureExpectingFailure(fixtureDir);
+          const failure = await runFixtureExpectingFailure(fixtureDir, {
+            healthTimeoutMs:
+              fixtureName === 'alias-dynamic-cycle'
+                ? 2500
+                : fixtureName === 'alias-static-cycle'
+                  ? 5000
+                  : undefined,
+          });
           
           expect(failure.exitCode).not.toBe(0);
           
           if (manifest.errorCode) {
             const combined = failure.stdout + failure.stderr;
             expect(combined).toContain(manifest.errorCode);
+
+            if (fixtureName === 'alias-static-cycle' || fixtureName === 'alias-dynamic-cycle') {
+              expect(failure.healthTimedOut).toBe(false);
+            }
+
+            if (fixtureName === 'alias-static-cycle') {
+              expect(combined).toContain('@client/b \u2192 @config/a \u2192 @client/b');
+            }
+
+            if (fixtureName === 'alias-dynamic-cycle') {
+              expect(failure.exitCode).not.toBeNull();
+            }
           }
         });
       } else {
