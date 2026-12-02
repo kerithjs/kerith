@@ -15,6 +15,7 @@ For the full Kerith suite changelog (all packages), see the [root CHANGELOG](../
 ### Changed
 - **BREAKING**: minimum supported Node version raised to 24 LTS
 - Added new non-interactive flags (`--channels`, `--redis`, `--socketio`) for automated scaffolding in CI/E2E environments.
+- Channel stubs now live under `src/infrastructure/` and are imported from `server.ts` before `createApp()`. The `alias` stub generates `src/infrastructure/app.config.ts` with the scanner's naming convention, and the synthetic `Module('channels')` file is no longer generated.
 
 ### Fixed
 - Fixed a wiring issue where certain channels were not properly integrated in the scaffolded app template.

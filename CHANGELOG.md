@@ -18,6 +18,21 @@ For full technical details, see the individual package changelogs:
 - `kerith check` now reports undeclared `@prefix/name` imports and alias cycles, and no longer treats alias-channel imports as module/domain boundary violations.
 - Fixed alias-channel imports being invisible to the CLI module graph, `resolveAliases: false` being ignored by `check`, and fatal scan errors crashing the command instead of becoming blocking violations.
 - Renamed-import warnings now originate from the scanner, `strictLiteralName: false` is honoured, and the static-scan limitations are documented.
+- `kerith sync-types` now infers factory return types (including awaited async and generic factories) and falls back to `unknown` when a type cannot be referenced safely.
+
+### `@kerith/app`
+
+- Documented the alias-channel contract: the alias default export is the factory value, `lazy`/`timeout`/`required`/`dispose` are honored, and only `Config`, `Client`, `Store`, `Provider`, and `Adapter` are implemented.
+- Added `MIGRATION.md` for moving from file-based aliases to factory-value aliases.
+
+### `@kerith/identifiers`
+
+- Alias identifiers now expose a generic signature `<T>(name, factory: () => T | Promise<T>, options?)`, so factory return types flow into `kerith sync-types`.
+
+### `create-kerith`
+
+- The `alias` stub generates `src/infrastructure/app.config.ts` using the scanner's naming convention.
+- All channel stubs live under `src/infrastructure/` and are imported from `server.ts` before `createApp()`; the synthetic `Module('channels')` file is no longer generated.
 
 ### CI/CD & Infrastructure
 

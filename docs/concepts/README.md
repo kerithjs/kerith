@@ -11,6 +11,8 @@ Package READMEs (`@kerith/core`, `@kerith/app`, `@kerith/identifiers`) do not re
 3. [NITS — identity tracking](#3-nits--identity-tracking)
 4. [Channels — the Extension API](#4-channels--the-extension-api)
 
+See also: [Alias channels](./alias-channels.md) — the complete reference for `Config()`, `Client()`, `Store()`, `Provider()`, and `Adapter()`.
+
 ---
 
 ## 1. The `Domain → Module → SubModule` hierarchy
@@ -190,7 +192,9 @@ This subpath (`@kerith/core/extension`) is **internal API**, meant exclusively t
 
 #### Alias
 
-Defines import aliases resolvable at runtime. Identifiers: `Client`, `Config`, `Provider`, `Store`, `Vault`, `Publisher`, `Tracer`, `Adapter`.
+Defines import aliases resolvable at runtime. Identifiers: `Config`, `Client`, `Store`, `Provider`, `Adapter`.
+
+> For the full contract — declaration convention, defaults, resolution lifecycle, error codes, production `build`/`alias-table.json` flow, typing, and testing — see [`alias-channels.md`](./alias-channels.md). That page is the reference; the summary below is only an orientation.
 
 ```ts
 interface AliasProvider {
@@ -261,7 +265,7 @@ interface BindingProvider {
 
 **Fail-fast by design** — the opposite of Schedule: if a `Worker().bind()` (or any other Binding identifier) fails, bootstrap aborts with `BINDING_EXECUTION_FAILED`, including the provider's name. This prevents running with critical integrations (queues, databases) in a broken state.
 
-> **Important restriction**: a Binding cannot depend on an alias registered via `Client()`/`Store()`/etc., because Binding executes before Alias Providers are activated. If you need aliases inside binding logic, use direct file imports instead.
+> Alias resolution (Step 06b) runs before Binding providers execute, so a Binding callback may use aliases registered via `Client()`/`Store()`/etc. Direct file imports remain the simplest choice when you want to avoid depending on bootstrap order. See [`alias-channels.md`](./alias-channels.md#5-lifecycle-precedence-and-errors) for the exact sequence.
 
 ### Execution order within bootstrap
 

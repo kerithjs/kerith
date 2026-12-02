@@ -96,16 +96,47 @@ export function buildAppTemplate(
     });
     Object.assign(files, channelFiles);
 
-    const moduleIndexPath = `src/modules/channels/index.${input.language}`;
-    if (!files[moduleIndexPath]) {
-      files[moduleIndexPath] = generateChannelsModuleIndex(input.language, input.channels);
+    // Channel declarations are not modules: they register when their file is
+    // imported. Import them from the entry point before `createApp()` so the
+    // identifiers are registered in time. (Alias declarations would also be
+    // found by the scanner, but importing them keeps eager resolution exact.)
+    if (files[serverPath]) {
+      files[serverPath] = injectChannelImports(files[serverPath], Object.keys(channelFiles));
     }
   }
 
   return files;
 }
 
-function generateChannelsModuleIndex(_ext: 'ts' | 'js', channels: string[]): string {
-  const imports = channels.map(ch => `import './${ch}.js'`).join('\n');
-  return `import { Module } from '@kerith/core'\n\n${imports}\n\nModule('channels', {\n  imports: [],\n  exports: [],\n})\n`;
+/**
+ * Inserts side-effect imports for the generated channel stub files after the
+ * last top-level import in the entry file. Specifiers always use `.js`, which
+ * is what NodeNext expects for both `.ts` and `.js` sources.
+ */
+function injectChannelImports(serverSource: string, channelFiles: string[]): string {
+  const imports = channelFiles
+    .filter((filePath) => filePath.startsWith('src/'))
+    .map((filePath) => {
+      const relative = filePath
+        .replace(/^src\//, './')
+        .replace(/\.(ts|js|mts|mjs)$/, '.js');
+      return `import '${relative}'`;
+    });
+
+  if (imports.length === 0) return serverSource;
+
+  const lines = serverSource.split('\n');
+  let lastImportIndex = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^import\b/.test(lines[i])) lastImportIndex = i;
+  }
+
+  const block = [
+    '',
+    '// Channel declarations — imported before createApp() so identifiers register.',
+    ...imports,
+  ];
+
+  lines.splice(lastImportIndex + 1, 0, ...block);
+  return lines.join('\n');
 }

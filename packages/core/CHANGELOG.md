@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Static alias discovery (Fase 3 / 7.1)**: `scanAliasDeclarations()` scans `origin` for `Config()`, `Client()`, `Store()`, `Provider()` and `Adapter()` imported from `@kerith/app` / `@kerith/identifiers`. Step 05b injects the resulting `key → file` table into the alias runtime before dynamic imports run, so `@prefix/name` works without the declaring file having been evaluated first. Duplicate declarations and dependency cycles (`ALIAS_CIRCULAR`, with the full chain and declaring files) fail fast before Step 06.
 - **`kerith check` alias rules**: new `undeclared-alias` and `alias-cycle` violations, with "did you mean" hints for typos. Alias-channel imports are excluded from domain/module boundary checks and validated by the new rules instead.
+- **`kerith sync-types` type inference**: generated alias declarations infer the factory return type (including awaited async and generic factories) and fall back to `unknown` when a type cannot be referenced safely. The generated file no longer depends on `@kerith/app` being resolvable.
 
 ### Fixed
 

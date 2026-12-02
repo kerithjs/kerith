@@ -27,20 +27,24 @@ export function generateChannelStubs(
   const files: Record<string, string> = {};
   const ext = options.language;
 
+  // Channel declarations live in `src/infrastructure/`. Alias declarations use
+  // the scanner's file convention (`*.config.ts`); the rest use a channel suffix
+  // (`*.middleware.ts`, `*.cron.ts`, ...) purely for readability.
+  // `server.ts` imports them before `createApp()` so every identifier registers.
   if (options.channels.includes('alias')) {
-    files[`src/modules/channels/alias.${ext}`] = aliasStub(options.projectName);
+    files[`src/infrastructure/app.config.${ext}`] = aliasStub(options.projectName);
   }
   if (options.channels.includes('middleware')) {
-    files[`src/modules/channels/middleware.${ext}`] = middlewareStub(options.projectName, options.language);
+    files[`src/infrastructure/logger.middleware.${ext}`] = middlewareStub(options.projectName, options.language);
   }
   if (options.channels.includes('cron')) {
-    files[`src/modules/channels/cron.${ext}`] = cronStub(options.projectName);
+    files[`src/infrastructure/daily-cleanup.cron.${ext}`] = cronStub(options.projectName);
   }
   if (options.channels.includes('worker')) {
-    files[`src/modules/channels/worker.${ext}`] = workerStub(options.projectName, options.redis);
+    files[`src/infrastructure/process-image.worker.${ext}`] = workerStub(options.projectName, options.redis);
   }
   if (options.channels.includes('gateway')) {
-    files[`src/modules/channels/gateway.${ext}`] = gatewayStub(options.projectName, options.socketio);
+    files[`src/infrastructure/chat.gateway.${ext}`] = gatewayStub(options.projectName, options.socketio);
   }
 
   return files;
@@ -50,11 +54,14 @@ export function generateChannelStubs(
 // Per-channel helpers (exported for unit testing)
 // ---------------------------------------------------------------------------
 
-export function aliasStub(_projectName: string): string {
-  return `import { Client } from '@kerith/identifiers';
+export function aliasStub(projectName: string): string {
+  return `import { Config } from '@kerith/identifiers';
 
-// Registers a named client instance as a resolvable alias @client/Database
-Client('Database', () => ({ connected: true }));
+// File name + Config('app') -> importable as @config/app.
+// The alias module's default export is the value returned by this factory.
+Config('app', () => ({
+  name: ${JSON.stringify(projectName)},
+}));
 `;
 }
 

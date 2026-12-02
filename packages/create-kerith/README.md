@@ -63,6 +63,21 @@ When `--template app` is used interactively, you can choose from these channel t
 
 Additionally, selecting `worker` or `cron` prompts for a Redis stub (`ioredis ^5`).
 
+Each selected channel generates one declaration file under `src/infrastructure/`, using the
+same file-name convention as the channel scanner:
+
+| Channel      | Generated file                              |
+| ------------ | ------------------------------------------- |
+| `alias`      | `src/infrastructure/app.config.ts`          |
+| `middleware` | `src/infrastructure/logger.middleware.ts`   |
+| `cron`       | `src/infrastructure/daily-cleanup.cron.ts`  |
+| `worker`     | `src/infrastructure/process-image.worker.ts`|
+| `gateway`    | `src/infrastructure/chat.gateway.ts`         |
+
+`src/server.ts` imports them before `createApp()` so every identifier registers. The alias
+declaration is additionally discovered by the static scanner; it does not need a `Module()` or
+a synthetic `channels` module. See [`docs/concepts/alias-channels.md`](../../docs/concepts/alias-channels.md).
+
 ## How it works
 
 `create-kerith` is intentionally thin:

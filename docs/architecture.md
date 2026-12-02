@@ -119,7 +119,9 @@ The ecosystem classifies every error and log into two tiers, and this classifica
 - **`[system]`** — errors about what Kerith itself offers: a malformed alias, a structural pipeline issue, a duplicate Extension API provider. This is the framework's own responsibility.
 - **`[app]`** — errors at the level of the user's project/code: a runtime instance failing inside a `Worker().bind()`, a broken `Cron()`, an invalid schema. This is the programmer's responsibility, not Kerith's.
 
-This distinction is the reasoning behind concrete decisions already made in the Extension API: Binding is fail-fast (`BINDING_EXECUTION_FAILED` aborts bootstrap) because a broken critical-infrastructure provider (queues, DB) shouldn't leave the app running in an inconsistent state; Schedule is fail-soft (logs and continues) because a single broken `Cron()` is an isolated user code error, not a structural failure. Kerith's own identifiers (`Client()`, `Config()`, etc.) validate only route, alias, name, and options when registering something — never the content/instance passed inside. That content is plain user code and falls outside Kerith's cycle after bootstrap, into Node's and the programmer's domain.
+This distinction is the reasoning behind concrete decisions already made in the Extension API: Binding is fail-fast (`BINDING_EXECUTION_FAILED` aborts bootstrap) because a broken critical-infrastructure provider (queues, DB) shouldn't leave the app running in an inconsistent state; Schedule is fail-soft (logs and continues) because a single broken `Cron()` is an isolated user code error, not a structural failure.
+
+Alias identifiers (`Config()`, `Client()`, `Store()`, `Provider()`, `Adapter()`) are split along the same line. Structural problems detected at registration or discovery — an invalid name, a duplicate key, a circular dependency, an invalid `timeout`/`lazy`/`required` value — are `[system]` errors (`ALIAS_INVALID`, `DUPLICATE_*`, `ALIAS_CIRCULAR`). The factory itself is plain user code: the alias runtime executes it eagerly (Step 06b) or on first import (`lazy: true`) and reports its failures as the `[app]` tier (`ALIAS_FACTORY_FAILED`, `ALIAS_FACTORY_TIMEOUT`), respecting `required: false` as an opt-out from aborting bootstrap. Kerith never inspects the resolved instance — only the mechanics of resolving it. See [`docs/concepts/alias-channels.md`](./concepts/alias-channels.md) for the full contract.
 
 ---
 
@@ -157,6 +159,7 @@ All packages version in lockstep from this monorepo and publish independently to
 | I need...                                                                | I go to...                                                                |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | A deep explanation of Domain/Module/SubModule, Shared, NITS, or Channels | [`docs/concepts/README.md`](./concepts/README.md)                         |
+| The alias-channel contract (defaults, lifecycle, errors, production)     | [`docs/concepts/alias-channels.md`](./concepts/alias-channels.md)         |
 | API, CLI, and config reference for `@kerith/core`                        | [`packages/core/README.md`](../packages/core/README.md)                   |
 | Provider interfaces and adapters for `@kerith/app`                       | [`packages/app/README.md`](../packages/app/README.md)                     |
 | The full identifier catalog                                              | [`packages/identifiers/README.md`](../packages/identifiers/README.md)     |

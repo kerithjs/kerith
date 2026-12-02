@@ -332,6 +332,7 @@ Kerith registers several kinds of aliases automatically, plus any you configure:
     },
   });
   ```
+- **Channel aliases** — `@config/*`, `@client/*`, `@store/*`, `@provider/*`, `@adapter/*`, generated from `Config()`, `Client()`, `Store()`, `Provider()`, and `Adapter()` declarations. Unlike folder aliases, they resolve to the **value returned by the factory** (a default export only). See [`docs/concepts/alias-channels.md`](../../docs/concepts/alias-channels.md) for discovery, options, and the production flow.
 
 Alias **keys** are validated when the config file loads (before any scan runs):
 
@@ -477,7 +478,7 @@ await createApp(app);
 npx kerith sync-preload
 ```
 
-This creates `.kerith/preload.js` — **commit it to version control**. It contains only resolved paths (no secrets) and lets `start` scripts and CI/CD run without regenerating it at deploy time.
+This creates `.kerith/preload.js`. It embeds absolute paths, so it is **machine-specific and gitignored** — regenerate it per checkout/deploy. For production, `kerith build` also writes `.kerith/alias-table.json`; deploy that file **together with `dist/`** so aliases resolve to the compiled output.
 
 ```ts
 // ✅ Works once the pre-loader is active
@@ -877,6 +878,12 @@ try {
 | `INVALID_ALIAS_KEY`                                               | An alias key doesn't match `/^@[a-zA-Z][a-zA-Z0-9-]*$/`.                                                                       |
 | `ALIAS_CONFLICT`                                                  | A user folder alias covers a virtual alias-channel specifier whose destination file exists (strict throws, non-strict warns).   |
 | `ALIAS_NOT_FOUND`                                                 | An alias key is missing from the alias table, or its `dist` path is required but absent.                                      |
+| `ALIAS_INVALID`                                                   | Non-literal alias name, invalid `lazy`/`timeout`/`required`/`dispose` option, or a channel alias subpath (`@config/app/x`).   |
+| `DUPLICATE_ALIAS_IDENTIFIER`                                      | The same alias key is declared twice in the same file.                                                                        |
+| `DUPLICATE_EXTENSION_PROVIDER`                                    | The same alias key is declared in two different files.                                                                        |
+| `ALIAS_FACTORY_FAILED`                                            | An alias factory threw/rejected, or a `Config` factory returned `null`/`undefined`.                                          |
+| `ALIAS_FACTORY_TIMEOUT`                                           | An async alias factory exceeded its `timeout` (`0` disables the timeout).                                                    |
+| `ALIAS_CIRCULAR`                                                  | A cycle between alias declarations was detected by the static scan or by the runtime guard.                                   |
 | `MODULE_NOT_FOUND`                                                | A module directory has no `index.ts`/`index.js`, or (flat mode) the index doesn't call `Module()`.                             |
 | `INVALID_MODULE_DECLARATION`                                      | `Module()` name doesn't match its folder, or was called outside a valid index file / async context.                            |
 | `INVALID_DOMAIN_DECLARATION`                                      | Same rule as above, for `Domain()`.                                                                                            |
@@ -1010,7 +1017,7 @@ The generated source reference makes the declarations available when TypeScript 
 
 ### `kerith sync-preload`
 
-Generates `.kerith/preload.js`, a static ESM entry that registers the alias hook before your application code runs. **Idempotent** — commit the output file to version control.
+Generates `.kerith/preload.js`, a static ESM entry that registers the alias hook before your application code runs. **Idempotent** — it embeds absolute paths, is gitignored, and is regenerated per checkout/deploy. The production alias table (`.kerith/alias-table.json`) is written by `kerith build` and must be deployed alongside `dist/`.
 
 ```bash
 npx kerith sync-preload

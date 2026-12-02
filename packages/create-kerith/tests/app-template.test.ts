@@ -1,18 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import ts from 'typescript';
 import { vi } from 'vitest';
 import { buildAppTemplate } from '../src/generators/app-template.js';
 import { buildCoreTemplate } from '../src/generators/core-template.js';
 import * as channelStubs from '../src/generators/channel-stubs.js';
-
-vi.mock('../src/generators/channel-stubs.js', () => {
-  return {
-    generateChannelStubs: vi.fn(),
-  };
-});
 import { APP_VERSION, IDENTIFIERS_VERSION } from '../src/versions.js';
 
 describe('app-template', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('adds @kerith/app and @kerith/identifiers to the patched package.json', () => {
     const baseFiles = {
       'package.json': JSON.stringify({
@@ -201,6 +199,43 @@ export default {
     });
 
     expect(result['src/modules/channels/test-stub.ts']).toBe('export const stub = true;');
+  });
+
+  it('places channel stubs under src/infrastructure and imports them from server.ts', () => {
+    const baseFiles = {
+      'src/server.ts': `import express from 'express'
+import { createApp } from '@kerith/core'
+
+const app = express()
+await createApp(app)
+`,
+    };
+
+    const result = buildAppTemplate(baseFiles, {
+      projectName: 'test-app',
+      channels: ['alias', 'cron'],
+      redis: false,
+      socketio: false,
+      language: 'ts',
+    });
+
+    // No synthetic `channels` module anymore.
+    expect(result['src/modules/channels/index.ts']).toBeUndefined();
+
+    // Conventional infrastructure file names (the alias is auto-discovered).
+    expect(result['src/infrastructure/app.config.ts']).toContain(`Config('app'`);
+    expect(result['src/infrastructure/daily-cleanup.cron.ts']).toContain(`Cron('daily-cleanup'`);
+
+    // Imported before createApp() so the identifiers register.
+    const server = result['src/server.ts'];
+    expect(server).toContain(`import './infrastructure/app.config.js'`);
+    expect(server).toContain(`import './infrastructure/daily-cleanup.cron.js'`);
+
+    const sourceFile = ts.createSourceFile('server.ts', server, ts.ScriptTarget.Latest, true);
+    const diagnostics = (sourceFile as any).parseDiagnostics;
+    if (diagnostics && diagnostics.length > 0) {
+      throw new Error('Parsed server.ts has syntax errors');
+    }
   });
 
   it('snapshot: patched output matches fixture/app-project', () => {
