@@ -5,6 +5,7 @@ import { createDomainCommand } from './commands/create-domain.js'
 import { createSubModuleCommand } from './commands/create-submodule.js'
 import { createSharedCommand } from './commands/create-shared.js'
 import { syncTsconfigCommand } from './commands/sync-tsconfig.js'
+import { syncTypesCommand } from './commands/sync-types.js'
 import { checkCommand } from './commands/check.js'
 import { devCommand } from './commands/dev.js'
 import { syncPreloadCommand } from './commands/sync-preload.js'
@@ -30,6 +31,7 @@ program
   .addCommand(createSubModuleCommand())
   .addCommand(createSharedCommand())
   .addCommand(syncTsconfigCommand())
+  .addCommand(syncTypesCommand())
   .addCommand(checkCommand())
   .addCommand(devCommand())
   .addCommand(syncPreloadCommand())

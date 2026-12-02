@@ -176,6 +176,18 @@ export function devCommand(): Command {
             const executeRestart = async (changedPath: string) => {
                 isRestartingInProgress = true;
                 try {
+                    if (fs.existsSync(path.join(cwd, 'tsconfig.json'))) {
+                        try {
+                            const { runSyncTypes } = await import('./sync-types.js');
+                            await runSyncTypes(logger, cwd, true);
+                        } catch (error) {
+                            logger.error(
+                                `Could not synchronize TypeScript alias declarations: ${error instanceof Error ? error.message : String(error)}`,
+                                { _module: 'watcher' },
+                            );
+                        }
+                    }
+
                     if (options.clear) {
                         console.clear();
                     }

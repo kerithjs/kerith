@@ -72,4 +72,4 @@ Additionally, selecting `worker` or `cron` prompts for a Redis stub (`ioredis ^5
 3. Delegates skeleton generation to `@kerith/core/cli`.
 4. If template is `app`, patches the result with the app layer — it does **not** run a second independent generator.
 5. Writes files to disk and optionally runs `npm install`.
-6. Runs `kerith sync-preload` (+ `kerith sync-tsconfig` for TypeScript) inside the new project.
+6. Runs `kerith sync-preload` (+ `kerith sync-tsconfig` for TypeScript, which also generates alias-channel declarations via `sync-types`) inside the new project.

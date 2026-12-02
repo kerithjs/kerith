@@ -951,7 +951,7 @@ _Legacy equivalent of `kerith generate shared`_
 
 ### `kerith sync-tsconfig`
 
-Syncs Kerith aliases into `tsconfig.json`'s `paths` array for IDE support, and purges stale entries idempotently.
+Syncs Kerith aliases into `tsconfig.json`'s `paths` array for IDE support, purges stale entries idempotently, and generates TypeScript declarations for alias-channel imports.
 
 ```bash
 npx kerith sync-tsconfig
@@ -961,6 +961,16 @@ npx kerith sync-tsconfig
 | ------------------- | -------------------------------------------------- |
 | `--tsconfig <path>` | Path to `tsconfig.json`. Default: `tsconfig.json`. |
 | `--silent`          | Suppress output when already up to date.           |
+
+### `kerith sync-types`
+
+Generates `.kerith/types/aliases.d.ts` with a `default unknown` declaration for each discovered alias-channel specifier (for example, `@config/app`). It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+
+```bash
+npx kerith sync-types
+```
+
+The generated source reference makes the declarations available when TypeScript includes the configured source directory. TypeScript's `extends` does not reliably inherit `include`, so projects that specify `include` must ensure it includes `<origin>/kerith-env.d.ts` (or otherwise includes that reference file).
 
 ### `kerith sync-preload`
 
