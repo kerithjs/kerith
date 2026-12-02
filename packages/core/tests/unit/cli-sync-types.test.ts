@@ -42,7 +42,9 @@ describe('CLI: sync-types', () => {
     expect(count).toBe(2);
     expect(declarations).toContain('declare module "@config/app"');
     expect(declarations).toContain('declare module "@client/db"');
-    expect(declarations.match(/const alias: unknown;/g)).toHaveLength(2);
+    expect(declarations.match(/KerithAliasTypes\["config\/app"\]/g)).toHaveLength(1);
+    expect(declarations.match(/KerithAliasTypes\["client\/db"\]/g)).toHaveLength(1);
+    expect(declarations.match(/const alias: AliasType;/g)).toHaveLength(2);
     expect(sourceReference).toContain(
       '/// <reference path="../.kerith/types/aliases.d.ts" />',
     );
@@ -55,9 +57,31 @@ describe('CLI: sync-types', () => {
 }
 `,
     );
+    const appTypesDir = path.join(tmpDir, 'node_modules', '@kerith', 'app');
+    fs.mkdirSync(appTypesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(appTypesDir, 'index.d.ts'),
+      'export interface KerithAliasTypes {}\n',
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'src', 'kerith-alias-types.d.ts'),
+      `import '@kerith/app';
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'config/app': { port: number };
+  }
+}
+`,
+    );
     fs.writeFileSync(
       path.join(tmpDir, 'src', 'consumer.ts'),
-      `import appConfig from '@config/app';\nconst config: unknown = appConfig;\nvoid config;\n`,
+      `import appConfig from '@config/app';
+import db from '@client/db';
+const port: number = appConfig.port;
+const fallback: string = db;
+void port;
+void fallback;
+`,
     );
     fs.writeFileSync(
       path.join(tmpDir, 'tsconfig.json'),
@@ -78,7 +102,7 @@ describe('CLI: sync-types', () => {
     const errors = ts.getPreEmitDiagnostics(program)
       .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
       .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-    expect(errors).toEqual([]);
+    expect(errors).toEqual(["Type 'unknown' is not assignable to type 'string'."]);
   });
 
   it('updates declarations idempotently and preserves custom source environment content', async () => {

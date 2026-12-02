@@ -64,7 +64,11 @@ export async function generateAliasTypes(
   const declarations = aliases.map(
     ({ key }) =>
       `declare module ${JSON.stringify(`@${key}`)} {\n` +
-      `  const alias: unknown;\n` +
+      `  import type { KerithAliasTypes } from '@kerith/app';\n` +
+      `  type AliasType = ${JSON.stringify(key)} extends keyof KerithAliasTypes\n` +
+      `    ? KerithAliasTypes[${JSON.stringify(key)}]\n` +
+      `    : unknown;\n` +
+      `  const alias: AliasType;\n` +
       `  export default alias;\n` +
       `}`,
   );

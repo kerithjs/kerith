@@ -89,6 +89,20 @@ export * from '@kerith/core'
 export * from '@kerith/identifiers'
 export type { IdentifierCategory, IdentifierMetadata } from '@kerith/core'
 
+/**
+ * Augment this interface to provide types for `@prefix/name` alias-channel imports.
+ *
+ * @example
+ * declare module '@kerith/app' {
+ *   interface KerithAliasTypes {
+ *     'client/db': Pool;
+ *   }
+ * }
+ */
+// Declaration merging requires an initially empty interface.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface KerithAliasTypes {}
+
 // Controller decorators
 export { Controller } from './decorators/controller.js';
 export { Get, Post, Put, Patch, Delete } from './decorators/methods.js';

@@ -13,6 +13,20 @@ Providers in this channel define import aliases that can be resolved at runtime.
 
 **Identifiers:** `Client`, `Config`, `Provider`, `Store`, `Vault`, `Publisher`, `Tracer`
 
+Alias-channel import types can be provided by augmenting the exported `KerithAliasTypes` interface. Run `kerith sync-types` (or `kerith sync-tsconfig`) after adding an alias declaration:
+
+```typescript
+import type { Pool } from 'pg';
+
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'client/db': Pool;
+  }
+}
+```
+
+Generated alias declarations use the configured type when present and `unknown` otherwise.
+
 **Provider Interface:**
 ```typescript
 interface AliasProvider {

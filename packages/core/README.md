@@ -964,11 +964,25 @@ npx kerith sync-tsconfig
 
 ### `kerith sync-types`
 
-Generates `.kerith/types/aliases.d.ts` with a `default unknown` declaration for each discovered alias-channel specifier (for example, `@config/app`). It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses the corresponding `KerithAliasTypes` entry when declared, and falls back to `unknown`. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
 
 ```bash
 npx kerith sync-types
 ```
+
+Add project-specific types by augmenting the interface exported from `@kerith/app`:
+
+```ts
+import type { Pool } from 'pg';
+
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'client/db': Pool;
+  }
+}
+```
+
+After synchronization, importing `@client/db` has type `Pool`; aliases without an entry remain `unknown`.
 
 The generated source reference makes the declarations available when TypeScript includes the configured source directory. TypeScript's `extends` does not reliably inherit `include`, so projects that specify `include` must ensure it includes `<origin>/kerith-env.d.ts` (or otherwise includes that reference file).
 
