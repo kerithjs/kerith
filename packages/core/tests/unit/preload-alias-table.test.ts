@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execSync } from 'node:child_process';
+import ts from 'typescript';
 import {
   computeDistPath,
   generateAliasTable,
@@ -61,6 +62,84 @@ describe('7.3 Preload and Top-Level Alias Channel', () => {
 
       expect(distMts).toBe(path.join(outDir, 'client', 'db.mjs').replace(/\\/g, '/'));
       expect(distCts).toBe(path.join(outDir, 'client', 'cache.cjs').replace(/\\/g, '/'));
+    });
+
+    it('maps aliases to emitted files with a non-trivial rootDir and .mts source', async () => {
+      fs.writeFileSync(
+        path.join(tmpDir, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'NodeNext',
+            moduleResolution: 'NodeNext',
+            rootDir: './src/backend',
+            outDir: './dist',
+            strict: true,
+            skipLibCheck: true,
+          },
+          include: ['src/backend/**/*'],
+        }),
+      );
+      fs.mkdirSync(path.join(tmpDir, 'src', 'backend'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, 'src', 'backend', 'kerith-identifiers.d.ts'),
+        `declare module '@kerith/identifiers' {
+  export function Config(name: string, factory: () => unknown): void;
+  export function Client(name: string, factory: () => unknown): void;
+}
+`,
+      );
+      const tsConfigDir = path.join(tmpDir, 'src', 'backend', 'config');
+      const mtsDir = path.join(tmpDir, 'src', 'backend', 'client');
+      fs.mkdirSync(tsConfigDir, { recursive: true });
+      fs.mkdirSync(mtsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(tsConfigDir, 'app.config.ts'),
+        `import { Config } from '@kerith/identifiers';
+Config('app', () => ({ port: 3000 }));
+`,
+      );
+      fs.writeFileSync(
+        path.join(mtsDir, 'db.client.mts'),
+        `import { Client } from '@kerith/identifiers';
+Client('db', () => ({ connected: true }));
+`,
+      );
+
+      const tsconfigPath = path.join(tmpDir, 'tsconfig.json');
+      const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+      expect(configFile.error).toBeUndefined();
+      const parsedConfig = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+      const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+      const emitResult = program.emit();
+      const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emitResult.diagnostics]
+        .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+
+      expect(
+        diagnostics.map((diagnostic) =>
+          ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
+        ),
+      ).toEqual([]);
+      expect(emitResult.emitSkipped).toBe(false);
+
+      const tableFile = await generateAliasTable({
+        cwd: tmpDir,
+        originPath: path.join(tmpDir, 'src'),
+      });
+      const configEntry = tableFile.entries['config/app'];
+      const clientEntry = tableFile.entries['client/db'];
+      if (!configEntry?.dist || !clientEntry?.dist) {
+        throw new Error('Expected compiled alias paths for both declarations.');
+      }
+
+      expect(configEntry.dist).toBe(
+        path.join(tmpDir, 'dist', 'config', 'app.config.js').replace(/\\/g, '/'),
+      );
+      expect(clientEntry.dist).toBe(
+        path.join(tmpDir, 'dist', 'client', 'db.client.mjs').replace(/\\/g, '/'),
+      );
+      expect(fs.existsSync(configEntry.dist)).toBe(true);
+      expect(fs.existsSync(clientEntry.dist)).toBe(true);
     });
 
     it('omits dist when tsconfig has no outDir (bundler build)', async () => {
