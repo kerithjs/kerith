@@ -64,21 +64,46 @@ export default defineConfig({
     "typescript": "^5.4.5"
   }
 }",
-  "src/modules/.gitkeep": "",
-  "src/modules/channels/index.ts": "import { Module } from '@kerith/core'
+  "src/infrastructure/app.config.ts": "import { Config } from '@kerith/identifiers';
 
-import './alias.js'
-import './middleware.js'
-import './cron.js'
-import './worker.js'
-import './gateway.js'
-
-Module('channels', {
-  imports: [],
-  exports: [],
-})
+// File name + Config('app') -> importable as @config/app.
+// The alias module's default export is the value returned by this factory.
+Config('app', () => ({
+  name: "my-test-project",
+}));
 ",
-  "src/modules/channels/test-stub.ts": "export const stub = true;",
+  "src/infrastructure/chat.gateway.ts": "import { Gateway } from '@kerith/identifiers';
+
+// Registers a Gateway for real-time communication.
+Gateway('chat', (socket) => {
+  console.log('New connection');
+}, { namespace: '/chat' });
+",
+  "src/infrastructure/daily-cleanup.cron.ts": "import { Cron } from '@kerith/identifiers';
+
+// Registers a scheduled job using a cron expression.
+// Note: Uses three positional arguments.
+Cron('daily-cleanup', '0 2 * * *', async () => {
+  console.log('Running daily cleanup...');
+});
+",
+  "src/infrastructure/logger.middleware.ts": "import { Middleware } from '@kerith/identifiers';
+
+// Registers a named middleware.
+// Only applies to controllers declaring it in metadata.middlewareNames
+Middleware('logger', (req, res, next) => {
+  console.log('Request received');
+  (next as Function)();
+});
+",
+  "src/infrastructure/process-image.worker.ts": "import { Worker } from '@kerith/identifiers';
+
+// Registers a worker that processes background jobs.
+Worker('process-image', async (job) => {
+  console.log('Processing job', job);
+}, { concurrency: 5 });
+",
+  "src/modules/.gitkeep": "",
   "src/modules/health/.kerith": "{
   "version": 1,
   "id": "MOCKED-UUID",
@@ -135,6 +160,13 @@ Module('home', {
 ",
   "src/server.ts": "import express from 'express'
 import { createApp, KerithError, useLogger, useHttpLogger } from '@kerith/app'
+
+// Channel declarations — imported before createApp() so identifiers register.
+import './infrastructure/app.config.js'
+import './infrastructure/logger.middleware.js'
+import './infrastructure/daily-cleanup.cron.js'
+import './infrastructure/process-image.worker.js'
+import './infrastructure/chat.gateway.js'
 
 const log = useLogger('app')
 const httpLogger = useHttpLogger({ ignore: ['/health'] })

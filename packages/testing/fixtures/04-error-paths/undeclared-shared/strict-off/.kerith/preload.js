@@ -4,7 +4,7 @@
 import { registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
-import { createResolveHook } from '@kerith/core/preload-hook';
+import { createResolveHook, initPreloadVirtualAliases } from '@kerith/core/preload-hook';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -13,9 +13,10 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@modules/consumer': resolve(__dirname, '../src/modules/consumer'),
     '@modules/health': resolve(__dirname, '../src/modules/health'),
+    '@modules/consumer': resolve(__dirname, '../src/modules/consumer'),
   },
+  aliasTable: {},
   preloaded: true,
   _version: '2.0.0-alpha.1'
 };
@@ -29,3 +30,6 @@ const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases);
 registerHooks({
   resolve: resolveHook
 });
+
+// Initialize virtual alias runtime table and register virtual hooks ({ resolve, load })
+initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, resolve(__dirname, '..'), KERITH_PRELOAD_CONFIG._version);

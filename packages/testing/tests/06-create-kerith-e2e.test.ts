@@ -155,38 +155,49 @@ describe('06-create-kerith-e2e', () => {
       }
 
       if (entry.channels && entry.channels.length > 0) {
-        it('registry contains channels module and preload references it', () => {
-          // The NITS registry tracks domain-layer identifiers (Service/Repository/Schema).
-          // Channel identifiers (Client/Worker/Cron/etc. from @kerith/identifiers) are
-          // registered in runtime memory, not written to registry.json by design.
-          // We verify: (1) the module is scanned, (2) preload.js references it.
+        it('does not create a synthetic channels module', () => {
           const registry = readRegistrySnapshot(dir);
-          const channelMod = registry.records.find(r => r.name === 'channels');
-          expect(channelMod).toBeDefined();
-
-          // Preload must reference the channels module alias so stubs are resolved at runtime
-          const preloadPath = path.join(dir, '.kerith', 'preload.js');
-          const preloadContent = fs.readFileSync(preloadPath, 'utf8');
-          expect(preloadContent).toContain('@modules/channels');
+          expect(registry.records.find(r => r.name === 'channels')).toBeUndefined();
         });
 
-        it('channel stub files exist', () => {
+        it('channel stub files exist under src/infrastructure and are imported by server', () => {
           const ext = entry.language === 'ts' ? 'ts' : 'js';
-          const channelsDir = path.join(dir, 'src/modules/channels');
-          const files = fs.readdirSync(channelsDir);
-          // index.ts|js always present
-          expect(files).toContain(`index.${ext}`);
-          // each requested channel
+          const infraDir = path.join(dir, 'src/infrastructure');
+          const expected: Record<string, string> = {
+            alias: `app.config.${ext}`,
+            middleware: `logger.middleware.${ext}`,
+            cron: `daily-cleanup.cron.${ext}`,
+            worker: `process-image.worker.${ext}`,
+            gateway: `chat.gateway.${ext}`,
+          };
+
+          const server = fs.readFileSync(path.join(dir, `src/server.${ext}`), 'utf8');
+
           for (const ch of entry.channels!) {
-            expect(files).toContain(`${ch}.${ext}`);
+            const file = expected[ch];
+            expect(fs.existsSync(path.join(infraDir, file))).toBe(true);
+            expect(server).toContain(`./infrastructure/${file.replace(/\.(ts|js)$/, '.js')}`);
           }
         });
 
-        // worker.ts content differs based on --redis flag
+        if (entry.channels.includes('alias')) {
+          it('alias declaration is discovered by the preload/type generators', () => {
+            const preloadPath = path.join(dir, '.kerith', 'preload.js');
+            const preloadContent = fs.readFileSync(preloadPath, 'utf8');
+            expect(preloadContent).toContain('config/app');
+
+            const typesPath = path.join(dir, '.kerith', 'types', 'aliases.d.ts');
+            if (fs.existsSync(typesPath)) {
+              expect(fs.readFileSync(typesPath, 'utf8')).toContain('@config/app');
+            }
+          });
+        }
+
+        // worker content differs based on --redis flag
         if (entry.channels.includes('worker')) {
           it('worker stub reflects redis flag', () => {
             const ext = entry.language === 'ts' ? 'ts' : 'js';
-            const workerPath = path.join(dir, `src/modules/channels/worker.${ext}`);
+            const workerPath = path.join(dir, `src/infrastructure/process-image.worker.${ext}`);
             const content = fs.readFileSync(workerPath, 'utf8');
             if (entry.redis) {
               expect(content).toContain('concurrency');
@@ -197,11 +208,11 @@ describe('06-create-kerith-e2e', () => {
           });
         }
 
-        // gateway.ts content differs based on --socketio flag
+        // gateway content differs based on --socketio flag
         if (entry.channels.includes('gateway')) {
           it('gateway stub reflects socketio flag', () => {
             const ext = entry.language === 'ts' ? 'ts' : 'js';
-            const gwPath = path.join(dir, `src/modules/channels/gateway.${ext}`);
+            const gwPath = path.join(dir, `src/infrastructure/chat.gateway.${ext}`);
             const content = fs.readFileSync(gwPath, 'utf8');
             if (entry.socketio) {
               expect(content).toContain('namespace');
@@ -240,13 +251,13 @@ describe('06-create-kerith-e2e', () => {
     });
 
     it('gateway stub does NOT contain namespace when socketio=false', () => {
-      const gwPath = path.join(dir, 'src/modules/channels/gateway.ts');
+      const gwPath = path.join(dir, 'src/infrastructure/chat.gateway.ts');
       const content = fs.readFileSync(gwPath, 'utf8');
       expect(content).not.toContain('namespace');
     });
 
     it('gateway stub file exists', () => {
-      expect(fs.existsSync(path.join(dir, 'src/modules/channels/gateway.ts'))).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'src/infrastructure/chat.gateway.ts'))).toBe(true);
     });
   });
 });

@@ -11,6 +11,8 @@ Package READMEs (`@kerith/core`, `@kerith/app`, `@kerith/identifiers`) do not re
 3. [NITS — identity tracking](#3-nits--identity-tracking)
 4. [Channels — the Extension API](#4-channels--the-extension-api)
 
+See also: [Alias channels](./alias-channels.md) — the complete reference for `Config()`, `Client()`, `Store()`, `Provider()`, and `Adapter()`.
+
 ---
 
 ## 1. The `Domain → Module → SubModule` hierarchy
@@ -190,7 +192,9 @@ This subpath (`@kerith/core/extension`) is **internal API**, meant exclusively t
 
 #### Alias
 
-Defines import aliases resolvable at runtime. Identifiers: `Client`, `Config`, `Provider`, `Store`, `Vault`, `Publisher`, `Tracer`, `Adapter`.
+Defines import aliases resolvable at runtime. Identifiers: `Config`, `Client`, `Store`, `Provider`, `Adapter`.
+
+> For the full contract — declaration convention, defaults, resolution lifecycle, error codes, production `build`/`alias-table.json` flow, typing, and testing — see [`alias-channels.md`](./alias-channels.md). That page is the reference; the summary below is only an orientation.
 
 ```ts
 interface AliasProvider {
@@ -198,10 +202,24 @@ interface AliasProvider {
   name: string;
   filePath: string;
   resolve: () => unknown;
+  options?: {
+    lazy?: boolean;      // default false
+    timeout?: number;    // default 30000 ms; 0 = no timeout
+    required?: boolean;  // default true
+    dispose?: (instance: unknown) => void | Promise<void>;
+  };
 }
 ```
 
-> `resolve()` is reserved for a future dependency injection container — it is not invoked anywhere in `@kerith/core` or `@kerith/app` in v2.0.0-alpha.1. Current alias resolution works via `filePath` + the ESM alias hook, without calling `resolve()`.
+> `resolve()` is the alias factory. During `createApp()`, Step 06b resolves every declared alias with `lazy: false` (the default) in parallel and aborts bootstrap if a `required` alias fails. With `lazy: true`, the bootstrap skips it: it is resolved on first import — including a top-level import during module evaluation. The ESM virtual-alias hook returns the factory value as the module's default export, so `import config from '@config/app'` yields the resolved instance.
+>
+> On graceful shutdown, `dispose(instance)` runs once per resolved alias in reverse resolution order (LIFO), with a 5000 ms budget per alias. A failing or timed-out `dispose` is logged and does not stop the remaining disposals. Aliases that never resolved an instance (lazy and never imported, or failed) are never disposed.
+
+#### Alias-channel and user-alias precedence
+
+User folder aliases such as `@config` remain valid; channel prefixes are not reserved. If a user alias covers a virtual channel specifier and its mapped destination exists, Kerith reports `ALIAS_CONFLICT`: it throws in strict mode and warns otherwise. For example, `@config: './src/config'` conflicts with `Config('app')` in `src/config/app.config.ts` when that file is a physical destination for `@config/app`.
+
+For keys present in the alias table, the virtual alias hook wins over the user folder-alias hook. Kerith registers it later, so Node's LIFO hook ordering resolves `import config from '@config/app'` to the alias-channel instance. Other specifiers covered by the folder alias continue to resolve physically.
 
 #### Middleware
 
@@ -247,7 +265,7 @@ interface BindingProvider {
 
 **Fail-fast by design** — the opposite of Schedule: if a `Worker().bind()` (or any other Binding identifier) fails, bootstrap aborts with `BINDING_EXECUTION_FAILED`, including the provider's name. This prevents running with critical integrations (queues, databases) in a broken state.
 
-> **Important restriction**: a Binding cannot depend on an alias registered via `Client()`/`Store()`/etc., because Binding executes before Alias Providers are activated. If you need aliases inside binding logic, use direct file imports instead.
+> Alias resolution (Step 06b) runs before Binding providers execute, so a Binding callback may use aliases registered via `Client()`/`Store()`/etc. Direct file imports remain the simplest choice when you want to avoid depending on bootstrap order. See [`alias-channels.md`](./alias-channels.md#5-lifecycle-precedence-and-errors) for the exact sequence.
 
 ### Execution order within bootstrap
 

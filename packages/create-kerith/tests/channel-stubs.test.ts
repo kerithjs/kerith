@@ -18,10 +18,11 @@ function parseAsTs(content: string, filename: string): void {
 }
 
 describe('channel-stubs', () => {
-  it('aliasStub returns a valid TypeScript string', () => {
+  it('aliasStub returns a Config declaration with the conventional name', () => {
     const code = aliasStub('test-project');
-    expect(code).toContain(`Client('Database', () => ({ connected: true }))`);
-    parseAsTs(code, 'alias.ts');
+    expect(code).toContain(`Config('app'`);
+    expect(code).toContain(`name: "test-project"`);
+    parseAsTs(code, 'app.config.ts');
   });
 
   it('middlewareStub returns a valid TypeScript string (ts)', () => {
@@ -82,13 +83,13 @@ describe('channel-stubs', () => {
       socketio: false,
     });
 
-    expect(files['src/modules/channels/cron.ts']).toBeDefined();
-    expect(files['src/modules/channels/gateway.ts']).toBeDefined();
+    expect(files['src/infrastructure/daily-cleanup.cron.ts']).toBeDefined();
+    expect(files['src/infrastructure/chat.gateway.ts']).toBeDefined();
     
     // Should NOT include others
-    expect(files['src/modules/channels/alias.ts']).toBeUndefined();
-    expect(files['src/modules/channels/middleware.ts']).toBeUndefined();
-    expect(files['src/modules/channels/worker.ts']).toBeUndefined();
+    expect(files['src/infrastructure/app.config.ts']).toBeUndefined();
+    expect(files['src/infrastructure/logger.middleware.ts']).toBeUndefined();
+    expect(files['src/infrastructure/process-image.worker.ts']).toBeUndefined();
   });
 
   it('generateChannelStubs only includes requested channels with correct extension (js)', () => {
@@ -100,10 +101,10 @@ describe('channel-stubs', () => {
       socketio: false,
     });
 
-    expect(files['src/modules/channels/cron.js']).toBeDefined();
-    expect(files['src/modules/channels/gateway.js']).toBeDefined();
+    expect(files['src/infrastructure/daily-cleanup.cron.js']).toBeDefined();
+    expect(files['src/infrastructure/chat.gateway.js']).toBeDefined();
     
     // Should NOT include TS files
-    expect(files['src/modules/channels/cron.ts']).toBeUndefined();
+    expect(files['src/infrastructure/daily-cleanup.cron.ts']).toBeUndefined();
   });
 });

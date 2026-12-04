@@ -6,7 +6,7 @@ Extended identifier catalog for the Kerith framework. Provides a comprehensive s
 
 This package integrates with the Kerith Extension API by registering providers across four channels:
 
-- **Alias Channel**: Resolvable import aliases (e.g., `Client`, `Config`, `Adapter`, `Store`, `Vault`, `Provider`, `Publisher`, `Tracer`)
+- **Alias Channel**: Resolvable import aliases (`Config`, `Client`, `Store`, `Provider`, `Adapter` are implemented and discovered by the scanner; `Vault`, `Publisher`, and `Tracer` exist only as catalog metadata for now)
 - **Middleware Channel**: Request/response processing (e.g., `Guard`, `RateLimit`, `Firewall`, `Middleware`, `Interceptor`, `Pipe`, `Filter`, `Webhook`)
 - **Schedule Channel**: Scheduled tasks (e.g., `Cron`, `Daemon`, `HealthCheck`, `Probe`)
 - **Binding Channel**: Background job processors and event handlers (e.g., `Worker`, `Processor`, `Batch`, `Message`, `Subscriber`, `Saga`, `Choreography`, `SSE`, `Stream`, `Metric`, `Gateway`)
@@ -27,12 +27,12 @@ The identifier catalog is defined in `src/catalog/metadata.ts` and contains meta
 - `Config` (alias) - Configuration objects
 - `Provider` (alias) - Service providers
 - `Store` (alias) - State stores
-- `Vault` (alias) - Secret vaults
+- `Vault` (alias, catalog metadata only — not yet implemented) - Secret vaults
 - `Adapter` (alias) - External system integrations (port/adapter pattern)
 - `Registry`, `Connection`, `Pool` (structural)
 
 ### Events
-- `Publisher` (alias) - Event publishers
+- `Publisher` (alias, catalog metadata only — not yet implemented) - Event publishers
 - `Subscriber` (binding) - Event subscribers
 - `Message` (binding) - Message handlers
 - `Saga` (binding) - Saga orchestrators
@@ -64,7 +64,7 @@ The identifier catalog is defined in `src/catalog/metadata.ts` and contains meta
 
 ### Observability
 - `Metric` (binding) - Metrics collection
-- `Tracer` (alias) - Distributed tracing
+- `Tracer` (alias, catalog metadata only — not yet implemented) - Distributed tracing
 - `HealthCheck` (schedule) - Health checks
 - `Probe` (schedule) - Probes
 - `Logger`, `Alert`, `Dashboard` (structural)
@@ -127,6 +127,8 @@ Worker('email', async (job) => {
   // Email processing logic
 });
 ```
+
+Alias identifiers preserve the factory's inferred return type for synchronous and asynchronous factories. `kerith sync-types` uses the TypeScript checker to generate corresponding import-alias declarations; inference is not complete for every factory or dependency, so some aliases may remain `unknown` and require casts. See the [`sync-types` documentation](../core/README.md#kerith-sync-types).
 
 ## Version
 

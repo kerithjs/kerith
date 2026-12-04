@@ -8,9 +8,9 @@
 
 [![npm](https://img.shields.io/npm/v/@kerith/core?color=e4f222&label=%40kerith%2Fcore&style=flat-square)](https://www.npmjs.com/package/@kerith/core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e4f222?style=flat-square)](../../LICENSE)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D20.6-e4f222?style=flat-square)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D24.0-e4f222?style=flat-square)](https://nodejs.org/)
 
-> **Node.js ≥ 20.6** · **Express 5.x (peer, optional)** · **ESM Only** · **TypeScript included**
+> **Node.js ≥ 24.0** · **Express 5.x (peer, optional)** · **ESM Only** · **TypeScript included**
 
 </div>
 
@@ -87,7 +87,7 @@ Kerith validates this at the very start of `createApp()` and throws `INVALID_ESM
 
 | Requirement   | Minimum                                                          |
 | ------------- | ---------------------------------------------------------------- |
-| Node.js       | 20.6.0 (required for the native ESM Hooks `registerHooks()` API) |
+| Node.js       | 24.0.0                                                           |
 | Express       | 5.x (peer dependency, only needed for HTTP mode)                 |
 | TypeScript    | 5.4.5 (runtime dependency for AST parsing fallback)              |
 | Module system | ESM (`"type": "module"`)                                         |
@@ -332,6 +332,7 @@ Kerith registers several kinds of aliases automatically, plus any you configure:
     },
   });
   ```
+- **Channel aliases** — `@config/*`, `@client/*`, `@store/*`, `@provider/*`, `@adapter/*`, generated from `Config()`, `Client()`, `Store()`, `Provider()`, and `Adapter()` declarations. Unlike folder aliases, they resolve to the **value returned by the factory** (a default export only). See [`docs/concepts/alias-channels.md`](../../docs/concepts/alias-channels.md) for discovery, options, and the production flow.
 
 Alias **keys** are validated when the config file loads (before any scan runs):
 
@@ -477,17 +478,37 @@ await createApp(app);
 npx kerith sync-preload
 ```
 
-This creates `.kerith/preload.js` — **commit it to version control**. It contains only resolved paths (no secrets) and lets `start` scripts and CI/CD run without regenerating it at deploy time.
+This creates `.kerith/preload.js`. It embeds absolute paths, so it is **machine-specific and gitignored** — regenerate it per checkout/deploy. For production, `kerith build` also writes `.kerith/alias-table.json`; deploy that file **together with `dist/`** so aliases resolve to the compiled output.
 
 ```ts
 // ✅ Works once the pre-loader is active
-import { db } from "@config/database.js";
+import db from "@client/db";
 import { UserService } from "@modules/users";
 
 const app = express();
 const { runtime } = await createApp(app);
 console.log(runtime.preloaderActive); // true
 ```
+
+Alias declaration files can import other aliases at the top level. For example, `database.client.ts` can import `@config/database`; Kerith discovers both declarations and resolves the config before evaluating the client declaration, without a manual import of either declaration file:
+
+```ts
+// src/config/database.config.ts
+import { Config } from "@kerith/identifiers";
+
+Config("database", () => ({
+  connectionString: process.env.DATABASE_URL,
+}));
+
+// src/client/database.client.ts
+import { Client } from "@kerith/identifiers";
+import database from "@config/database";
+import { createPool } from "some-database-driver";
+
+Client("db", () => createPool(database.connectionString));
+```
+
+The application can then import `@client/db` at top level when the pre-loader is active. Without it, top-level alias imports before `createApp()` are not available.
 
 Re-run `kerith sync-preload` manually whenever you:
 
@@ -855,6 +876,14 @@ try {
 | `PRELOADER_REQUIRED`                                              | `requirePreloader: true` and the process wasn't started with `--import ./.kerith/preload.js`.                                  |
 | `ALIAS_RESERVED`                                                  | An alias key in `kerith.config.ts` is `@modules`, `@shared`, or `@`.                                                           |
 | `INVALID_ALIAS_KEY`                                               | An alias key doesn't match `/^@[a-zA-Z][a-zA-Z0-9-]*$/`.                                                                       |
+| `ALIAS_CONFLICT`                                                  | A user folder alias covers a virtual alias-channel specifier whose destination file exists (strict throws, non-strict warns).   |
+| `ALIAS_NOT_FOUND`                                                 | An alias key is missing from the alias table, or its `dist` path is required but absent.                                      |
+| `ALIAS_INVALID`                                                   | Non-literal alias name, invalid `lazy`/`timeout`/`required`/`dispose` option, or a channel alias subpath (`@config/app/x`).   |
+| `DUPLICATE_ALIAS_IDENTIFIER`                                      | The same alias key is declared twice in the same file.                                                                        |
+| `DUPLICATE_EXTENSION_PROVIDER`                                    | The same alias key is declared in two different files.                                                                        |
+| `ALIAS_FACTORY_FAILED`                                            | An alias factory threw/rejected, or a `Config` factory returned `null`/`undefined`.                                          |
+| `ALIAS_FACTORY_TIMEOUT`                                           | An async alias factory exceeded its `timeout` (`0` disables the timeout).                                                    |
+| `ALIAS_CIRCULAR`                                                  | A cycle between alias declarations was detected by the static scan or by the runtime guard.                                   |
 | `MODULE_NOT_FOUND`                                                | A module directory has no `index.ts`/`index.js`, or (flat mode) the index doesn't call `Module()`.                             |
 | `INVALID_MODULE_DECLARATION`                                      | `Module()` name doesn't match its folder, or was called outside a valid index file / async context.                            |
 | `INVALID_DOMAIN_DECLARATION`                                      | Same rule as above, for `Domain()`.                                                                                            |
@@ -883,9 +912,9 @@ try {
 | `PRELOADER_VERSION_MISMATCH` | `.kerith/preload.js` was generated by a different `@kerith/core` version. Logged as `warn`. |
 | `NITS_DELETE_CONFIRMED`      | Structured log emitted when NITS confirms a stale module was genuinely deleted.             |
 
-### Reserved codes present in the type union but not currently thrown anywhere in `src/`
+### Reserved codes present in the type union but not currently thrown
 
-These exist in `KerithErrorCode` for forward-compatibility, but no current code path constructs a `KerithError` with them: `ALIAS_NOT_FOUND`, `ALIAS_INVALID`, `ALIAS_CONFLICT`, `DUPLICATE_ALIAS`, `UNUSED_SHARED`, `SHARED_SCOPE_VIOLATION`, `MODULE_IN_SHARED`. Of these, `UNUSED_SHARED` and `SHARED_SCOPE_VIOLATION` **are** implemented — just as `kerith check` violation types, not as bootstrap-time exceptions. `RELATIVE_BOUNDARY_VIOLATION` and the other `kerith check`-only violation types are also part of `KerithErrorCode` but are only ever surfaced through the CLI report, not thrown by `createApp()`.
+`DUPLICATE_ALIAS` is the only reserved code that no code path constructs as a `KerithError` today. `UNUSED_SHARED` and `SHARED_SCOPE_VIOLATION` **are** implemented — just as `kerith check` violation types, not as bootstrap-time exceptions. `MODULE_IN_SHARED` is thrown by the strict step-07 validations (warns in non-strict mode). `ALIAS_INVALID` is thrown by the static alias scanner for non-literal names and by the alias runtime for invalid options. `ALIAS_NOT_FOUND` and `ALIAS_CONFLICT` are now thrown during bootstrap (see the table above). `RELATIVE_BOUNDARY_VIOLATION` and the other `kerith check`-only violation types are also part of `KerithErrorCode` but are only ever surfaced through the CLI report, not thrown by `createApp()`.
 
 ---
 
@@ -949,7 +978,7 @@ _Legacy equivalent of `kerith generate shared`_
 
 ### `kerith sync-tsconfig`
 
-Syncs Kerith aliases into `tsconfig.json`'s `paths` array for IDE support, and purges stale entries idempotently.
+Syncs Kerith aliases into `tsconfig.json`'s `paths` array for IDE support, purges stale entries idempotently, and generates TypeScript declarations for alias-channel imports.
 
 ```bash
 npx kerith sync-tsconfig
@@ -960,9 +989,35 @@ npx kerith sync-tsconfig
 | `--tsconfig <path>` | Path to `tsconfig.json`. Default: `tsconfig.json`. |
 | `--silent`          | Suppress output when already up to date.           |
 
+### `kerith sync-types`
+
+Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+
+```bash
+npx kerith sync-types
+```
+
+Add project-specific types by augmenting the interface exported from `@kerith/app`:
+
+```ts
+import type { Pool } from 'pg';
+
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'client/db': Pool;
+  }
+}
+```
+
+After synchronization, importing `@client/db` has type `Pool`, either from the factory's inferred return type or from the explicit interface augmentation. Explicit interface entries take precedence over inference.
+
+Inference requires a TypeScript project configuration and a factory expression with an inferable return type. It does not guarantee complete typing for every factory or dependency; unresolved or unsupported types can remain `unknown`, so casts may still be necessary.
+
+The generated source reference makes the declarations available when TypeScript includes the configured source directory. TypeScript's `extends` does not reliably inherit `include`, so projects that specify `include` must ensure it includes `<origin>/kerith-env.d.ts` (or otherwise includes that reference file).
+
 ### `kerith sync-preload`
 
-Generates `.kerith/preload.js`, a static ESM entry that registers the alias hook before your application code runs. **Idempotent** — commit the output file to version control.
+Generates `.kerith/preload.js`, a static ESM entry that registers the alias hook before your application code runs. **Idempotent** — it embeds absolute paths, is gitignored, and is regenerated per checkout/deploy. The production alias table (`.kerith/alias-table.json`) is written by `kerith build` and must be deployed alongside `dist/`.
 
 ```bash
 npx kerith sync-preload

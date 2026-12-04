@@ -1,0 +1,5 @@
+{
+  "expect": "failure",
+  "errorCode": "ALIAS_FACTORY_TIMEOUT",
+  "endpoints": []
+}

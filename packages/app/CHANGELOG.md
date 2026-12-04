@@ -7,8 +7,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - **BREAKING**: minimum supported Node version raised to 24 LTS
-
-
+- Corrected the alias-channel documentation: the alias default export is the factory value (not the declaring file's exports), `lazy`/`timeout`/`required`/`dispose` are honored, and the implemented catalog is `Config`, `Client`, `Store`, `Provider`, `Adapter`. Added `MIGRATION.md` for the file-based → factory-value transition.
 
 ### Added
 - Added `infrastructure` option to `AppCreateAppOptions` in `createApp()` to allow injecting Redis configurations (`host`, `port`, `password`, etc.) programmatically, bypassing environment variables. This simplifies testing and isolated environments.

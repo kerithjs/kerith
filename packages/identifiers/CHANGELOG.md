@@ -14,6 +14,7 @@ For the full Kerith suite changelog (all packages), see the [root CHANGELOG](../
 
 ### Changed
 - **BREAKING**: minimum supported Node version raised to 24 LTS
+- Alias identifiers (`Config`, `Client`, `Store`, `Provider`, `Adapter`) expose a generic signature `<T>(name, factory: () => T | Promise<T>, options?)`, so factory return types flow into `kerith sync-types`.
 
 
 

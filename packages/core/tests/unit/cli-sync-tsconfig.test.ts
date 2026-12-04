@@ -4,9 +4,13 @@ import path from "node:path";
 import fg from "fast-glob";
 import { syncTsconfigCommand } from "../../src/cli/commands/sync-tsconfig.js";
 import { loadConfig } from "../../src/core/config.js";
+import { generateAliasTypes } from "../../src/cli/commands/sync-types.js";
 
 vi.mock("fast-glob", () => ({ default: vi.fn() }));
 vi.mock("../../src/core/config.js", () => ({ loadConfig: vi.fn() }));
+vi.mock("../../src/cli/commands/sync-types.js", () => ({
+  generateAliasTypes: vi.fn().mockResolvedValue(0),
+}));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -32,6 +36,7 @@ describe("CLI: sync-tsconfig", () => {
   const tsconfigPath = path.join(testDir, "tsconfig.test.json");
 
   beforeEach(() => {
+    vi.clearAllMocks();
     _mockConsoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     _mockConsoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
 
@@ -128,6 +133,7 @@ describe("CLI: sync-tsconfig", () => {
 
     const result = JSON.parse(fs.readFileSync(tsconfigPath, "utf8"));
     expect(result.extends).toBe("./tsconfig.kerith.json");
+    expect(generateAliasTypes).toHaveBeenCalled();
   });
 
   it("overwrites existing paths without modifying the rest of tsconfig, preserving comments", async () => {

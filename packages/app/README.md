@@ -9,9 +9,31 @@ The Extension API allows third-party packages to extend Kerith by registering pr
 ### Channels
 
 #### 1. Alias Channel
-Providers in this channel define import aliases that can be resolved at runtime.
+Providers in this channel turn a factory into an import alias. `Config('app', factory)` in
+`app.config.ts` is importable as `@config/app`, and the **default export is the value returned
+by the factory** (resolved once and memoized). The alias does not re-export the declaring
+file's own exports.
 
-**Identifiers:** `Client`, `Config`, `Provider`, `Store`, `Vault`, `Publisher`, `Tracer`
+**Identifiers:** `Config`, `Client`, `Store`, `Provider`, `Adapter`
+
+Import them from `@kerith/identifiers` (canonical); this package re-exports them for
+compatibility. Declarations are discovered statically in files matching
+`*.{config,client,store,provider,adapter}.{ts,js,mts,mjs}` under `origin`, so the declaration
+file does not need to be imported by hand.
+
+Alias-channel import types can be provided by augmenting the exported `KerithAliasTypes` interface. Run `kerith sync-types` (or `kerith sync-tsconfig`) after adding an alias declaration:
+
+```typescript
+import type { Pool } from 'pg';
+
+declare module '@kerith/app' {
+  interface KerithAliasTypes {
+    'client/db': Pool;
+  }
+}
+```
+
+Generated alias declarations use the configured type when present. Otherwise, `kerith sync-types` infers the factory return type with the TypeScript checker and falls back to `unknown` when it cannot. Inference is not complete for every factory or dependency, so casts may still be necessary.
 
 **Provider Interface:**
 ```typescript
@@ -20,11 +42,23 @@ interface AliasProvider {
   name: string;
   filePath: string;
   resolve: () => unknown;
+  options?: {
+    lazy?: boolean;      // default false: resolve eagerly during bootstrap
+    timeout?: number;    // default 30000 ms; 0 disables the timeout
+    required?: boolean;  // default true: a factory failure aborts bootstrap
+    dispose?: (instance: unknown) => void | Promise<void>;
+  };
 }
 ```
 
-**⚠️ Important Note about `resolve()`:**
-> `AliasProvider.resolve()` is reserved for a future dependency injection container. It is not invoked anywhere in `@kerith/core` or `@kerith/app` in v2.0.0-alpha.1. Current alias resolution works via `filePath` + `activateAliasResolver` (ESM loader hook) without calling `resolve()`. This will be reevaluated if a real use case emerges (e.g., purely programmatic aliases without a backing file).
+**About `resolve()`:**
+> The alias runtime invokes `resolve()` during bootstrap (Step 06b) for `lazy: false`, or on first
+> import for `lazy: true`, and exposes the returned instance as the alias module's default
+> export. `required: false` downgrades a factory failure to a warning and memoizes `undefined`;
+> `dispose` runs on graceful shutdown in reverse resolution order. See
+> [`docs/concepts/alias-channels.md`](../../docs/concepts/alias-channels.md) for the full
+> contract, error codes, and the production `.kerith/alias-table.json` flow. If you are upgrading
+> from file-based aliases, see [`MIGRATION.md`](./MIGRATION.md).
 
 #### 2. Middleware Channel
 Providers in this channel register request/response processing middleware.
@@ -78,8 +112,8 @@ interface BindingProvider {
 **⚠️ Fail-Fast Behavior:**
 > Binding providers are fail-fast by design. If a `Worker().bind()` (or any other Binding identifier) fails during execution, the bootstrap process aborts with a clear `BINDING_EXECUTION_FAILED` error that includes the provider name. This prevents the application from running with critical integrations (e.g., queues, databases) in a broken state. This is different from Schedule, which is fail-soft (see Schedule Channel section).
 
-**⚠️ Important Restriction:**
-> A `Worker().bind()` (or any other Binding identifier) cannot depend on an alias registered via `Client()`/`Store()`/etc., because Binding executes before Alias Providers are activated in the `createApp()` pipeline. If you need to use aliases in your binding logic, consider using direct file imports instead of alias-based imports.
+**Alias ordering:**
+> Alias resolution (Step 06b) runs before Binding providers execute, so a `Worker().bind()` or any other Binding callback may use aliases registered via `Client()`/`Store()`/etc. If you want to avoid depending on bootstrap order, use direct file imports inside binding logic instead.
 
 ## Error Codes
 
@@ -310,4 +344,3 @@ class ItemsController {
 ## Version
 
 Current version: v2.0.0-alpha.2
-

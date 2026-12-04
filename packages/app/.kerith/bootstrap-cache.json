@@ -1,8 +1,9 @@
 {
   "version": "2.0.0-alpha.1",
+  "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-11-09T17:37:11.757Z",
-  "cwd": "C:\\Users\\work\\Documents\\kerith\\packages\\app",
+  "savedAt": "2026-12-02T01:50:31.310Z",
+  "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/app",
   "configHash": "no-config",
   "data": {
     "domains": [],

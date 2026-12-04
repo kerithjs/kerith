@@ -1,6 +1,6 @@
 # create-kerith
 
-> Scaffold a new [Kerith](https://kerith.dev) project in seconds.
+> Scaffold a new [Kerith](https://kerithjs.dev) project in seconds.
 
 ```bash
 npm create kerith@alpha
@@ -63,6 +63,21 @@ When `--template app` is used interactively, you can choose from these channel t
 
 Additionally, selecting `worker` or `cron` prompts for a Redis stub (`ioredis ^5`).
 
+Each selected channel generates one declaration file under `src/infrastructure/`, using the
+same file-name convention as the channel scanner:
+
+| Channel      | Generated file                              |
+| ------------ | ------------------------------------------- |
+| `alias`      | `src/infrastructure/app.config.ts`          |
+| `middleware` | `src/infrastructure/logger.middleware.ts`   |
+| `cron`       | `src/infrastructure/daily-cleanup.cron.ts`  |
+| `worker`     | `src/infrastructure/process-image.worker.ts`|
+| `gateway`    | `src/infrastructure/chat.gateway.ts`         |
+
+`src/server.ts` imports them before `createApp()` so every identifier registers. The alias
+declaration is additionally discovered by the static scanner; it does not need a `Module()` or
+a synthetic `channels` module. See [`docs/concepts/alias-channels.md`](../../docs/concepts/alias-channels.md).
+
 ## How it works
 
 `create-kerith` is intentionally thin:
@@ -72,4 +87,4 @@ Additionally, selecting `worker` or `cron` prompts for a Redis stub (`ioredis ^5
 3. Delegates skeleton generation to `@kerith/core/cli`.
 4. If template is `app`, patches the result with the app layer — it does **not** run a second independent generator.
 5. Writes files to disk and optionally runs `npm install`.
-6. Runs `kerith sync-preload` (+ `kerith sync-tsconfig` for TypeScript) inside the new project.
+6. Runs `kerith sync-preload` (+ `kerith sync-tsconfig` for TypeScript, which also generates alias-channel declarations via `sync-types`) inside the new project.

@@ -7,6 +7,37 @@ on:
     branches: [ main, develop ]
 
 jobs:
+  esm-loader-compatibility:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22.x, 24.x]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'pnpm'
+
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    - name: Build runtime packages
+      run: |
+        pnpm --filter @kerith/core build
+        pnpm --filter @kerith/identifiers build
+        pnpm --filter @kerith/app build
+
+    - name: Test ESM alias hooks
+      run: pnpm --filter @kerith/app exec vitest run tests/runtime/alias-channel-acceptance.test.ts
+
   test:
     runs-on: ubuntu-latest
 

@@ -1,0 +1,5 @@
+{
+  "name": "fixture-alias-static-cycle",
+  "private": true,
+  "type": "module"
+}
