@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as ts from 'typescript';
 import type { LogHandler } from '../types/index.js';
 import {
   type KerithConfig,
@@ -36,6 +37,53 @@ const CONFIG_CANDIDATES = [
   'kerith.config.js',
   'kerith.config.mjs',
 ] as const;
+
+function getPropertyKeyName(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return null;
+}
+
+function assertNoDuplicateAliasesInConfigSource(configPath: string): void {
+  let code: string;
+  try {
+    code = fs.readFileSync(configPath, 'utf-8');
+  } catch {
+    return;
+  }
+  const kind = configPath.endsWith('.js') || configPath.endsWith('.mjs')
+    ? ts.ScriptKind.JS
+    : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(configPath, code, ts.ScriptTarget.Latest, false, kind);
+
+  function visit(node: ts.Node): void {
+    if (
+      ts.isPropertyAssignment(node) &&
+      getPropertyKeyName(node.name) === 'aliases' &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      const seen = new Set<string>();
+      for (const prop of node.initializer.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        const key = getPropertyKeyName(prop.name);
+        if (!key) continue;
+        if (seen.has(key)) {
+          throw new KerithError(
+            'DUPLICATE_ALIAS',
+            `[kerith] Duplicate alias "${key}" detected in ${path.basename(configPath)}.`,
+            key,
+          );
+        }
+        seen.add(key);
+      }
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  ts.forEachChild(sourceFile, visit);
+}
 
 // ─── Main loader ──────────────────────────────────────────────────────────────
 
@@ -115,10 +163,24 @@ export async function loadKerithConfig(
   }
 
   // ── 3. Validate and resolve aliases ───────────────────────────────────────
+  if (configPath) {
+    assertNoDuplicateAliasesInConfigSource(configPath);
+  }
   const rawAliases: AliasMap = fileConfig.aliases ?? {};
   const resolvedAliases = new Map<string, string>();
+  const seenNormalizedAliases = new Set<string>();
 
   for (const [key, value] of Object.entries(rawAliases)) {
+    const normalizedAliasKey = key.replace(/\/+$/, '').toLowerCase();
+    if (seenNormalizedAliases.has(normalizedAliasKey)) {
+      throw new KerithError(
+        'DUPLICATE_ALIAS',
+        `[kerith] Duplicate alias "${key}" detected in kerith.config.`,
+        key,
+      );
+    }
+    seenNormalizedAliases.add(normalizedAliasKey);
+
     // 3a. Reserved alias check (takes priority over format validation)
     if ((RESERVED_ALIASES as readonly string[]).includes(key)) {
       throw new KerithError(

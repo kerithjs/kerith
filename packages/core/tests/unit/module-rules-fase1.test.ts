@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRegistry, registryContext } from '../../src/core/registry.js';
 import { scanFromConfig } from '../../src/bootstrap/scanner.js';
 import { getRuntimeSeverity } from '../../src/core/severity-table.js';
+import { loadKerithConfig } from '../../src/config/kerith-config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,5 +131,75 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(getRuntimeSeverity('DUPLICATE_MODULE_EXPORT', false)).toBe('error');
     expect(getRuntimeSeverity('DUPLICATE_MODULE_SHARED', false)).toBe('error');
     expect(getRuntimeSeverity('SELF_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('RESERVED_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', false)).toBe('warn');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', true)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_ALIAS', false)).toBe('error');
+  });
+
+  it('R080 & R088: throws RESERVED_NAME for reserved module names and reserved aliases', async () => {
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-tmp']) {
+      await expect(
+        runModuleIndex(reserved, `Module('${reserved}');`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    }
+  });
+
+  it('R081: warns when a module has its own _shared folder', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const root = makeTmpDir();
+    const modDir = path.join(root, 'users');
+    fs.mkdirSync(path.join(modDir, '_shared'), { recursive: true });
+    const indexPath = path.join(modDir, 'index.ts');
+    fs.writeFileSync(indexPath, `import { Module } from '${moduleUrl}';\nModule('users');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}`);
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[MODULE_SHARED_FOLDER]'));
+  });
+
+  it('R085: throws INVALID_MODULE_NAME when Module() name does not match /^[a-z0-9-]+$/', async () => {
+    await expect(
+      runModuleIndex('UsersModule', "Module('UsersModule');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+
+    await expect(
+      runModuleIndex('user_profile', "Module('user_profile');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+  });
+
+  it('R087: throws RESERVED_NAME when module name matches an existing domain name', async () => {
+    const root = makeTmpDir();
+    const domainDir = path.join(root, 'billing');
+    const modDir = path.join(root, 'modules', 'billing');
+    fs.mkdirSync(domainDir, { recursive: true });
+    fs.mkdirSync(modDir, { recursive: true });
+    const modIndex = path.join(modDir, 'index.ts');
+    fs.writeFileSync(modIndex, `import { Module } from '${moduleUrl}';\nModule('billing');\n`);
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: domainDir });
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(modIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    });
+  });
+
+  it('R201: loadKerithConfig throws DUPLICATE_ALIAS when kerith.config repeats an alias key', async () => {
+    const root = makeTmpDir();
+    fs.writeFileSync(
+      path.join(root, 'kerith.config.js'),
+      "export default {\n  aliases: {\n    '@utils': './src/a',\n    '@utils': './src/b',\n  },\n};\n",
+    );
+
+    await expect(loadKerithConfig(root)).rejects.toMatchObject({
+      code: 'DUPLICATE_ALIAS',
+    });
   });
 });

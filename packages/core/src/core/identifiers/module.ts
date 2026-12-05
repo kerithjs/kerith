@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { getActiveRegistry } from '../registry.js';
 import { getModuleCallerInfo } from '../caller.js';
 import { generateModuleId } from '../../nits/nits-id.js';
@@ -5,7 +7,7 @@ import { normalizePath } from '../utils/paths.js';
 import { inferDomain, type DomainEntry } from '../utils/domain-inference.js';
 import type { ModuleOptions } from '../types/hierarchy.js';
 import { KerithError, type KerithErrorCode } from '../errors.js';
-import { assertCalledFromIndex, assertNameMatchesFolder } from './validation.js';
+import { assertCalledFromIndex, assertNameMatchesFolder, assertValidModuleName } from './validation.js';
 
 const KNOWN_MODULE_OPTIONS = new Set(['imports', 'exports', 'shared', 'description']);
 
@@ -61,6 +63,8 @@ export function Module(name: string, options: ModuleOptions = {}): void {
     throw new TypeError(`Module name must be a string, received ${typeof name}`);
   }
 
+  assertValidModuleName(name);
+
   warnUnknownModuleOptions(name, options);
   assertUniqueArrayEntries(options.imports, 'imports', 'DUPLICATE_MODULE_IMPORT', name);
   assertUniqueArrayEntries(options.exports, 'exports', 'DUPLICATE_MODULE_EXPORT', name);
@@ -73,6 +77,23 @@ export function Module(name: string, options: ModuleOptions = {}): void {
 
   const registry = getActiveRegistry();
   const normalizedDir = normalizePath(dirPath);
+
+  // R087: A module name cannot collide with an existing domain name.
+  if (registry.getAllDomains().some((d) => d.name === name)) {
+    throw new KerithError(
+      'RESERVED_NAME',
+      `Module name "${name}" conflicts with an existing domain of the same name.`,
+      `Rename module "${name}" or the domain "${name}".`,
+    );
+  }
+
+  // R081: A module should not have its own `_shared` folder.
+  const moduleSharedDir = path.join(dirPath, '_shared');
+  if (fs.existsSync(moduleSharedDir) && fs.statSync(moduleSharedDir).isDirectory()) {
+    console.warn(
+      `[MODULE_SHARED_FOLDER] Module "${name}" has its own "_shared" folder at "${moduleSharedDir}". Use domain or global _shared instead.`,
+    );
+  }
 
   // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
   for (const existing of registry.getAllModules()) {

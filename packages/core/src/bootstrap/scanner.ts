@@ -6,6 +6,7 @@ import type { LogHandler, SharedEntry } from '../types/index.js';
 import { extractMultipleIdentifierCalls, extractTopLevelIdentifier } from '../cli/lib/ast-parser.js';
 import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
+import { assertValidModuleName } from '../core/identifiers/validation.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -283,6 +284,14 @@ export async function scanOrigin(
   }
 
   for (const mod of modules) {
+    assertValidModuleName(mod.name);
+    if (domains.some((d) => d.name === mod.name)) {
+      throw new KerithError(
+        'RESERVED_NAME',
+        `Module name "${mod.name}" conflicts with an existing domain of the same name.`,
+        `Rename module "${mod.name}" or the domain "${mod.name}".`,
+      );
+    }
     mod.domain = inferDomain(mod.indexPath, domains);
   }
 

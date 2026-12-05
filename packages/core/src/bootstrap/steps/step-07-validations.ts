@@ -15,6 +15,7 @@
  * for step-08.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { KerithError, type KerithErrorCode } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
@@ -68,6 +69,20 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       log.warn(message, { _module: "bootstrap", code, details });
     }
   };
+
+  // Step 7.0b — Validate R081 (module _shared folder)
+  if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict) === 'error') {
+    for (const mod of allModules) {
+      const modSharedDir = path.join(mod.path, '_shared');
+      if (fs.existsSync(modSharedDir) && fs.statSync(modSharedDir).isDirectory()) {
+        reportBySeverity(
+          "MODULE_SHARED_FOLDER",
+          `Module "${mod.name}" has its own "_shared" folder.`,
+          `Remove "${modSharedDir}" or move shared resources to domain or global _shared.`,
+        );
+      }
+    }
+  }
 
   // Step 7.0 — Validate missing imports
   if (getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off') {
