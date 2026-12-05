@@ -2,7 +2,7 @@
   "version": "2.0.0-alpha.1",
   "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-12-02T01:51:31.073Z",
+  "savedAt": "2026-12-05T18:17:17.930Z",
   "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app",
   "configHash": "297d8d5c",
   "data": {
@@ -26,7 +26,7 @@
         "identifiers": [],
         "aliases": [],
         "cachedSize": 867,
-        "cachedMtime": 1794941770369.5618
+        "cachedMtime": 1796344720269.9507
       },
       {
         "name": "health",
@@ -59,7 +59,7 @@
         "key": "config/app",
         "filePath": "file:///home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/app.config.ts",
         "deps": [],
-        "mtimeMs": 1794941725967.5432,
+        "mtimeMs": 1796344720269.5808,
         "size": 313
       },
       {
@@ -68,7 +68,7 @@
         "key": "store/cache",
         "filePath": "file:///home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/cache.store.ts",
         "deps": [],
-        "mtimeMs": 1794941734516.4834,
+        "mtimeMs": 1796344720269.6985,
         "size": 290
       },
       {
@@ -77,7 +77,7 @@
         "key": "provider/data",
         "filePath": "file:///home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/data.provider.ts",
         "deps": [],
-        "mtimeMs": 1794941738441.456,
+        "mtimeMs": 1796344720269.7654,
         "size": 659
       },
       {
@@ -86,7 +86,7 @@
         "key": "client/http",
         "filePath": "file:///home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-app/src/infrastructure/http.client.ts",
         "deps": [],
-        "mtimeMs": 1794941729937.5154,
+        "mtimeMs": 1796344720269.8254,
         "size": 594
       }
     ]

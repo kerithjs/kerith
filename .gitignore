@@ -5,6 +5,7 @@ dist
 .DS_Store
 Rules-API.md
 Backlog.md
+rules/
 coverage
 CONTEXT.md
 estructura_nodulus_core.txt
