@@ -130,6 +130,16 @@ export function Module(name: string, options: ModuleOptions = {}): void {
         `Remove "${selfImport}" from imports[] in Module("${name}").`,
       );
     }
+
+    // AIE-066: A bare domain name cannot be declared in imports[]; use `@<domain>` instead.
+    const bareDomain = options.imports.find((entry) => registry.hasDomain(entry));
+    if (bareDomain) {
+      throw new KerithError(
+        'DOMAIN_IN_IMPORTS',
+        `Module "${name}" cannot declare bare domain "${bareDomain}" in imports[]. Use "@${bareDomain}" instead.`,
+        `Replace "${bareDomain}" with "@${bareDomain}" in Module("${name}") imports[].`,
+      );
+    }
   }
 
   const nitsId = registry.getNitsIdForPath(normalizedDir) || generateModuleId();

@@ -35,6 +35,10 @@ describe('T0.3 — severity-table', () => {
 
     expect(getRuntimeSeverity('UNDECLARED_SHARED', false)).toBe('warn');
     expect(getRuntimeSeverity('UNDECLARED_SHARED', true)).toBe('error');
+    expect(getRuntimeSeverity('UNKNOWN_OPTION', false)).toBe('error');
+    expect(getRuntimeSeverity('DOMAIN_IN_IMPORTS', false)).toBe('error');
+    expect(getRuntimeSeverity('NON_STATIC_CONFIG', false)).toBe('warn');
+    expect(getRuntimeSeverity('UNKNOWN_CONFIG_OPTION', false)).toBe('warn');
     expect(getSeverity('ALIAS_SCAN_ERROR', 'check')).toBe('error');
 
     expect(getLintSeverity('kerith/no-private-imports')).toBe('error');

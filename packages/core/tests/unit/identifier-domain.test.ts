@@ -125,4 +125,74 @@ describe('Domain()', () => {
     // If the compiler passes this file (since we have @ts-expect-error), the type constraint works.
     expect(true).toBe(true);
   });
+
+  it('DOM-018: accepts exports and description without warning or error', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await runInDomain('billing', `
+      import { Domain } from '{{SOURCE}}';
+      Domain('billing', { exports: ['BillingService'], description: 'Billing' });
+    `, async (r) => {
+      expect(r.hasDomain('billing')).toBe(true);
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  it('DOM-018: throws UNKNOWN_OPTION for imports, shared, and domain', async () => {
+    for (const key of ['imports', 'shared', 'domain']) {
+      const domainDir = path.join(tmpDir, `bad-${key}`);
+      fs.mkdirSync(domainDir, { recursive: true });
+      const filePath = path.join(domainDir, 'index.ts');
+      fs.writeFileSync(
+        filePath,
+        `import { Domain } from '${moduleUrl}'; Domain('bad-${key}', { ${key}: [] });`,
+      );
+
+      const r = createRegistry();
+      await registryContext.run(r, async () => {
+        await expect(
+          import(pathToFileURL(filePath).href + `?t=${Date.now()}-${Math.random()}`),
+        ).rejects.toMatchObject({ code: 'UNKNOWN_OPTION' });
+      });
+    }
+  });
+
+  it('DOM-018: warns on deprecated (modules, subModules) and unknown options', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await runInDomain('billing', `
+      import { Domain } from '{{SOURCE}}';
+      Domain('billing', { modules: ['users'], subModules: ['sub'], extraFlag: true });
+    `, async (r) => {
+      expect(r.hasDomain('billing')).toBe(true);
+      expect(warnSpy).toHaveBeenCalledTimes(3);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "modules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "subModules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown option "extraFlag"'));
+    });
+  });
+
+  it('SHG-056 & SHG-057: throws RESERVED_NAME for reserved domain names but allows _shared_v2', async () => {
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-cache']) {
+      const domainDir = path.join(tmpDir, reserved);
+      fs.mkdirSync(domainDir, { recursive: true });
+      const filePath = path.join(domainDir, 'index.ts');
+      fs.writeFileSync(
+        filePath,
+        `import { Domain } from '${moduleUrl}'; Domain('${reserved}');`,
+      );
+
+      const r = createRegistry();
+      await registryContext.run(r, async () => {
+        await expect(
+          import(`${pathToFileURL(filePath).href}?t=${Date.now()}-${Math.random()}`),
+        ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+      });
+    }
+
+    await runInDomain('_shared_v2', `
+      import { Domain } from '{{SOURCE}}';
+      Domain('_shared_v2');
+    `, async (r) => {
+      expect(r.hasDomain('_shared_v2')).toBe(true);
+    });
+  });
 });

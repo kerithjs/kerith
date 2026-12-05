@@ -6,7 +6,7 @@ import type { LogHandler, SharedEntry } from '../types/index.js';
 import { extractMultipleIdentifierCalls, extractTopLevelIdentifier } from '../cli/lib/ast-parser.js';
 import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
-import { assertValidModuleName } from '../core/identifiers/validation.js';
+import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -235,6 +235,7 @@ export async function scanOrigin(
 
     switch (identifier.type) {
       case 'Domain':
+        assertNotReservedName(identifier.name, 'Domain');
         domains.push({
           name: identifier.name,
           dirPath,

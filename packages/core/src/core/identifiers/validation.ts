@@ -5,7 +5,7 @@ import { RESERVED_ALIASES } from '../../config/kerith-config.types.js';
 
 export const MODULE_NAME_REGEX = /^[a-z0-9-]+$/;
 
-const RESERVED_MODULE_NAMES = new Set([
+const RESERVED_ENTITY_NAMES = new Set([
   'shared',
   '_shared',
   'modules',
@@ -14,17 +14,25 @@ const RESERVED_MODULE_NAMES = new Set([
 ]);
 
 /**
+ * Validates that a Module or Domain name is not reserved (R080, R088, SHG-056, SHG-057).
+ * Exact names `shared`, `_shared`, `modules`, `submodules` and prefix `.kerith*` are reserved.
+ */
+export function assertNotReservedName(name: string, entityLabel: 'Module' | 'Domain' = 'Module'): void {
+  if (RESERVED_ENTITY_NAMES.has(name) || name.startsWith('.kerith')) {
+    throw new KerithError(
+      'RESERVED_NAME',
+      `${entityLabel} name "${name}" is reserved by Kerith and cannot be used.`,
+      `Choose a different ${entityLabel.toLowerCase()} name (reserved: shared, _shared, modules, submodules, .kerith*, and reserved aliases).`,
+    );
+  }
+}
+
+/**
  * Validates that a module name is not reserved (R080, R088) and matches the
  * canonical lowercase kebab-case format enforced by `create-module` (R085).
  */
 export function assertValidModuleName(name: string): void {
-  if (RESERVED_MODULE_NAMES.has(name) || name.startsWith('.kerith')) {
-    throw new KerithError(
-      'RESERVED_NAME',
-      `Module name "${name}" is reserved by Kerith and cannot be used.`,
-      `Choose a different module name (reserved: shared, _shared, modules, submodules, .kerith*, and reserved aliases).`,
-    );
-  }
+  assertNotReservedName(name, 'Module');
 
   if (!MODULE_NAME_REGEX.test(name)) {
     throw new KerithError(

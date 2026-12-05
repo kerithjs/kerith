@@ -7,6 +7,7 @@ import { createRegistry, registryContext } from '../../src/core/registry.js';
 import { scanFromConfig } from '../../src/bootstrap/scanner.js';
 import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
+import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -201,5 +202,57 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     await expect(loadKerithConfig(root)).rejects.toMatchObject({
       code: 'DUPLICATE_ALIAS',
     });
+  });
+
+  it('AIE-066: throws DOMAIN_IN_IMPORTS when Module() declares a bare domain name in imports[]', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'billing');
+    const usersDir = path.join(root, 'modules', 'users');
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['billing'] });\n`,
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'DOMAIN_IN_IMPORTS' });
+    });
+  });
+
+  it('AIE-066: accepts @<domain> facade in imports[] in strict mode without MISSING_IMPORT', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(root, 'src', 'billing', 'orders');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersFile = path.join(usersDir, 'service.ts');
+    fs.writeFileSync(usersFile, "import { OrderService } from '@billing';\nexport class UsersService {}\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule('orders', {}, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('users', { imports: ['@billing'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [usersFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
   });
 });

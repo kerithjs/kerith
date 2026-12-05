@@ -84,11 +84,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
-  // Step 7.0 — Validate missing imports
-  if (getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off') {
+  // Step 7.0 — Validate bare domain in imports[] (AIE-066) and missing imports
+  const checkDomainInImports = getRuntimeSeverity("DOMAIN_IN_IMPORTS", isStrict) !== 'off';
+  const checkMissingImport = getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off';
+  if (checkDomainInImports || checkMissingImport) {
     for (const mod of allModules) {
       for (const importName of mod.imports) {
-        if (!registry.hasModule(importName, mod.domain)) {
+        if (checkDomainInImports && registry.hasDomain(importName)) {
+          reportBySeverity(
+            "DOMAIN_IN_IMPORTS",
+            `Module "${mod.name}" cannot declare bare domain "${importName}" in imports[]. Use "@${importName}" instead.`,
+            `Replace "${importName}" with "@${importName}" in Module("${mod.name}") imports[].`,
+          );
+        }
+        const isDomainFacade = importName.startsWith('@') && registry.hasDomain(importName.slice(1));
+        if (checkMissingImport && !isDomainFacade && !registry.hasModule(importName, mod.domain)) {
           reportBySeverity(
             "MISSING_IMPORT",
             `A module declared in imports does not exist in the registry.`,
@@ -226,7 +236,13 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       for (const { file, actualImports } of allActualImports) {
         for (const imp of actualImports) {
           const classified = classifyImportTarget(imp.specifier, classifierIndex);
-          if (isCrossDomainImport(registeredMod.domain, classified)) {
+          const isDeclaredFacade =
+            classified.kind === 'domain-root' &&
+            registeredMod.imports.includes(`@${classified.domain}`);
+          if (isDeclaredFacade) {
+            usedImports.add(`@${classified.domain}`);
+          }
+          if (!isDeclaredFacade && isCrossDomainImport(registeredMod.domain, classified)) {
             const targetDomain =
               classified.kind === 'domain-module' || classified.kind === 'domain-root'
                 ? classified.domain
