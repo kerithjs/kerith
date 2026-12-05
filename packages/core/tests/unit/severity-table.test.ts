@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import {
+  SEVERITY_TABLE,
+  VIOLATION_TO_SEVERITY_CODE,
+  ESLINT_RULE_TO_SEVERITY_CODE,
+  getSeverity,
+  getRuntimeSeverity,
+  getCheckSeverity,
+  getLintSeverity,
+} from '../../src/core/severity-table.js';
+import { ViolationType } from '../../src/cli/lib/violations.js';
+
+describe('T0.3 — severity-table', () => {
+  it('maps every ViolationType to a valid SEVERITY_TABLE entry', () => {
+    for (const vType of Object.values(ViolationType)) {
+      const code = VIOLATION_TO_SEVERITY_CODE[vType];
+      expect(code).toBeDefined();
+      expect(SEVERITY_TABLE[code]).toBeDefined();
+      const sev = getCheckSeverity(vType);
+      expect(['error', 'warn']).toContain(sev);
+    }
+  });
+
+  it('returns expected severities across normal, strict, check, and lint contexts', () => {
+    expect(getRuntimeSeverity('EXPORT_MISMATCH', false)).toBe('error');
+    expect(getRuntimeSeverity('EXPORT_MISMATCH', true)).toBe('error');
+
+    expect(getRuntimeSeverity('UNDECLARED_IMPORT', false)).toBe('off');
+    expect(getRuntimeSeverity('UNDECLARED_IMPORT', true)).toBe('error');
+    expect(getSeverity('UNDECLARED_IMPORT', 'check')).toBe('warn');
+    expect(getLintSeverity('kerith/no-undeclared-imports')).toBe('warn');
+
+    expect(getRuntimeSeverity('SHARED_IN_IMPORTS', false)).toBe('warn');
+    expect(getRuntimeSeverity('SHARED_IN_IMPORTS', true)).toBe('error');
+
+    expect(getLintSeverity('kerith/no-private-imports')).toBe('error');
+    expect(getLintSeverity('kerith/no-shared-scope-violation')).toBe('error');
+    expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
+    expect(getLintSeverity('kerith/no-deep-imports')).toBe('warn');
+    expect(getLintSeverity('kerith/unknown-rule')).toBe('off');
+
+    for (const ruleName of Object.keys(ESLINT_RULE_TO_SEVERITY_CODE)) {
+      expect(getLintSeverity(ruleName)).not.toBe('off');
+    }
+  });
+});

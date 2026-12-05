@@ -1,23 +1,39 @@
-import * as fs from 'node:fs';
 import path from 'node:path';
-import * as acorn from 'acorn';
 import type { LogHandler } from '../../types/index.js';
 import type { KerithConfig } from '../../config/kerith-config.types.js';
 import type { KerithRegistry } from '../../types/index.js';
 import { normalizePath } from '../../core/utils/paths.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
+import {
+  extractAstImports,
+  extractAstImportsAsync,
+  type ImportedSymbol,
+  type ImportKind,
+} from './ast-import-extractor.js';
+
+export type {
+  ImportedSymbol,
+  ImportKind,
+  AstImportRecord,
+} from './ast-import-extractor.js';
+export {
+  extractAstImports,
+  extractAstImportsAsync,
+  extractAstImportsFromCode,
+} from './ast-import-extractor.js';
 
 export interface ImportFound {
   specifier: string;
   line: number;
   file: string;
+  symbols?: ImportedSymbol[];
+  isTypeOnly?: boolean;
+  isDynamic?: boolean;
+  isRequire?: boolean;
+  isExportStar?: boolean;
+  isDefault?: boolean;
+  kind?: ImportKind;
 }
-
-const IMPORT_REGEX =
-  /(?:import|export)(?:\s+type\s+)?(?:\s+|\s*\()(?:[^"';]+\s+from\s+)?['"]([^"';]+)['"]/g;
-
-const RELATIVE_IMPORT_REGEX =
-  /(?:import|export)(?:\s+type\s+)?(?:\s+|\s*\()(?:[^"';]+\s+from\s+)?['"](\.\.?\/[^"';]+)['"]/g;
 
 /**
  * Strips comments from source code while preserving line count.
@@ -118,42 +134,7 @@ export function stripComments(code: string): string {
   return out.join('');
 }
 
-/**
- * Shared regex scanner: runs the supplied regex over `code` and returns each
- * match's captured specifier together with its 1-based line number.
- *
- * Both sync and async parse paths call this helper so the logic lives in one place (H2).
- */
-function extractSpecifiersFromCode(
-  code: string,
-  regex: RegExp,
-): { specifier: string; line: number }[] {
-  const results: { specifier: string; line: number }[] = [];
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(code)) !== null) {
-    const specifier = match[1];
-    const textBeforeMatch = code.substring(0, match.index);
-    const line = textBeforeMatch.split('\n').length;
-    results.push({ specifier, line });
-  }
-
-  return results;
-}
-
 const DEFAULT_ACTIVE_ALIASES = ['@modules'] as const;
-
-function emitLog(log: LogHandler | undefined, level: 'warn' | 'debug', message: string): void {
-  if (log) {
-    log(level, message, { _module: 'import-scanner' });
-    return;
-  }
-  if (level === 'warn') {
-    console.warn(message);
-  } else {
-    console.debug(message);
-  }
-}
 
 /**
  * Returns bare alias keys registered in the runtime (excludes `/*` wildcard entries).
@@ -202,48 +183,6 @@ function isKerithAlias(specifier: string, activeAliases: readonly string[]): boo
   );
 }
 
-function parseImportSpecifiers(
-  filePath: string,
-  log?: LogHandler,
-): { specifier: string; line: number }[] | null {
-  try {
-    const code = fs.readFileSync(filePath, 'utf-8');
-    const isJs =
-      filePath.endsWith('.js') ||
-      filePath.endsWith('.mjs') ||
-      filePath.endsWith('.cjs');
-
-    if (isJs) {
-      try {
-        acorn.parse(code, {
-          ecmaVersion: 'latest',
-          sourceType: 'module',
-        });
-      } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : String(e);
-        emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-        emitLog(log, 'debug', `  Detail: ${message}`);
-        return null;
-      }
-    }
-
-    // Strip both line and block comments so imports inside JSDoc / commented-out
-    // blocks are not reported as real imports (fixes BUG-10 / N-52).
-    const strippedCode = stripComments(code);
-    const regex = new RegExp(IMPORT_REGEX.source, IMPORT_REGEX.flags);
-    return extractSpecifiersFromCode(strippedCode, regex);
-  } catch (error: unknown) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === 'ENOENT') {
-      return null;
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-    emitLog(log, 'debug', `  Detail: ${message}`);
-    return null;
-  }
-}
-
 /**
  * REGLA-22: only include imports that match active Kerith aliases (inclusion list).
  * Relative cross-module imports are handled by `extractRelativeCrossModuleImports`.
@@ -253,55 +192,10 @@ export function extractModuleImports(
   activeAliases: readonly string[] = DEFAULT_ACTIVE_ALIASES,
   log?: LogHandler,
 ): ImportFound[] {
-  const parsed = parseImportSpecifiers(filePath, log);
-  if (!parsed) return [];
+  const parsed = extractAstImports(filePath, log);
+  if (parsed.length === 0) return [];
 
-  const imports: ImportFound[] = [];
-  for (const { specifier, line } of parsed) {
-    if (!isKerithAlias(specifier, activeAliases)) continue;
-    imports.push({ specifier, line, file: filePath });
-  }
-  return imports;
-}
-
-async function parseImportSpecifiersAsync(
-  filePath: string,
-  log?: LogHandler,
-): Promise<{ specifier: string; line: number }[] | null> {
-  try {
-    const code = await fs.promises.readFile(filePath, 'utf-8');
-    const isJs =
-      filePath.endsWith('.js') ||
-      filePath.endsWith('.mjs') ||
-      filePath.endsWith('.cjs');
-
-    if (isJs) {
-      try {
-        acorn.parse(code, {
-          ecmaVersion: 'latest',
-          sourceType: 'module',
-        });
-      } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : String(e);
-        emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-        emitLog(log, 'debug', `  Detail: ${message}`);
-        return null;
-      }
-    }
-
-    const strippedCode = stripComments(code);
-    const regex = new RegExp(IMPORT_REGEX.source, IMPORT_REGEX.flags);
-    return extractSpecifiersFromCode(strippedCode, regex);
-  } catch (error: unknown) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === 'ENOENT') {
-      return null;
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-    emitLog(log, 'debug', `  Detail: ${message}`);
-    return null;
-  }
+  return parsed.filter((rec) => isKerithAlias(rec.specifier, activeAliases));
 }
 
 export async function extractModuleImportsAsync(
@@ -309,15 +203,10 @@ export async function extractModuleImportsAsync(
   activeAliases: readonly string[] = DEFAULT_ACTIVE_ALIASES,
   log?: LogHandler,
 ): Promise<ImportFound[]> {
-  const parsed = await parseImportSpecifiersAsync(filePath, log);
-  if (!parsed) return [];
+  const parsed = await extractAstImportsAsync(filePath, log);
+  if (parsed.length === 0) return [];
 
-  const imports: ImportFound[] = [];
-  for (const { specifier, line } of parsed) {
-    if (!isKerithAlias(specifier, activeAliases)) continue;
-    imports.push({ specifier, line, file: filePath });
-  }
-  return imports;
+  return parsed.filter((rec) => isKerithAlias(rec.specifier, activeAliases));
 }
 
 /**
@@ -335,17 +224,17 @@ export function extractRelativeCrossModuleImports(
   log?: LogHandler,
 ): RelativeCrossModuleImport[] {
   try {
-    const code = fs.readFileSync(filePath, 'utf-8');
+    const parsed = extractAstImports(filePath, log);
+    if (parsed.length === 0) return [];
+
     const moduleRoot = normalizePath(moduleDirPath);
     const fileDir = path.dirname(filePath);
     const crossModule: RelativeCrossModuleImport[] = [];
 
-    // Strip both line and block comments (fixes M-10: the relative scanner had no stripping at all).
-    const strippedCode = stripComments(code);
-    const regex = new RegExp(RELATIVE_IMPORT_REGEX.source, RELATIVE_IMPORT_REGEX.flags);
-    const specifiers = extractSpecifiersFromCode(strippedCode, regex);
-
-    for (const { specifier, line } of specifiers) {
+    for (const { specifier, line } of parsed) {
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+        continue;
+      }
       try {
         const resolvedPath = normalizePath(path.resolve(fileDir, specifier));
         const isInside =
@@ -366,11 +255,7 @@ export function extractRelativeCrossModuleImports(
 
     return crossModule;
   } catch (error: unknown) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === 'ENOENT') {
-      return [];
-    }
-    const message = err instanceof Error ? err.message : String(err);
+    const message = error instanceof Error ? error.message : String(error);
     log?.('debug', `[import-scanner] Failed to scan relative imports in "${filePath}": ${message}`, {
       _module: 'import-scanner',
       file: filePath,

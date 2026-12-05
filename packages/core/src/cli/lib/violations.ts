@@ -12,6 +12,7 @@ import {
 import { buildModuleKey } from '../../core/registry.js';
 import type { AliasScanResult } from '../../bootstrap/alias-scan.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 
 export const ViolationType = {
   PRIVATE_IMPORT: 'private-import',
@@ -122,7 +123,7 @@ export function detectRelativeBoundaryViolations(
       for (const { specifier, line } of crossModuleImports) {
         violations.push({
           type: ViolationType.RELATIVE_BOUNDARY_VIOLATION,
-          severity: 'error',
+          severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
           module: moduleNode.name,
           domain: moduleNode.domain,
           file: path.relative(cwd, file).replace(/\\/g, '/'),
@@ -217,7 +218,7 @@ export function detectViolations(
 
         violations.push({
           type: ViolationType.DOMAIN_BOUNDARY_VIOLATION,
-          severity: 'error',
+          severity: getCheckSeverity(ViolationType.DOMAIN_BOUNDARY_VIOLATION),
           module: node.name,
           domain: node.domain,
           message,
@@ -234,7 +235,7 @@ export function detectViolations(
           const parentAlias = parts[0];
           violations.push({
             type: ViolationType.SUBMODULE_DIRECT_SIBLING,
-            severity: 'warn',
+            severity: getCheckSeverity(ViolationType.SUBMODULE_DIRECT_SIBLING),
             module: node.name,
             domain: node.domain,
             message: `Direct sibling access: submodule "${node.name}" directly imports sibling submodule "${sibling}".`,
@@ -261,7 +262,7 @@ export function detectViolations(
         if (imp.specifier === `@${node.domain}`) {
           violations.push({
             type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
-            severity: 'warn',
+            severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
             module: node.name,
             domain: node.domain,
             message: `Domain bypass: submodule "${node.name}" directly imports its own domain root "@${node.domain}".`,
@@ -276,7 +277,7 @@ export function detectViolations(
       if (isPrivate) {
         violations.push({
           type: ViolationType.PRIVATE_IMPORT,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
           module: node.name,
           domain: node.domain,
           message: `Private import detected: module "${node.name}" directly imports internal path from "${imp.specifier}".`,
@@ -302,7 +303,7 @@ export function detectViolations(
             if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
               violations.push({
                 type: ViolationType.UNDECLARED_IMPORT,
-                severity: 'warn',
+                severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
                 module: node.name,
                 domain: node.domain,
                 message: `Undeclared import: module "${node.name}" imports from "${target}" but it is not declared.`,
@@ -329,7 +330,7 @@ export function detectViolations(
     if (domainSet.has(undefined) && domainSet.size > 1) {
       violations.push({
         type: ViolationType.MODULE_SPACE_CONFLICT,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.MODULE_SPACE_CONFLICT),
         module: name,
         message: `Module space conflict: "${name}" exists in both flat space and domain space.`,
         suggestion: `Rename one of the modules. Cannot exist in both flat space and domain space.`,
@@ -380,7 +381,7 @@ export function detectCouplingWarnings(
     if (fanOutCount > fanOutThreshold) {
       warnings.push({
         type: ViolationType.FAN_OUT_HIGH,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.FAN_OUT_HIGH),
         module: node.name,
         domain: node.domain,
         message: `High fan-out coupling: "${nodeKey}" imports from ${fanOutCount} modules (threshold: ${fanOutThreshold}).`,
@@ -397,7 +398,7 @@ export function detectCouplingWarnings(
       if (fanInCount > fanInThreshold) {
         warnings.push({
           type: ViolationType.FAN_IN_HIGH,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.FAN_IN_HIGH),
           module: node.name,
           domain: node.domain,
           message: `High fan-in coupling: "${nodeKey}" is consumed by ${fanInCount} modules (threshold: ${fanInThreshold}).`,
@@ -481,7 +482,7 @@ export function detectAliasViolations(opts: AliasViolationOptions): StandardViol
 
         violations.push({
           type: ViolationType.UNDECLARED_ALIAS,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.UNDECLARED_ALIAS),
           module: node.name,
           domain: node.domain,
           message: `Undeclared alias import "@${key}" in module "${node.name}".`,
@@ -524,7 +525,7 @@ export function detectAliasViolations(opts: AliasViolationOptions): StandardViol
       const chain = cycle.map((k) => `@${k}`).join(' → ');
       violations.push({
         type: ViolationType.ALIAS_CYCLE,
-        severity: 'error',
+        severity: getCheckSeverity(ViolationType.ALIAS_CYCLE),
         module: '', // cycle spans multiple files, no single module
         message: `Circular alias dependency: ${chain}.`,
         suggestion: `Break the cycle by restructuring the alias factories. Circular aliases cannot be resolved at bootstrap.`,

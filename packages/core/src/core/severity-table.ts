@@ -1,0 +1,184 @@
+import type { KerithErrorCode } from './errors.js';
+import type { ViolationType } from '../cli/lib/violations.js';
+
+export type SeverityLevel = 'error' | 'warn' | 'off';
+export type SeverityContext = 'normal' | 'strict' | 'check' | 'lint';
+
+export interface SeverityRule {
+  /** Severity during runtime bootstrap when `strict` is false. */
+  normal: SeverityLevel;
+  /** Severity during runtime bootstrap when `strict` is true. */
+  strict: SeverityLevel;
+  /** Severity during `kerith check` static analysis. */
+  check: SeverityLevel;
+  /** Severity in `@kerith/eslint-plugin` (when an ESLint rule exists). */
+  lint?: SeverityLevel;
+}
+
+export type CheckOnlySeverityCode =
+  | 'PRIVATE_IMPORT'
+  | 'SUBMODULE_DIRECT_SIBLING'
+  | 'SUBMODULE_DOMAIN_BYPASS'
+  | 'UNDECLARED_ALIAS'
+  | 'ALIAS_CYCLE'
+  | 'ALIAS_SCAN_ERROR'
+  | 'FAN_OUT_HIGH'
+  | 'FAN_IN_HIGH'
+  | 'MODULE_DEPTH_EXCEEDED'
+  | 'MODULE_TOO_LARGE'
+  | 'TOO_MANY_SUBMODULES'
+  | 'UNUSED_EXPORT'
+  | 'EMPTY_MODULE'
+  | 'UNDECLARED_EXPORT';
+
+export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
+
+/**
+ * Single source of truth for rule/error severities across:
+ * - runtime (`normal` vs `strict`)
+ * - static analysis (`check`)
+ * - linter (`lint`)
+ *
+ * All current values preserve existing observable behavior.
+ */
+export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
+  // ─── Hard runtime / structural errors ──────────────────────────────────────
+  MODULE_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MODULE:               { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_DOMAIN:               { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SUBMODULE:            { normal: 'error', strict: 'error', check: 'error' },
+  SUBMODULE_NESTED:               { normal: 'error', strict: 'error', check: 'error' },
+  ORIGIN_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
+  PARENT_MODULE_NOT_FOUND:        { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_DOMAIN_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_SUBMODULE_DECLARATION:  { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_MODULE_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CONTROLLER:             { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_NOT_FOUND:                { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_INVALID:                  { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_RESERVED:                 { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ALIAS_KEY:              { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS:                { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BOOTSTRAP:            { normal: 'error', strict: 'error', check: 'error' },
+  REGISTRY_MISSING_CONTEXT:       { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SERVICE:              { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_REPOSITORY:           { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SCHEMA:               { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ESM_ENV:                { normal: 'error', strict: 'error', check: 'error' },
+  CLI_ERROR:                      { normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_REQUIRED:             { normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_VERSION_MISMATCH:     { normal: 'error', strict: 'error', check: 'error' },
+  MODULE_LOAD_TIMEOUT:            { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_IDENTIFIER_NAME:        { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS_IDENTIFIER:     { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MIDDLEWARE_IDENTIFIER:{ normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SCHEDULE_IDENTIFIER:  { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BINDING_IDENTIFIER:   { normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_EXTENSION_PROVIDER:   { normal: 'error', strict: 'error', check: 'error' },
+  MISSING_PEER_DEPENDENCY:        { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CRON_EXPRESSION:        { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_FAILED:           { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_TIMEOUT:          { normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_CIRCULAR:                 { normal: 'error', strict: 'error', check: 'error' },
+  BINDING_EXECUTION_FAILED:       { normal: 'error', strict: 'error', check: 'error' },
+  MIDDLEWARE_RESOLUTION_FAILED:   { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ENV_CONFIG:             { normal: 'error', strict: 'error', check: 'error' },
+  EXPORT_MISMATCH:                { normal: 'error', strict: 'error', check: 'error' },
+  RELATIVE_BOUNDARY_VIOLATION:    { normal: 'error', strict: 'error', check: 'error' },
+  NITS_DELETE_CONFIRMED:          { normal: 'off',   strict: 'off',   check: 'off'   },
+
+  // ─── Mode-dependent runtime & boundary rules ───────────────────────────────
+  MISSING_IMPORT:                 { normal: 'off',   strict: 'error', check: 'error' },
+  UNDECLARED_IMPORT:              { normal: 'off',   strict: 'error', check: 'warn',  lint: 'warn'  },
+  UNUSED_IMPORT:                  { normal: 'off',   strict: 'error', check: 'warn'  },
+  CIRCULAR_DEPENDENCY:            { normal: 'off',   strict: 'error', check: 'warn'  },
+  DOMAIN_BOUNDARY_VIOLATION:      { normal: 'off',   strict: 'error', check: 'error' },
+  MODULE_SPACE_CONFLICT:          { normal: 'error', strict: 'error', check: 'warn'  },
+  UNDECLARED_SHARED:              { normal: 'off',   strict: 'error', check: 'warn',  lint: 'warn'  },
+  UNUSED_SHARED:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
+  SHARED_SCOPE_VIOLATION:         { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
+  SHARED_IN_IMPORTS:              { normal: 'warn',  strict: 'error', check: 'error' },
+  MODULE_IN_SHARED:               { normal: 'warn',  strict: 'error', check: 'error' },
+  ALIAS_CONFLICT:                 { normal: 'warn',  strict: 'error', check: 'error' },
+  UNDECLARED_EXPORT:              { normal: 'off',   strict: 'warn',  check: 'off'   },
+
+  // ─── Check / Lint rules ────────────────────────────────────────────────────
+  PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
+  SUBMODULE_DIRECT_SIBLING:       { normal: 'off',   strict: 'off',   check: 'warn'  },
+  SUBMODULE_DOMAIN_BYPASS:        { normal: 'off',   strict: 'off',   check: 'warn'  },
+  UNDECLARED_ALIAS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
+  ALIAS_CYCLE:                    { normal: 'off',   strict: 'error', check: 'error' },
+  ALIAS_SCAN_ERROR:               { normal: 'off',   strict: 'off',   check: 'warn'  },
+  FAN_OUT_HIGH:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
+  FAN_IN_HIGH:                    { normal: 'off',   strict: 'off',   check: 'warn'  },
+  MODULE_DEPTH_EXCEEDED:          { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'warn'  },
+  MODULE_TOO_LARGE:               { normal: 'off',   strict: 'off',   check: 'warn'  },
+  TOO_MANY_SUBMODULES:            { normal: 'off',   strict: 'off',   check: 'warn'  },
+  UNUSED_EXPORT:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
+  EMPTY_MODULE:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
+};
+
+export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
+  'private-import': 'PRIVATE_IMPORT',
+  'undeclared-import': 'UNDECLARED_IMPORT',
+  'circular-dependency': 'CIRCULAR_DEPENDENCY',
+  'relative-boundary-violation': 'RELATIVE_BOUNDARY_VIOLATION',
+  'domain-boundary-violation': 'DOMAIN_BOUNDARY_VIOLATION',
+  'submodule-direct-sibling': 'SUBMODULE_DIRECT_SIBLING',
+  'submodule-domain-bypass': 'SUBMODULE_DOMAIN_BYPASS',
+  'module-space-conflict': 'MODULE_SPACE_CONFLICT',
+  'undeclared-shared': 'UNDECLARED_SHARED',
+  'unused-shared': 'UNUSED_SHARED',
+  'shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
+  'fan-out-high': 'FAN_OUT_HIGH',
+  'fan-in-high': 'FAN_IN_HIGH',
+  'module-depth-exceeded': 'MODULE_DEPTH_EXCEEDED',
+  'module-too-large': 'MODULE_TOO_LARGE',
+  'too-many-submodules': 'TOO_MANY_SUBMODULES',
+  'unused-export': 'UNUSED_EXPORT',
+  'empty-module': 'EMPTY_MODULE',
+  'undeclared-alias': 'UNDECLARED_ALIAS',
+  'alias-cycle': 'ALIAS_CYCLE',
+  'alias-scan-error': 'ALIAS_SCAN_ERROR',
+};
+
+export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
+  'kerith/no-private-imports': 'PRIVATE_IMPORT',
+  'kerith/no-undeclared-imports': 'UNDECLARED_IMPORT',
+  'kerith/no-undeclared-shared': 'UNDECLARED_SHARED',
+  'kerith/no-shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
+  'kerith/no-deep-imports': 'MODULE_DEPTH_EXCEEDED',
+};
+
+/** Returns the configured severity level for a code in the given context. */
+export function getSeverity(code: SeverityCode, context: SeverityContext): SeverityLevel {
+  const rule = SEVERITY_TABLE[code];
+  if (context === 'lint') {
+    return rule.lint ?? 'off';
+  }
+  return rule[context];
+}
+
+/** Returns the runtime severity (`'error' | 'warn' | 'off'`) for a code given `strict` mode. */
+export function getRuntimeSeverity(
+  code: KerithErrorCode | 'UNDECLARED_EXPORT',
+  strict: boolean,
+): SeverityLevel {
+  return getSeverity(code, strict ? 'strict' : 'normal');
+}
+
+/** Returns the `kerith check` violation severity (`'error' | 'warn'`) for a `ViolationType`. */
+export function getCheckSeverity(violationType: ViolationType): 'error' | 'warn' {
+  const code = VIOLATION_TO_SEVERITY_CODE[violationType];
+  const level = getSeverity(code, 'check');
+  return level === 'error' ? 'error' : 'warn';
+}
+
+/** Returns the `@kerith/eslint-plugin` severity for an ESLint rule name or `SeverityCode`. */
+export function getLintSeverity(ruleNameOrCode: string): SeverityLevel {
+  const code =
+    ESLINT_RULE_TO_SEVERITY_CODE[ruleNameOrCode] ??
+    (ruleNameOrCode as SeverityCode);
+  const rule = SEVERITY_TABLE[code];
+  return rule?.lint ?? 'off';
+}
