@@ -286,6 +286,25 @@ export async function scanOrigin(
     mod.domain = inferDomain(mod.indexPath, domains);
   }
 
+  // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
+  for (const mod of modules) {
+    const modDir = normalizePath(mod.dirPath);
+    for (const other of modules) {
+      if (mod === other) continue;
+      const otherDir = normalizePath(other.dirPath);
+      if (modDir.startsWith(`${otherDir}/`)) {
+        const rel = modDir.slice(otherDir.length + 1);
+        if (!rel.startsWith('submodules/')) {
+          throw new KerithError(
+            'SUBMODULE_OUTSIDE_FOLDER',
+            `Module "${mod.name}" cannot be nested inside module "${other.name}" outside "submodules/".`,
+            `Path "${mod.dirPath}" is inside "${other.dirPath}". Move it under "submodules/" or outside "${other.name}".`,
+          );
+        }
+      }
+    }
+  }
+
   const plainModules = modules.filter(m => !m.domain);
   const domainModules = modules.filter(m => m.domain);
 

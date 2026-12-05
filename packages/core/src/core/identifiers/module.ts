@@ -4,7 +4,10 @@ import { generateModuleId } from '../../nits/nits-id.js';
 import { normalizePath } from '../utils/paths.js';
 import { inferDomain, type DomainEntry } from '../utils/domain-inference.js';
 import type { ModuleOptions } from '../types/hierarchy.js';
+import { KerithError, type KerithErrorCode } from '../errors.js';
 import { assertCalledFromIndex, assertNameMatchesFolder } from './validation.js';
+
+const KNOWN_MODULE_OPTIONS = new Set(['imports', 'exports', 'shared', 'description']);
 
 function toDomainEntries(
   domains: { name: string; path: string }[],
@@ -13,6 +16,40 @@ function toDomainEntries(
     name: d.name,
     dirPath: d.path,
   }));
+}
+
+function assertUniqueArrayEntries(
+  entries: string[] | undefined,
+  field: 'imports' | 'exports' | 'shared',
+  code: KerithErrorCode,
+  moduleName: string,
+): void {
+  if (!Array.isArray(entries)) return;
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (seen.has(entry)) {
+      throw new KerithError(
+        code,
+        `Duplicate entry "${entry}" in Module("${moduleName}") ${field}[].`,
+        `Remove the duplicate "${entry}" from ${field}[] in "${moduleName}".`,
+      );
+    }
+    seen.add(entry);
+  }
+}
+
+function warnUnknownModuleOptions(
+  moduleName: string,
+  options: ModuleOptions,
+): void {
+  if (!options || typeof options !== 'object') return;
+  for (const key of Object.keys(options)) {
+    if (!KNOWN_MODULE_OPTIONS.has(key)) {
+      console.warn(
+        `[UNKNOWN_MODULE_OPTION] Unknown option "${key}" in Module("${moduleName}"). Allowed options: ${[...KNOWN_MODULE_OPTIONS].join(', ')}.`,
+      );
+    }
+  }
 }
 
 /**
@@ -24,14 +61,57 @@ export function Module(name: string, options: ModuleOptions = {}): void {
     throw new TypeError(`Module name must be a string, received ${typeof name}`);
   }
 
+  warnUnknownModuleOptions(name, options);
+  assertUniqueArrayEntries(options.imports, 'imports', 'DUPLICATE_MODULE_IMPORT', name);
+  assertUniqueArrayEntries(options.exports, 'exports', 'DUPLICATE_MODULE_EXPORT', name);
+  assertUniqueArrayEntries(options.shared, 'shared', 'DUPLICATE_MODULE_SHARED', name);
+
   const { filePath: indexPath, dirPath } = getModuleCallerInfo('Module()');
 
   assertNameMatchesFolder(name, dirPath, 'INVALID_MODULE_DECLARATION', 'Module');
   assertCalledFromIndex(indexPath, 'INVALID_MODULE_DECLARATION', 'Module');
 
   const registry = getActiveRegistry();
-  const nitsId = registry.getNitsIdForPath(normalizePath(dirPath)) || generateModuleId();
+  const normalizedDir = normalizePath(dirPath);
+
+  // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
+  for (const existing of registry.getAllModules()) {
+    const existingDir = normalizePath(existing.path);
+    if (existingDir === normalizedDir) continue;
+    const isChildOutsideSubmodules =
+      normalizedDir.startsWith(`${existingDir}/`) &&
+      !normalizedDir.slice(existingDir.length + 1).startsWith('submodules/');
+    const isParentOfNonSubmodule =
+      existingDir.startsWith(`${normalizedDir}/`) &&
+      !existingDir.slice(normalizedDir.length + 1).startsWith('submodules/');
+    if (isChildOutsideSubmodules || isParentOfNonSubmodule) {
+      throw new KerithError(
+        'SUBMODULE_OUTSIDE_FOLDER',
+        `Module "${name}" cannot be nested inside another module ("${existing.name}") outside "submodules/".`,
+        `Path "${dirPath}" overlaps with "${existing.path}". Move it under "submodules/" or outside.`,
+      );
+    }
+  }
+
   const domain = inferDomain(indexPath, toDomainEntries(registry.getAllDomains()));
+
+  // R054: A module cannot declare itself in its own imports[].
+  if (Array.isArray(options.imports)) {
+    const selfAliases = new Set([name, `@modules/${name}`]);
+    if (domain) {
+      selfAliases.add(`@${domain}/${name}`);
+    }
+    const selfImport = options.imports.find((entry) => selfAliases.has(entry));
+    if (selfImport) {
+      throw new KerithError(
+        'SELF_IMPORT',
+        `Module "${name}" cannot declare itself ("${selfImport}") in its own imports[].`,
+        `Remove "${selfImport}" from imports[] in Module("${name}").`,
+      );
+    }
+  }
+
+  const nitsId = registry.getNitsIdForPath(normalizedDir) || generateModuleId();
 
   registry.registerModule(name, options, dirPath, indexPath, nitsId, domain);
 }
