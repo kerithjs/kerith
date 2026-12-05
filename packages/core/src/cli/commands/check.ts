@@ -11,6 +11,7 @@ import {
   isHardViolation,
   type StandardViolation,
 } from '../lib/violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import { runQualityRules } from '../lib/rules-engine.js';
 import { printCheckReport, AYU, type CheckReportData } from '../lib/check-reporter.js';
 import { loadNitsRegistry, saveNitsRegistry, initNitsRegistry, inferProjectName, scanShadowFiles } from '../../nits/nits-store.js';
@@ -62,9 +63,10 @@ export function aliasScanErrorToViolation(err: unknown): StandardViolation {
       ? (err as { details?: string }).details
       : undefined;
 
+  const type = isCycle ? ViolationType.ALIAS_CYCLE : ViolationType.ALIAS_SCAN_ERROR;
   const violation: StandardViolation = {
-    type: isCycle ? ViolationType.ALIAS_CYCLE : ViolationType.ALIAS_SCAN_ERROR,
-    severity: 'error',
+    type,
+    severity: getCheckSeverity(type),
     module: '',
     message,
     suggestion: details

@@ -33,6 +33,10 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('SHARED_IN_IMPORTS', false)).toBe('warn');
     expect(getRuntimeSeverity('SHARED_IN_IMPORTS', true)).toBe('error');
 
+    expect(getRuntimeSeverity('UNDECLARED_SHARED', false)).toBe('warn');
+    expect(getRuntimeSeverity('UNDECLARED_SHARED', true)).toBe('error');
+    expect(getSeverity('ALIAS_SCAN_ERROR', 'check')).toBe('error');
+
     expect(getLintSeverity('kerith/no-private-imports')).toBe('error');
     expect(getLintSeverity('kerith/no-shared-scope-violation')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
