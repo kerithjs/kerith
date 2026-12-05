@@ -6,6 +6,7 @@ import type { LogHandler, SharedEntry } from '../types/index.js';
 import { extractMultipleIdentifierCalls, extractTopLevelIdentifier } from '../cli/lib/ast-parser.js';
 import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
+import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -234,6 +235,7 @@ export async function scanOrigin(
 
     switch (identifier.type) {
       case 'Domain':
+        assertNotReservedName(identifier.name, 'Domain');
         domains.push({
           name: identifier.name,
           dirPath,
@@ -283,7 +285,34 @@ export async function scanOrigin(
   }
 
   for (const mod of modules) {
+    assertValidModuleName(mod.name);
+    if (domains.some((d) => d.name === mod.name)) {
+      throw new KerithError(
+        'RESERVED_NAME',
+        `Module name "${mod.name}" conflicts with an existing domain of the same name.`,
+        `Rename module "${mod.name}" or the domain "${mod.name}".`,
+      );
+    }
     mod.domain = inferDomain(mod.indexPath, domains);
+  }
+
+  // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
+  for (const mod of modules) {
+    const modDir = normalizePath(mod.dirPath);
+    for (const other of modules) {
+      if (mod === other) continue;
+      const otherDir = normalizePath(other.dirPath);
+      if (modDir.startsWith(`${otherDir}/`)) {
+        const rel = modDir.slice(otherDir.length + 1);
+        if (!rel.startsWith('submodules/')) {
+          throw new KerithError(
+            'SUBMODULE_OUTSIDE_FOLDER',
+            `Module "${mod.name}" cannot be nested inside module "${other.name}" outside "submodules/".`,
+            `Path "${mod.dirPath}" is inside "${other.dirPath}". Move it under "submodules/" or outside "${other.name}".`,
+          );
+        }
+      }
+    }
   }
 
   const plainModules = modules.filter(m => !m.domain);

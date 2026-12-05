@@ -1,0 +1,258 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRegistry, registryContext } from '../../src/core/registry.js';
+import { scanFromConfig } from '../../src/bootstrap/scanner.js';
+import { getRuntimeSeverity } from '../../src/core/severity-table.js';
+import { loadKerithConfig } from '../../src/config/kerith-config.js';
+import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const moduleUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
+
+describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
+  const tmpDirs: string[] = [];
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    for (const d of tmpDirs) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+    tmpDirs.length = 0;
+  });
+
+  function makeTmpDir(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-fase1-mod-'));
+    tmpDirs.push(dir);
+    return dir;
+  }
+
+  async function runModuleIndex(folderName: string, body: string, registry = createRegistry()): Promise<void> {
+    const root = makeTmpDir();
+    const modDir = path.join(root, folderName);
+    fs.mkdirSync(modDir, { recursive: true });
+    const indexPath = path.join(modDir, 'index.ts');
+    fs.writeFileSync(indexPath, `import { Module } from '${moduleUrl}';\n${body}\n`);
+
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}-${Math.random()}`);
+    });
+  }
+
+  it('R049: warns on unknown options in Module() instead of silently ignoring them', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await runModuleIndex('users', "Module('users', { unknownFlag: true });");
+
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0][0]).toContain('[UNKNOWN_MODULE_OPTION]');
+    expect(warnSpy.mock.calls[0][0]).toContain('unknownFlag');
+  });
+
+  it('R051: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['auth', 'auth'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_IMPORT' });
+  });
+
+  it('R052: throws DUPLICATE_MODULE_EXPORT when exports[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { exports: ['UserService', 'UserService'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_EXPORT' });
+  });
+
+  it('R053: throws DUPLICATE_MODULE_SHARED when shared[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { shared: ['@shared', '@shared'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_SHARED' });
+  });
+
+  it('R054: throws SELF_IMPORT when a module declares itself in imports[] (bare or alias)', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['users'] });"),
+    ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
+
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['@modules/users'] });"),
+    ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
+  });
+
+  it('R010: throws SUBMODULE_OUTSIDE_FOLDER at runtime when Module() is nested inside another Module()', async () => {
+    const root = makeTmpDir();
+    const parentMod = path.join(root, 'users');
+    const nestedMod = path.join(parentMod, 'billing');
+    fs.mkdirSync(nestedMod, { recursive: true });
+
+    const parentIdx = path.join(parentMod, 'index.ts');
+    const nestedIdx = path.join(nestedMod, 'index.ts');
+    fs.writeFileSync(parentIdx, `import { Module } from '${moduleUrl}';\nModule('users');\n`);
+    fs.writeFileSync(nestedIdx, `import { Module } from '${moduleUrl}';\nModule('billing');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(parentIdx).href}?t=${Date.now()}`);
+      await expect(
+        import(`${pathToFileURL(nestedIdx).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
+    });
+  });
+
+  it('R010: scanFromConfig throws SUBMODULE_OUTSIDE_FOLDER when a Module() is inside another Module() folder', async () => {
+    const root = makeTmpDir();
+    const parentMod = path.join(root, 'src', 'modules', 'users');
+    const nestedMod = path.join(parentMod, 'billing');
+    fs.mkdirSync(nestedMod, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(parentMod, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('users');\n",
+    );
+    fs.writeFileSync(
+      path.join(nestedMod, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('billing');\n",
+    );
+
+    await expect(
+      scanFromConfig(
+        { origin: './src/modules', modules: 'src/modules/*' } as any,
+        root,
+      ),
+    ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
+  });
+
+  it('has severity table entries for all Fase 1 module rules', () => {
+    expect(getRuntimeSeverity('SUBMODULE_OUTSIDE_FOLDER', false)).toBe('error');
+    expect(getRuntimeSeverity('UNKNOWN_MODULE_OPTION', false)).toBe('warn');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_EXPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_SHARED', false)).toBe('error');
+    expect(getRuntimeSeverity('SELF_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('RESERVED_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', false)).toBe('warn');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', true)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_ALIAS', false)).toBe('error');
+  });
+
+  it('R080 & R088: throws RESERVED_NAME for reserved module names and reserved aliases', async () => {
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-tmp']) {
+      await expect(
+        runModuleIndex(reserved, `Module('${reserved}');`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    }
+  });
+
+  it('R081: warns when a module has its own _shared folder', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const root = makeTmpDir();
+    const modDir = path.join(root, 'users');
+    fs.mkdirSync(path.join(modDir, '_shared'), { recursive: true });
+    const indexPath = path.join(modDir, 'index.ts');
+    fs.writeFileSync(indexPath, `import { Module } from '${moduleUrl}';\nModule('users');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}`);
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[MODULE_SHARED_FOLDER]'));
+  });
+
+  it('R085: throws INVALID_MODULE_NAME when Module() name does not match /^[a-z0-9-]+$/', async () => {
+    await expect(
+      runModuleIndex('UsersModule', "Module('UsersModule');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+
+    await expect(
+      runModuleIndex('user_profile', "Module('user_profile');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+  });
+
+  it('R087: throws RESERVED_NAME when module name matches an existing domain name', async () => {
+    const root = makeTmpDir();
+    const domainDir = path.join(root, 'billing');
+    const modDir = path.join(root, 'modules', 'billing');
+    fs.mkdirSync(domainDir, { recursive: true });
+    fs.mkdirSync(modDir, { recursive: true });
+    const modIndex = path.join(modDir, 'index.ts');
+    fs.writeFileSync(modIndex, `import { Module } from '${moduleUrl}';\nModule('billing');\n`);
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: domainDir });
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(modIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    });
+  });
+
+  it('R201: loadKerithConfig throws DUPLICATE_ALIAS when kerith.config repeats an alias key', async () => {
+    const root = makeTmpDir();
+    fs.writeFileSync(
+      path.join(root, 'kerith.config.js'),
+      "export default {\n  aliases: {\n    '@utils': './src/a',\n    '@utils': './src/b',\n  },\n};\n",
+    );
+
+    await expect(loadKerithConfig(root)).rejects.toMatchObject({
+      code: 'DUPLICATE_ALIAS',
+    });
+  });
+
+  it('AIE-066: throws DOMAIN_IN_IMPORTS when Module() declares a bare domain name in imports[]', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'billing');
+    const usersDir = path.join(root, 'modules', 'users');
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['billing'] });\n`,
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'DOMAIN_IN_IMPORTS' });
+    });
+  });
+
+  it('AIE-066: accepts @<domain> facade in imports[] in strict mode without MISSING_IMPORT', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(root, 'src', 'billing', 'orders');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersFile = path.join(usersDir, 'service.ts');
+    fs.writeFileSync(usersFile, "import { OrderService } from '@billing';\nexport class UsersService {}\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule('orders', {}, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('users', { imports: ['@billing'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [usersFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+  });
+});

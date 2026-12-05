@@ -4,6 +4,7 @@ import fg from 'fast-glob';
 import type { ModuleGraph, ModuleNode, SubModuleNode } from './graph-builder.js';
 import type { Violation } from './violations.js';
 import { ViolationType } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import { extractModuleImports } from './import-scanner.js';
 import { type InternalRegistry, buildModuleKey } from '../../core/registry.js';
 
@@ -58,7 +59,7 @@ export async function checkSharedAccess(
           if (!moduleShared.some((s: string) => imp.specifier === s || imp.specifier.startsWith(s + '/'))) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,
-              severity: 'warn',
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
               module: mod.name,
               domain: mod.domain,
               message: `Module "${mod.name}" imports from "${imp.specifier}" but does not declare it in shared[].`,
@@ -103,7 +104,7 @@ export async function checkSharedAccess(
       if (!usedShared.has(sharedDecl)) {
         violations.push({
           type: ViolationType.UNUSED_SHARED,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.UNUSED_SHARED),
           module: mod.name,
           domain: mod.domain,
           message: `Module "${mod.name}" declares "${sharedDecl}" in shared[] but never imports from it.`,
@@ -142,7 +143,7 @@ export async function checkSharedAccess(
           if (sourceDomain !== targetDomain) {
             violations.push({
               type: ViolationType.SHARED_SCOPE_VIOLATION,
-              severity: 'error',
+              severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
               module: sourceNode.name,
               domain: sourceNode.domain,
               message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
@@ -174,7 +175,7 @@ export async function checkSharedAccess(
           if (!isDeclared) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,
-              severity: 'warn',
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
               module: parentNode.name, // Report on parent, not submodule
               domain: parentNode.domain,
               message: `Module "${parentNode.name}" (parent of submodule "${sub.name}") imports from "${imp.specifier}" but does not declare it in shared[].`,

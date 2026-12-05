@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Linter } from 'eslint';
+import { getLintSeverity } from '@kerith/core';
 import noPrivateImports from './rules/no-private-imports.js';
 import noUndeclaredImports from './rules/no-undeclared-imports.js';
 import noUndeclaredShared from './rules/no-undeclared-shared.js';
@@ -10,11 +11,11 @@ const require = createRequire(import.meta.url);
 const { version } = require('../package.json');
 
 const defaultRules = {
-  'kerith/no-private-imports': 'error',
-  'kerith/no-undeclared-imports': 'warn',
-  'kerith/no-undeclared-shared': 'warn',
-  'kerith/no-shared-scope-violation': 'error',
-  'kerith/no-deep-imports': ['warn', { maxDepth: 3 }],
+  'kerith/no-private-imports': getLintSeverity('kerith/no-private-imports'),
+  'kerith/no-undeclared-imports': getLintSeverity('kerith/no-undeclared-imports'),
+  'kerith/no-undeclared-shared': getLintSeverity('kerith/no-undeclared-shared'),
+  'kerith/no-shared-scope-violation': getLintSeverity('kerith/no-shared-scope-violation'),
+  'kerith/no-deep-imports': [getLintSeverity('kerith/no-deep-imports'), { maxDepth: 3 }],
 } satisfies Linter.RulesRecord;
 
 const plugin = {

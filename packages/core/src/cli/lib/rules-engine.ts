@@ -9,6 +9,7 @@ import {
   type Violation,
   type StandardViolation,
 } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import type { ModuleGraph } from './graph-builder.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 
@@ -77,7 +78,7 @@ function runCircularDetector(graph: ModuleGraph): Violation[] {
 
     return {
       type: ViolationType.CIRCULAR_DEPENDENCY,
-      severity: 'warn',
+      severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
       module: moduleName,
       domain,
       message: `Circular dependency detected: ${cycle.join(' -> ')}`,

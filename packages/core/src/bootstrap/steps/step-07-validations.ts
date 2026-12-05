@@ -15,8 +15,10 @@
  * for step-08.
  */
 
+import fs from "node:fs";
 import path from "node:path";
-import { KerithError } from "../../core/errors.js";
+import { KerithError, type KerithErrorCode } from "../../core/errors.js";
+import { getRuntimeSeverity } from "../../core/severity-table.js";
 import { extractModuleImportsAsync } from "../../nits/import-scanner.js";
 import { normalizePath, groupFilesByModulePath } from "../../core/utils/paths.js";
 import { buildModuleKey } from "../../core/registry.js";
@@ -54,12 +56,50 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     (a, b) => b.length - a.length,
   );
 
-  // Step 7.0 — Validate missing imports
-  if (config.strict) {
+  const isStrict = Boolean(config.strict);
+  const reportBySeverity = (
+    code: KerithErrorCode,
+    message: string,
+    details: string,
+  ): void => {
+    const sev = getRuntimeSeverity(code, isStrict);
+    if (sev === 'error') {
+      throw new KerithError(code, message, details);
+    } else if (sev === 'warn') {
+      log.warn(message, { _module: "bootstrap", code, details });
+    }
+  };
+
+  // Step 7.0b — Validate R081 (module _shared folder)
+  if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict) === 'error') {
+    for (const mod of allModules) {
+      const modSharedDir = path.join(mod.path, '_shared');
+      if (fs.existsSync(modSharedDir) && fs.statSync(modSharedDir).isDirectory()) {
+        reportBySeverity(
+          "MODULE_SHARED_FOLDER",
+          `Module "${mod.name}" has its own "_shared" folder.`,
+          `Remove "${modSharedDir}" or move shared resources to domain or global _shared.`,
+        );
+      }
+    }
+  }
+
+  // Step 7.0 — Validate bare domain in imports[] (AIE-066) and missing imports
+  const checkDomainInImports = getRuntimeSeverity("DOMAIN_IN_IMPORTS", isStrict) !== 'off';
+  const checkMissingImport = getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off';
+  if (checkDomainInImports || checkMissingImport) {
     for (const mod of allModules) {
       for (const importName of mod.imports) {
-        if (!registry.hasModule(importName, mod.domain)) {
-          throw new KerithError(
+        if (checkDomainInImports && registry.hasDomain(importName)) {
+          reportBySeverity(
+            "DOMAIN_IN_IMPORTS",
+            `Module "${mod.name}" cannot declare bare domain "${importName}" in imports[]. Use "@${importName}" instead.`,
+            `Replace "${importName}" with "@${importName}" in Module("${mod.name}") imports[].`,
+          );
+        }
+        const isDomainFacade = importName.startsWith('@') && registry.hasDomain(importName.slice(1));
+        if (checkMissingImport && !isDomainFacade && !registry.hasModule(importName, mod.domain)) {
+          reportBySeverity(
             "MISSING_IMPORT",
             `A module declared in imports does not exist in the registry.`,
             `Module "${mod.name}" is trying to import missing module "${importName}"`,
@@ -78,15 +118,11 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
     for (const sharedAlias of rawMod.shared) {
       const error = (
-        code: import("../../core/errors.js").KerithErrorCode,
+        code: KerithErrorCode,
         message: string,
         details: string,
       ) => {
-        if (config.strict) {
-          throw new KerithError(code, message, details);
-        } else {
-          log.warn(message, { _module: "bootstrap", code, details });
-        }
+        reportBySeverity(code, message, details);
       };
 
       // Check if it's a Kerith module alias (should be in imports[], not shared[])
@@ -134,31 +170,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
     for (const importEntry of rawMod.imports) {
       if (importEntry.startsWith("@shared")) {
-        const error = () => {
-          if (config.strict) {
-            throw new KerithError(
-              "SHARED_IN_IMPORTS",
-              `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,
-              `Move "${importEntry}" from imports[] to shared[] in Module() for "${mod.name}".`,
-            );
-          } else {
-            log.warn(
-              `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,
-              {
-                _module: "bootstrap",
-                code: "SHARED_IN_IMPORTS",
-                details: `Move "${importEntry}" from imports[] to shared[] in Module() for "${mod.name}".`,
-              },
-            );
-          }
-        };
-        error();
+        reportBySeverity(
+          "SHARED_IN_IMPORTS",
+          `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,
+          `Move "${importEntry}" from imports[] to shared[] in Module() for "${mod.name}".`,
+        );
       }
     }
   }
 
-  // Step 7.5 — Undeclared / unused imports (strict)
-  if (config.strict) {
+  // Step 7.5 — Undeclared / unused imports
+  const runImportValidations =
+    getRuntimeSeverity("DOMAIN_BOUNDARY_VIOLATION", isStrict) !== 'off' ||
+    getRuntimeSeverity("UNDECLARED_IMPORT", isStrict) !== 'off' ||
+    getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off';
+  if (runImportValidations) {
     // Reuse cached files
     const allSourceFiles = allProjectFiles.filter((f) => {
       const base = path.basename(f);
@@ -210,7 +236,13 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       for (const { file, actualImports } of allActualImports) {
         for (const imp of actualImports) {
           const classified = classifyImportTarget(imp.specifier, classifierIndex);
-          if (isCrossDomainImport(registeredMod.domain, classified)) {
+          const isDeclaredFacade =
+            classified.kind === 'domain-root' &&
+            registeredMod.imports.includes(`@${classified.domain}`);
+          if (isDeclaredFacade) {
+            usedImports.add(`@${classified.domain}`);
+          }
+          if (!isDeclaredFacade && isCrossDomainImport(registeredMod.domain, classified)) {
             const targetDomain =
               classified.kind === 'domain-module' || classified.kind === 'domain-root'
                 ? classified.domain
@@ -226,7 +258,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
             );
 
             const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
-            throw new KerithError("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
+            reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
           }
 
           let targetModuleName: string | undefined;
@@ -262,7 +294,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
             const message = `Module "${registeredMod.name}" imports from "${targetModuleName}" but it is not declared in imports[].`;
             const details = `File: ${path.normalize(file)}:${imp.line} — Add "${targetModuleName}" to Module() imports array for "${registeredMod.name}".`;
 
-            throw new KerithError("UNDECLARED_IMPORT", message, details);
+            reportBySeverity("UNDECLARED_IMPORT", message, details);
           }
         }
       }
@@ -270,7 +302,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       for (const declared of registeredMod.imports) {
         if (!usedImports.has(declared)) {
           const message = `Module "${registeredMod.name}" declares import "${declared}" but never uses it.`;
-          throw new KerithError(
+          reportBySeverity(
             "UNUSED_IMPORT",
             message,
             `Remove "${declared}" from imports[] in "${registeredMod.name}".`,
@@ -280,11 +312,11 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
-  if (config.strict) {
+  if (getRuntimeSeverity("CIRCULAR_DEPENDENCY", isStrict) !== 'off') {
     const cycles = registry.findCircularDependencies();
     if (cycles.length > 0) {
       const cycleStrings = cycles.map((cycle) => cycle.join(" -> ")).join(" | ");
-      throw new KerithError(
+      reportBySeverity(
         "CIRCULAR_DEPENDENCY",
         `Circular dependency detected. Extract the shared dependency into a separate module.`,
         `Cycles found: ${cycleStrings}`,

@@ -510,16 +510,16 @@ describe("Integration Tests", () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
-          "src/modules/shared/index.ts": `
+          "src/modules/common/index.ts": `
           import { Module } from '{{SOURCE}}';
-          Module('shared', { exports: ['SharedService'] });
-          export class SharedService {
+          Module('common', { exports: ['CommonService'] });
+          export class CommonService {
             getData() { return 'data'; }
           }
         `,
           "src/modules/users/index.ts": `
           import { Module } from '{{SOURCE}}';
-          Module('users', { imports: ['shared'], exports: ['UsersService'] });
+          Module('users', { imports: ['common'], exports: ['UsersService'] });
           export class UsersService {
             getData() { return 'users data'; }
           }
@@ -530,11 +530,11 @@ describe("Integration Tests", () => {
           expect(result.modules).toHaveLength(2);
 
           const users = result.modules.find((m) => m.name === "users");
-          expect(users?.imports).toContain("shared");
+          expect(users?.imports).toContain("common");
           expect(users?.exports).toContain("UsersService");
 
-          const shared = result.modules.find((m) => m.name === "shared");
-          expect(shared?.exports).toContain("SharedService");
+          const common = result.modules.find((m) => m.name === "common");
+          expect(common?.exports).toContain("CommonService");
         },
       );
     });

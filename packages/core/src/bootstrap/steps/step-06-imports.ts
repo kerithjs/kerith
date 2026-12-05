@@ -16,6 +16,7 @@ import pc from "picocolors";
 import { importIndexEntry } from "../import-index.js";
 import { normalizePath } from "../../core/utils/paths.js";
 import { KerithError } from "../../core/errors.js";
+import { getRuntimeSeverity } from "../../core/severity-table.js";
 
 import type { BootstrapContext } from "../context.js";
 
@@ -127,19 +128,35 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
     );
     const declaredExports = registeredMod.exports || [];
 
+    const exportMismatchSev = getRuntimeSeverity("EXPORT_MISMATCH", Boolean(config.strict));
     for (const declared of declaredExports) {
       if (!actualExports.includes(declared)) {
-        throw new KerithError(
-          "EXPORT_MISMATCH",
-          `A name declared in exports does not exist as a real export of index.ts.`,
-          `Module: ${registeredMod.name}, Missing Export: ${declared}`,
-        );
+        if (exportMismatchSev === 'error') {
+          throw new KerithError(
+            "EXPORT_MISMATCH",
+            `A name declared in exports does not exist as a real export of index.ts.`,
+            `Module: ${registeredMod.name}, Missing Export: ${declared}`,
+          );
+        } else if (exportMismatchSev === 'warn') {
+          log.warn(
+            `A name declared in exports does not exist as a real export of index.ts.`,
+            { name: registeredMod.name, missingExport: declared, _module: "module" },
+          );
+        }
       }
     }
 
-    if (config.strict) {
+    const undeclaredExportSev = getRuntimeSeverity("UNDECLARED_EXPORT", Boolean(config.strict));
+    if (undeclaredExportSev !== 'off') {
       for (const actual of actualExports) {
         if (!declaredExports.includes(actual)) {
+          if (undeclaredExportSev === 'error') {
+            throw new KerithError(
+              "EXPORT_MISMATCH",
+              `Module "${registeredMod.name}" exports "${actual}" but it is not declared in Module() options "exports" array.`,
+              `Module: ${registeredMod.name}, Undeclared Export: ${actual}`,
+            );
+          }
           log.warn(
             `Module "${registeredMod.name}" exports "${actual}" but it is not declared in Module() options "exports" array.`,
             {

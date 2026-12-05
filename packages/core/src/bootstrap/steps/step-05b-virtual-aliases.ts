@@ -34,6 +34,7 @@ import { CacheManager } from "../../cache/bootstrap-cache.js";
 import { KERITH_VERSION } from "../version.js";
 import type { BootstrapContext } from "../context.js";
 import { KerithError } from "../../core/errors.js";
+import { getRuntimeSeverity } from "../../core/severity-table.js";
 
 const ALIAS_DESTINATION_EXTENSIONS = [
   "",
@@ -95,7 +96,7 @@ function warnOrThrowAliasConflicts(
         `[ALIAS_CONFLICT] User alias "${alias}" resolves "${specifier}" to an existing file ` +
         `"${destination}", which conflicts with the virtual alias "${specifier}". ` +
         "The virtual alias takes precedence for this specifier.";
-      if (ctx.config?.strict === true) {
+      if (getRuntimeSeverity("ALIAS_CONFLICT", ctx.config?.strict === true) === 'error') {
         throw new KerithError(
           "ALIAS_CONFLICT",
           message,
