@@ -45,6 +45,11 @@ export function findModuleRoot(
 
   const absoluteFile = path.resolve(cwd, filePath);
   let result: string | null = null;
+  const resolvedCwd = path.resolve(cwd);
+  const relativeToCwd = path.relative(resolvedCwd, absoluteFile);
+  const isWithinCwd =
+    relativeToCwd === '' ||
+    (!relativeToCwd.startsWith('..') && !path.isAbsolute(relativeToCwd));
 
   if (modulesDir) {
     const modulesRoot = path.resolve(cwd, modulesDir);
@@ -64,13 +69,14 @@ export function findModuleRoot(
 
   if (!result) {
     let dir = path.dirname(absoluteFile);
-    const stopAt = path.resolve(cwd);
+    const stopAt = isWithinCwd ? resolvedCwd : path.parse(absoluteFile).root;
 
     while (dir.length >= stopAt.length) {
       if (hasModuleDeclaration(dir)) {
         result = dir;
         break;
       }
+      if (dir === stopAt) break;
       const parent = path.dirname(dir);
       if (parent === dir) break;
       dir = parent;
@@ -162,9 +168,21 @@ export function getDomainFromFilePath(filePath: string): string | null {
 
   const normalizedPath = filePath.replace(/\\/g, '/');
   let result: string | null = null;
+  let dir = path.dirname(path.resolve(filePath));
+  while (true) {
+    for (const ext of INDEX_EXTENSIONS) {
+      const call = extractIdentifierCall(path.join(dir, `index${ext}`), 'Domain');
+      if (call) {
+        result = call.name;
+        break;
+      }
+    }
+    if (result || path.dirname(dir) === dir) break;
+    dir = path.dirname(dir);
+  }
   
-  const match = normalizedPath.match(/\/domains\/([^/]+)\//);
-  if (match && match[1]) {
+  const match = result ? null : normalizedPath.match(/\/domains\/([^/]+)\//);
+  if (!result && match && match[1]) {
     result = match[1];
   }
 

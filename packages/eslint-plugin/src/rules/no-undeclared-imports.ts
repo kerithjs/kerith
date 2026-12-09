@@ -4,6 +4,7 @@ import {
   getModuleImports,
   getModuleExportsByName,
   isKerithAlias,
+  getDomainFromFilePath,
 } from '../utils/module-resolver.js';
 
 interface RuleOptions {
@@ -58,6 +59,8 @@ const rule: Rule.RuleModule = {
     }
 
     const activeAliases = getActiveKerithAliases(cwd);
+    const domain = getDomainFromFilePath(filename);
+    const ownDomainFacade = domain ? `@${domain}` : undefined;
 
     return {
       ImportDeclaration(node: { source?: { value?: unknown } }) {
@@ -66,6 +69,10 @@ const rule: Rule.RuleModule = {
         }
 
         const specifier = node.source.value;
+
+        if (ownDomainFacade && specifier === ownDomainFacade) {
+          return;
+        }
 
         if (!isKerithAlias(specifier, activeAliases)) {
           return;

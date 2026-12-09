@@ -620,6 +620,21 @@ export function detectViolations(
   const classifierIndex = buildClassifierIndexFromGraph(graph);
 
   for (const node of allNodes) {
+    if (
+      node.domain &&
+      node.declaredImports?.includes(`@${node.domain}`) &&
+      !node.actualImports.some(imp => imp.specifier === `@${node.domain}`)
+    ) {
+      violations.push({
+        type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
+        severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
+        module: node.name,
+        domain: node.domain,
+        message: `Module "${node.name}" declares its own domain facade "@${node.domain}" in imports[].`,
+        suggestion: 'Remove the own-domain facade and declare the specific module dependency instead.',
+      });
+    }
+
     for (const imp of node.actualImports) {
       if (imp.specifier.startsWith('./') || imp.specifier.startsWith('../')) {
         continue;
@@ -692,18 +707,22 @@ export function detectViolations(
       // The specific case this rule catches: a submodule importing the root domain
       // barrel (`@billing`) from *within* that domain, which bypasses the parent
       // module abstraction entirely.
-      if ('parentModule' in node && node.domain) {
-        if (imp.specifier === `@${node.domain}`) {
-          violations.push({
-            type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
-            severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
-            module: node.name,
-            domain: node.domain,
-            message: `Domain bypass: submodule "${node.name}" directly imports its own domain root "@${node.domain}".`,
-            suggestion: `Access domain resources through the parent module "@modules/${node.parentModule}" instead of the domain root.`,
-            location: { file: imp.file, line: imp.line },
-          });
-        }
+      if (node.domain && imp.specifier === `@${node.domain}`) {
+        const nodeDescription = 'parentModule' in node
+          ? `submodule "${node.name}"`
+          : `module "${node.name}"`;
+        const suggestion = 'parentModule' in node
+          ? `Access domain resources through the parent module "@modules/${node.parentModule}" instead of the domain root.`
+          : 'Import the required sibling module directly and declare it in imports[].';
+        violations.push({
+          type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
+          severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
+          module: node.name,
+          domain: node.domain,
+          message: `Domain bypass: ${nodeDescription} imports its own domain root "@${node.domain}".`,
+          suggestion,
+          location: { file: imp.file, line: imp.line },
+        });
       }
 
       const { isPrivate, suggestion, target: fallbackTarget } = analyzeImport(imp.specifier);

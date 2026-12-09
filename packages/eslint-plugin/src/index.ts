@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import type { Linter } from 'eslint';
 import { getLintSeverity } from '@kerith/core';
 import noUndeclaredImports from './rules/no-undeclared-imports.js';
+import noOwnDomainFacadeImports from './rules/no-own-domain-facade-imports.js';
 import noUndeclaredShared from './rules/no-undeclared-shared.js';
 import noSharedScopeViolation from './rules/no-shared-scope-violation.js';
 import noDeepImports from './rules/no-deep-imports.js';
@@ -13,6 +14,7 @@ const { version } = require('../package.json');
 const defaultRules = {
   'kerith/no-private-imports': getLintSeverity('kerith/no-private-imports'),
   'kerith/no-undeclared-imports': getLintSeverity('kerith/no-undeclared-imports'),
+  'kerith/no-own-domain-facade-imports': getLintSeverity('kerith/no-own-domain-facade-imports'),
   'kerith/no-undeclared-shared': getLintSeverity('kerith/no-undeclared-shared'),
   'kerith/no-shared-scope-violation': getLintSeverity('kerith/no-shared-scope-violation'),
   'kerith/no-deep-imports': [getLintSeverity('kerith/no-deep-imports'), { maxDepth: 3 }],
@@ -27,6 +29,7 @@ const plugin = {
   rules: {
     'no-private-imports': noPrivateImportsDefault,
     'no-undeclared-imports': noUndeclaredImports,
+    'no-own-domain-facade-imports': noOwnDomainFacadeImports,
     'no-undeclared-shared': noUndeclaredShared,
     'no-shared-scope-violation': noSharedScopeViolation,
     'no-deep-imports': noDeepImports,

@@ -40,11 +40,16 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('UNDECLARED_SHARED', true)).toBe('error');
     expect(getRuntimeSeverity('UNKNOWN_OPTION', false)).toBe('error');
     expect(getRuntimeSeverity('DOMAIN_IN_IMPORTS', false)).toBe('error');
+    expect(getRuntimeSeverity('SUBMODULE_DOMAIN_BYPASS', false)).toBe('warn');
+    expect(getRuntimeSeverity('SUBMODULE_DOMAIN_BYPASS', true)).toBe('warn');
+    expect(getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS)).toBe('warn');
+    expect(getLintSeverity('SUBMODULE_DOMAIN_BYPASS')).toBe('warn');
     expect(getRuntimeSeverity('NON_STATIC_CONFIG', false)).toBe('warn');
     expect(getRuntimeSeverity('UNKNOWN_CONFIG_OPTION', false)).toBe('warn');
     expect(getSeverity('ALIAS_SCAN_ERROR', 'check')).toBe('error');
 
     expect(getLintSeverity('kerith/no-private-imports')).toBe('error');
+    expect(getLintSeverity('kerith/no-own-domain-facade-imports')).toBe('warn');
     expect(getLintSeverity('kerith/no-shared-scope-violation')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
     expect(getLintSeverity('kerith/no-deep-imports')).toBe('warn');

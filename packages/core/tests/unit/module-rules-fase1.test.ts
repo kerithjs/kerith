@@ -255,4 +255,76 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
 
     await expect(runValidations(ctx)).resolves.toBeUndefined();
   });
+
+  it('R124: warns but does not fail or create a dependency for the own domain facade', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const sourceFile = path.join(ordersDir, 'orders.service.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sourceFile, "import '@billing';\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule(
+      'orders',
+      { imports: [] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0][0]).toContain('own domain facade "@billing"');
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual([]);
+    expect(registry.findCircularDependencies()).toEqual([]);
+  });
+
+  it('R124: warns when imports[] declares the module own-domain facade without using it', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    fs.mkdirSync(ordersDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerModule(
+      'orders',
+      { imports: ['@billing'] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0][0]).toContain('own domain facade "@billing"');
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual([]);
+  });
 });

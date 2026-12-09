@@ -1097,7 +1097,7 @@ npx kerith clean --cache          # deletes .kerith/bootstrap-cache.json
 | `circular-dependency`         | 🟡 warn  | A dependency cycle exists between modules.                                                               |
 | `module-space-conflict`       | 🟡 warn  | A module name exists in both flat space and domain space.                                                |
 | `submodule-direct-sibling`    | 🟡 warn  | A submodule imports a sibling submodule directly instead of through the parent module.                   |
-| `submodule-domain-bypass`     | 🟡 warn  | A submodule imports its own domain root directly, bypassing its parent module.                           |
+| `submodule-domain-bypass`     | 🟡 warn  | A module or SubModule declares or imports its own domain facade; the facade is excluded from dependencies. |
 | `fan-out-high`                | 🟡 warn  | A module imports from more distinct modules than `rules.fanOutThreshold`.                                |
 | `fan-in-high`                 | 🟡 warn  | A module is consumed by more modules than `rules.fanInThreshold` (`_shared` modules excluded by design). |
 | `module-depth-exceeded`       | 🟡 warn  | A module's folder structure exceeds `rules.maxModuleDepth`.                                              |

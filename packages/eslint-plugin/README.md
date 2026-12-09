@@ -51,6 +51,7 @@ This plugin provides two foundational architectural guards:
 |------|-------------|-------------|
 | **`kerith/no-private-imports`** | Forbids importing private internals of other modules (e.g., `@modules/auth/auth.service`). Forces consumers to only import from the cross-module public entrypoint (`@modules/auth`). | ❌ `error` |
 | **`kerith/no-undeclared-imports`** | Ensures a module declares its dependency in `imports[]` and that imported named symbols are declared in the target module's `exports[]` contract. | ⚠️ `warn` |
+| **`kerith/no-own-domain-facade-imports`** | Warns when a module declares or imports its own domain facade. | ⚠️ `warn` |
 | **`kerith/no-index-hygiene`** | Enforces the module index contract: exports must be named, listed in `exports[]`, and every declared export must exist in the index. | ❌ `error` |
 | **`kerith/no-undeclared-shared`** | Detects imports from `@shared` that are not declared in `Module({ shared: ['@shared'] })`. | ⚠️ `warn` |
 | **`kerith/no-shared-scope-violation`** | Prevents accessing domain-scoped shared modules from outside the domain (e.g., importing `@billing/shared` from the `users` domain). | ❌ `error` |

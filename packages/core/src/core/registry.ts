@@ -195,7 +195,9 @@ export function createRegistry(): InternalRegistry {
         const key = buildModuleKey(entry.name, entry.domain);
         graph.set(
           key,
-          entry.imports.map((n) => buildModuleKey(n, entry.domain)),
+          entry.imports
+            .filter((name) => !entry.domain || name !== `@${entry.domain}`)
+            .map((n) => buildModuleKey(n, entry.domain)),
         );
       }
       return graph;
@@ -206,7 +208,9 @@ export function createRegistry(): InternalRegistry {
       for (const entry of modules.values()) {
         dependencyMap.set(
           buildModuleKey(entry.name, entry.domain),
-          entry.imports.map((n) => buildModuleKey(n, entry.domain)),
+          entry.imports
+            .filter((name) => !entry.domain || name !== `@${entry.domain}`)
+            .map((n) => buildModuleKey(n, entry.domain)),
         );
       }
       return findCircularDependencies(dependencyMap);

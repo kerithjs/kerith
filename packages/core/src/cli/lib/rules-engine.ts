@@ -65,7 +65,9 @@ function runCircularDetector(graph: ModuleGraph): Violation[] {
     const key = buildModuleKey(node.name, node.domain);
     dependencyMap.set(
       key,
-      (node.declaredImports ?? []).map(imp => buildModuleKey(imp, node.domain))
+      (node.declaredImports ?? [])
+        .filter(imp => !node.domain || imp !== `@${node.domain}`)
+        .map(imp => buildModuleKey(imp, node.domain))
     );
   }
 

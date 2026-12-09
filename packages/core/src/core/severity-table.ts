@@ -18,7 +18,6 @@ export interface SeverityRule {
 export type CheckOnlySeverityCode =
   | 'PRIVATE_IMPORT'
   | 'SUBMODULE_DIRECT_SIBLING'
-  | 'SUBMODULE_DOMAIN_BYPASS'
   | 'UNDECLARED_ALIAS'
   | 'ALIAS_CYCLE'
   | 'ALIAS_SCAN_ERROR'
@@ -133,7 +132,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   // ─── Check / Lint rules ────────────────────────────────────────────────────
   PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
   SUBMODULE_DIRECT_SIBLING:       { normal: 'off',   strict: 'off',   check: 'warn'  },
-  SUBMODULE_DOMAIN_BYPASS:        { normal: 'off',   strict: 'off',   check: 'warn'  },
+  SUBMODULE_DOMAIN_BYPASS:        { normal: 'warn',  strict: 'warn',  check: 'warn',  lint: 'warn'  },
   UNDECLARED_ALIAS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
   ALIAS_CYCLE:                    { normal: 'off',   strict: 'error', check: 'error' },
   ALIAS_SCAN_ERROR:               { normal: 'off',   strict: 'off',   check: 'error' },
@@ -183,6 +182,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
 export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-private-imports': 'PRIVATE_IMPORT',
   'kerith/no-undeclared-imports': 'UNDECLARED_IMPORT',
+  'kerith/no-own-domain-facade-imports': 'SUBMODULE_DOMAIN_BYPASS',
   'kerith/no-undeclared-shared': 'UNDECLARED_SHARED',
   'kerith/no-shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
   'kerith/no-deep-imports': 'MODULE_DEPTH_EXCEEDED',

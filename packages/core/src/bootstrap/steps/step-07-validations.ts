@@ -69,6 +69,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       log.warn(message, { _module: "bootstrap", code, details });
     }
   };
+  const reportedDomainBypassModules = new Set<string>();
+  const reportOwnDomainFacade = (
+    mod: { name: string; domain?: string },
+    facade: string,
+    details: string,
+  ): void => {
+    const key = buildModuleKey(mod.name, mod.domain);
+    if (reportedDomainBypassModules.has(key)) return;
+    reportedDomainBypassModules.add(key);
+    reportBySeverity(
+      "SUBMODULE_DOMAIN_BYPASS",
+      `Module "${mod.name}" cannot depend on its own domain facade "${facade}".`,
+      details,
+    );
+  };
 
   // Step 7.0b — Validate R081 (module _shared folder)
   if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict) === 'error') {
@@ -90,6 +105,13 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   if (checkDomainInImports || checkMissingImport) {
     for (const mod of allModules) {
       for (const importName of mod.imports) {
+        if (mod.domain && importName === `@${mod.domain}`) {
+          reportOwnDomainFacade(
+            mod,
+            importName,
+            `Remove "${importName}" from Module("${mod.name}") imports[] and declare the specific module dependency instead.`,
+          );
+        }
         if (checkDomainInImports && registry.hasDomain(importName)) {
           reportBySeverity(
             "DOMAIN_IN_IMPORTS",
@@ -183,7 +205,8 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   const runImportValidations =
     getRuntimeSeverity("DOMAIN_BOUNDARY_VIOLATION", isStrict) !== 'off' ||
     getRuntimeSeverity("UNDECLARED_IMPORT", isStrict) !== 'off' ||
-    getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off';
+    getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off' ||
+    getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off';
   if (runImportValidations) {
     // Reuse cached files
     const allSourceFiles = allProjectFiles.filter((f) => {
@@ -239,6 +262,13 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           const isDeclaredFacade =
             classified.kind === 'domain-root' &&
             registeredMod.imports.includes(`@${classified.domain}`);
+          if (classified.kind === 'domain-root' && classified.domain === registeredMod.domain) {
+            reportOwnDomainFacade(
+              registeredMod,
+              imp.specifier,
+              `Import the required sibling module directly and declare it in Module("${registeredMod.name}") imports[]. File: ${path.normalize(file)}:${imp.line}`,
+            );
+          }
           if (isDeclaredFacade) {
             usedImports.add(`@${classified.domain}`);
           }
@@ -315,7 +345,9 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       }
 
       for (const declared of registeredMod.imports) {
-        if (!usedImports.has(declared)) {
+        const isOwnDomainFacade =
+          registeredMod.domain && declared === `@${registeredMod.domain}`;
+        if (!usedImports.has(declared) && !isOwnDomainFacade) {
           const message = `Module "${registeredMod.name}" declares import "${declared}" but never uses it.`;
           reportBySeverity(
             "UNUSED_IMPORT",

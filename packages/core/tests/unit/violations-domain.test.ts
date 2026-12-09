@@ -71,4 +71,55 @@ describe('Domain boundary violations (v2 hierarchy)', () => {
     expect(conflicts[0].module).toBe('users');
     expect((conflicts[0] as any).suggestion).toContain('Cannot exist in both flat space and domain space');
   });
+
+  it('warns when a module declares or imports its own domain facade', () => {
+    const graph = {
+      domains: [{ name: 'billing', dirPath: '/app/src/billing', indexPath: '/app/src/billing/index.ts', modules: [] }],
+      modules: [{
+        name: 'orders',
+        domain: 'billing',
+        dirPath: '/app/src/billing/orders',
+        indexPath: '/app/src/billing/orders/index.ts',
+        declaredImports: ['@billing'],
+        declaredExports: [],
+        actualImports: [{
+          specifier: '@billing',
+          file: '/app/src/billing/orders/orders.service.ts',
+          line: 1,
+          symbols: [],
+        }],
+        internalIdentifiers: [],
+      }],
+      submodules: [],
+    };
+
+    const bypasses = detectViolations(graph as any, '/app').filter(
+      violation => violation.type === ViolationType.SUBMODULE_DOMAIN_BYPASS,
+    );
+    expect(bypasses).toHaveLength(1);
+    expect(bypasses[0].severity).toBe('warn');
+  });
+
+  it('warns when a module only declares its own domain facade', () => {
+    const graph = {
+      domains: [{ name: 'billing', dirPath: '/app/src/billing', indexPath: '/app/src/billing/index.ts', modules: [] }],
+      modules: [{
+        name: 'orders',
+        domain: 'billing',
+        dirPath: '/app/src/billing/orders',
+        indexPath: '/app/src/billing/orders/index.ts',
+        declaredImports: ['@billing'],
+        declaredExports: [],
+        actualImports: [],
+        internalIdentifiers: [],
+      }],
+      submodules: [],
+    };
+
+    const bypasses = detectViolations(graph as any, '/app').filter(
+      violation => violation.type === ViolationType.SUBMODULE_DOMAIN_BYPASS,
+    );
+    expect(bypasses).toHaveLength(1);
+    expect(bypasses[0].severity).toBe('warn');
+  });
 });

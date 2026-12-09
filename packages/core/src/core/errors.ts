@@ -15,6 +15,7 @@ export type KerithErrorCode =
   | "INVALID_MODULE_NAME"
   | "UNKNOWN_OPTION"
   | "DOMAIN_IN_IMPORTS"
+  | "SUBMODULE_DOMAIN_BYPASS"
   | "NON_STATIC_CONFIG"
   | "UNKNOWN_CONFIG_OPTION"
   | "ORIGIN_NOT_FOUND"
@@ -237,4 +238,3 @@ export class KerithError extends Error {
     }
   }
 }
-
