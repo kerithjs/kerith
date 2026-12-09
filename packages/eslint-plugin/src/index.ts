@@ -1,11 +1,11 @@
 import { createRequire } from 'node:module';
 import type { Linter } from 'eslint';
 import { getLintSeverity } from '@kerith/core';
-import noPrivateImports from './rules/no-private-imports.js';
 import noUndeclaredImports from './rules/no-undeclared-imports.js';
 import noUndeclaredShared from './rules/no-undeclared-shared.js';
 import noSharedScopeViolation from './rules/no-shared-scope-violation.js';
 import noDeepImports from './rules/no-deep-imports.js';
+import noPrivateImportsDefault, { noIndexHygiene } from './rules/no-private-imports.js';
 
 const require = createRequire(import.meta.url);
 const { version } = require('../package.json');
@@ -16,6 +16,7 @@ const defaultRules = {
   'kerith/no-undeclared-shared': getLintSeverity('kerith/no-undeclared-shared'),
   'kerith/no-shared-scope-violation': getLintSeverity('kerith/no-shared-scope-violation'),
   'kerith/no-deep-imports': [getLintSeverity('kerith/no-deep-imports'), { maxDepth: 3 }],
+  'kerith/no-index-hygiene': getLintSeverity('kerith/no-index-hygiene'),
 } satisfies Linter.RulesRecord;
 
 const plugin = {
@@ -24,11 +25,12 @@ const plugin = {
     version,
   },
   rules: {
-    'no-private-imports': noPrivateImports,
+    'no-private-imports': noPrivateImportsDefault,
     'no-undeclared-imports': noUndeclaredImports,
     'no-undeclared-shared': noUndeclaredShared,
     'no-shared-scope-violation': noSharedScopeViolation,
     'no-deep-imports': noDeepImports,
+    'no-index-hygiene': noIndexHygiene,
   },
   configs: {},
 };

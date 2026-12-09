@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import fg from 'fast-glob';
+import ts from 'typescript';
 import type { ModuleGraph } from './graph-builder.js';
 import { extractRelativeCrossModuleImports } from './import-scanner.js';
 import {
@@ -33,6 +34,13 @@ export const ViolationType = {
   TOO_MANY_SUBMODULES: 'too-many-submodules',
   UNUSED_EXPORT: 'unused-export',
   EMPTY_MODULE: 'empty-module',
+  MODULE_NON_LITERAL_OPTIONS: 'module-non-literal-options',
+  EXPORT_DEFAULT_FORBIDDEN: 'export-default-forbidden',
+  INDEX_BUSINESS_LOGIC: 'index-business-logic',
+  CROSS_MODULE_REEXPORT: 'cross-module-reexport',
+  GLOBAL_SHARED_REEXPORT: 'global-shared-reexport',
+  EXPORT_STAR_FORBIDDEN: 'export-star-forbidden',
+  DOMAIN_SHARED_REEXPORT: 'domain-shared-reexport',
   // Fase 3 / 7.1
   UNDECLARED_ALIAS: 'undeclared-alias',
   ALIAS_CYCLE: 'alias-cycle',
@@ -171,12 +179,203 @@ function analyzeImport(specifier: string): { isPrivate: boolean; suggestion: str
   return { isPrivate: false, suggestion: '', target: '' };
 }
 
+export function detectIndexHygieneViolations(
+  graph: ModuleGraph,
+  cwd: string = process.cwd(),
+): StandardViolation[] {
+  const violations: StandardViolation[] = [];
+
+  for (const node of [...graph.modules, ...graph.submodules]) {
+    if (!node.indexPath || !fs.existsSync(node.indexPath)) continue;
+
+    const code = fs.readFileSync(node.indexPath, 'utf-8');
+    const sourceFile = ts.createSourceFile(
+      node.indexPath,
+      code,
+      ts.ScriptTarget.Latest,
+      true,
+      node.indexPath.endsWith('.js') || node.indexPath.endsWith('.mjs')
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS,
+    );
+    const relativeFile = path.relative(cwd, node.indexPath).replace(/\\/g, '/');
+
+    const push = (
+      type: Exclude<ViolationType, typeof ViolationType.RELATIVE_BOUNDARY_VIOLATION>,
+      message: string,
+      suggestion: string,
+      line?: number,
+    ) => {
+      violations.push({
+        type,
+        severity: getCheckSeverity(type),
+        module: node.name,
+        domain: node.domain,
+        message,
+        suggestion,
+        location: line ? { file: relativeFile, line } : undefined,
+      });
+    };
+
+    for (const stmt of sourceFile.statements) {
+      if (ts.isExportAssignment(stmt)) {
+        push(
+          'export-default-forbidden',
+          `The index of module "${node.name}" has an export default.`,
+          'Remove the default export and expose the contract through named exports.',
+          sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1,
+        );
+      }
+
+      if (ts.isExportDeclaration(stmt)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+
+        if (!stmt.exportClause && stmt.moduleSpecifier) {
+          push(
+            'export-star-forbidden',
+            `The index of module "${node.name}" contains an export *.`,
+            'Replace export * with explicit named re-exports.',
+            line,
+          );
+        }
+
+        if (!stmt.moduleSpecifier) continue;
+        if (!ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+
+        const specifier = stmt.moduleSpecifier.text;
+
+        if (specifier === '@shared' || specifier.startsWith('@shared/')) {
+          push(
+            'global-shared-reexport',
+            `The index of module "${node.name}" reexports global shared symbols from "${specifier}".`,
+            'Do not expose global shared symbols as part of this module contract.',
+            line,
+          );
+        }
+
+        const domainSharedMatch = specifier.match(/^@([^/]+)\/shared(?:\/.*)?$/);
+        if (domainSharedMatch) {
+          push(
+            'domain-shared-reexport',
+            `The index of module "${node.name}" reexports shared symbols from its domain facade "${specifier}".`,
+            'Remove the domain shared symbols from the module contract.',
+            line,
+          );
+        }
+
+        if (specifier.startsWith('@modules/')) {
+          push(
+            'cross-module-reexport',
+            `The index of module "${node.name}" reexports symbols from another module via "${specifier}".`,
+            'Do not reexport implementation from another module.',
+            line,
+          );
+        } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
+          const resolved = path.resolve(path.dirname(node.indexPath), specifier);
+          const insideModule = resolved === path.resolve(node.dirPath) ||
+            resolved.startsWith(path.resolve(node.dirPath) + path.sep);
+          if (!insideModule) {
+            push(
+              'cross-module-reexport',
+              `The index of module "${node.name}" reexports symbols from outside the module via "${specifier}".`,
+              'Do not reexport implementation from another module.',
+              line,
+            );
+          }
+        } else if (specifier.startsWith('@') && /^@[^/]+\/[^/]+/.test(specifier)) {
+          if (!domainSharedMatch && !specifier.startsWith('@shared')) {
+            push(
+              'cross-module-reexport',
+              `The index of module "${node.name}" reexports symbols from another module via "${specifier}".`,
+              'Do not reexport implementation from another module.',
+              line,
+            );
+          }
+        }
+      }
+
+      if (
+        ts.isExpressionStatement(stmt) &&
+        ts.isCallExpression(stmt.expression) &&
+        ts.isIdentifier(stmt.expression.expression) &&
+        stmt.expression.expression.text === 'Module'
+      ) {
+        const options = stmt.expression.arguments[1];
+        if (options && ts.isObjectLiteralExpression(options)) {
+          for (const prop of options.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const key = ts.isIdentifier(prop.name)
+              ? prop.name.text
+              : ts.isStringLiteral(prop.name)
+                ? prop.name.text
+                : null;
+            if (!key || !['imports', 'exports', 'shared'].includes(key)) continue;
+            if (!ts.isArrayLiteralExpression(prop.initializer)) {
+              push(
+                'module-non-literal-options',
+                `Module() option "${key}" must be a literal array of text values.`,
+                `Write "${key}: ['value']" without variables, spreads, or expressions.`,
+                sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
+              );
+              continue;
+            }
+            const hasNonLiteral = prop.initializer.elements.some(element =>
+              !ts.isStringLiteral(element) && !ts.isNoSubstitutionTemplateLiteral(element),
+            );
+            if (hasNonLiteral) {
+              push(
+                'module-non-literal-options',
+                `Module() option "${key}" contains a non-literal entry.`,
+                `Use string literals only in "${key}"; do not use variables, spreads, or expressions.`,
+                sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
+              );
+            }
+          }
+        }
+      }
+
+      if (
+        ts.isVariableStatement(stmt) ||
+        ts.isFunctionDeclaration(stmt) ||
+        ts.isClassDeclaration(stmt) ||
+        ts.isEnumDeclaration(stmt) ||
+        ts.isInterfaceDeclaration(stmt) ||
+        ts.isTypeAliasDeclaration(stmt)
+      ) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+        push(
+          'index-business-logic',
+          `The index of module "${node.name}" contains declarations or logic instead of only declaring and reexporting.`,
+          'Move implementation to a source file and keep the index limited to Module() and named re-exports.',
+          line,
+        );
+      }
+
+      if (
+        ts.isExpressionStatement(stmt) &&
+        !(ts.isCallExpression(stmt.expression) && ts.isIdentifier(stmt.expression.expression) && stmt.expression.expression.text === 'Module')
+      ) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+        push(
+          'index-business-logic',
+          `The index of module "${node.name}" contains executable logic.`,
+          'Move implementation to a source file and keep the index limited to Module() and named re-exports.',
+          line,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function detectViolations(
   graph: ModuleGraph,
   cwd: string = process.cwd(),
 ): Violation[] {
   const violations: Violation[] = [
     ...detectRelativeBoundaryViolations(graph, cwd),
+    ...detectIndexHygieneViolations(graph, cwd),
   ];
   const nodes = graph.modules;
   const subNodes = graph.submodules || [];

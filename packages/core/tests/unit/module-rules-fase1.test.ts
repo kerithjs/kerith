@@ -54,13 +54,13 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(warnSpy.mock.calls[0][0]).toContain('unknownFlag');
   });
 
-  it('R051: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
+  it('R051 & AIE-074: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
     await expect(
       runModuleIndex('users', "Module('users', { imports: ['auth', 'auth'] });"),
     ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_IMPORT' });
   });
 
-  it('R052: throws DUPLICATE_MODULE_EXPORT when exports[] has duplicate entries', async () => {
+  it('R052 & AIE-138: throws DUPLICATE_MODULE_EXPORT when exports[] has duplicate entries', async () => {
     await expect(
       runModuleIndex('users', "Module('users', { exports: ['UserService', 'UserService'] });"),
     ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_EXPORT' });
@@ -72,7 +72,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_SHARED' });
   });
 
-  it('R054: throws SELF_IMPORT when a module declares itself in imports[] (bare or alias)', async () => {
+  it('R054 & AIE-069: throws SELF_IMPORT when a module declares itself in imports[] (bare or alias)', async () => {
     await expect(
       runModuleIndex('users', "Module('users', { imports: ['users'] });"),
     ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
@@ -192,7 +192,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     });
   });
 
-  it('R201: loadKerithConfig throws DUPLICATE_ALIAS when kerith.config repeats an alias key', async () => {
+  it('R201 & AIE-028: loadKerithConfig throws DUPLICATE_ALIAS when kerith.config repeats an alias key', async () => {
     const root = makeTmpDir();
     fs.writeFileSync(
       path.join(root, 'kerith.config.js'),

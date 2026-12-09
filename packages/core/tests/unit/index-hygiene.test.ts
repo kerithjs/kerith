@@ -1,0 +1,86 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { detectIndexHygieneViolations } from '../../src/cli/lib/violations.js';
+import type { ModuleGraph } from '../../src/cli/lib/graph-builder.js';
+
+describe('Fase 2 — index hygiene', () => {
+  const tmpDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('detects R044, R060, R111, R109, R110 and R306 in a module index', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-index-hygiene-'));
+    tmpDirs.push(root);
+    const moduleDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    const indexPath = path.join(moduleDir, 'index.ts');
+    fs.writeFileSync(indexPath, [
+      "import { Module } from '@kerith/core';",
+      'const dynamic = ["auth"];',
+      "Module('users', { imports: dynamic, exports: ['UserService', name], shared: ['@shared'] });",
+      'export default UserService;',
+      "export * from './service.js';",
+      "export { AuthService } from '@modules/auth';",
+      "export { SharedThing } from '@shared';",
+      "export { DomainThing } from '@billing/shared';",
+      'export const EXTRA = 1;',
+    ].join('\n'));
+
+    const graph: ModuleGraph = {
+      domains: [],
+      modules: [{
+        name: 'users',
+        dirPath: moduleDir,
+        indexPath,
+        declaredImports: [],
+        actualImports: [],
+        internalIdentifiers: [],
+        declaredExports: ['UserService'],
+      }],
+      submodules: [],
+    };
+
+    const types = detectIndexHygieneViolations(graph, root).map(v => v.type);
+
+    expect(types).toContain('module-non-literal-options');
+    expect(types).toContain('export-default-forbidden');
+    expect(types).toContain('export-star-forbidden');
+    expect(types).toContain('cross-module-reexport');
+    expect(types).toContain('global-shared-reexport');
+    expect(types).toContain('domain-shared-reexport');
+    expect(types).toContain('index-business-logic');
+  });
+
+  it('accepts a module index with Module() and named reexports only', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-index-clean-'));
+    tmpDirs.push(root);
+    const moduleDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    const indexPath = path.join(moduleDir, 'index.ts');
+    fs.writeFileSync(indexPath, [
+      "import { Module } from '@kerith/core';",
+      "Module('users', { imports: ['auth'], exports: ['UserService'], shared: [] });",
+      "export { UserService } from './user.service.js';",
+    ].join('\n'));
+
+    const graph: ModuleGraph = {
+      domains: [],
+      modules: [{
+        name: 'users',
+        dirPath: moduleDir,
+        indexPath,
+        declaredImports: [],
+        actualImports: [],
+        internalIdentifiers: [],
+        declaredExports: ['UserService'],
+      }],
+      submodules: [],
+    };
+
+    expect(detectIndexHygieneViolations(graph, root)).toEqual([]);
+  });
+});

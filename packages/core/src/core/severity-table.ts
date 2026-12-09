@@ -29,7 +29,15 @@ export type CheckOnlySeverityCode =
   | 'TOO_MANY_SUBMODULES'
   | 'UNUSED_EXPORT'
   | 'EMPTY_MODULE'
-  | 'UNDECLARED_EXPORT';
+  | 'INDEX_HYGIENE'
+  | 'UNDECLARED_EXPORT'
+  | 'MODULE_NON_LITERAL_OPTIONS'
+  | 'EXPORT_DEFAULT_FORBIDDEN'
+  | 'INDEX_BUSINESS_LOGIC'
+  | 'CROSS_MODULE_REEXPORT'
+  | 'GLOBAL_SHARED_REEXPORT'
+  | 'EXPORT_STAR_FORBIDDEN'
+  | 'DOMAIN_SHARED_REEXPORT';
 
 export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
 
@@ -114,6 +122,13 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   MODULE_IN_SHARED:               { normal: 'warn',  strict: 'error', check: 'error' },
   ALIAS_CONFLICT:                 { normal: 'warn',  strict: 'error', check: 'error' },
   UNDECLARED_EXPORT:              { normal: 'off',   strict: 'warn',  check: 'off'   },
+  MODULE_NON_LITERAL_OPTIONS:     { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  EXPORT_DEFAULT_FORBIDDEN:       { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  INDEX_BUSINESS_LOGIC:           { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  CROSS_MODULE_REEXPORT:          { normal: 'error', strict: 'error', check: 'error' },
+  GLOBAL_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error' },
+  EXPORT_STAR_FORBIDDEN:          { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  DOMAIN_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error' },
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
   PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
@@ -129,6 +144,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   TOO_MANY_SUBMODULES:            { normal: 'off',   strict: 'off',   check: 'warn'  },
   UNUSED_EXPORT:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
   EMPTY_MODULE:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
+  INDEX_HYGIENE:                  { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
 };
 
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
@@ -153,6 +169,13 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'undeclared-alias': 'UNDECLARED_ALIAS',
   'alias-cycle': 'ALIAS_CYCLE',
   'alias-scan-error': 'ALIAS_SCAN_ERROR',
+  'module-non-literal-options': 'MODULE_NON_LITERAL_OPTIONS',
+  'export-default-forbidden': 'EXPORT_DEFAULT_FORBIDDEN',
+  'index-business-logic': 'INDEX_BUSINESS_LOGIC',
+  'cross-module-reexport': 'CROSS_MODULE_REEXPORT',
+  'global-shared-reexport': 'GLOBAL_SHARED_REEXPORT',
+  'export-star-forbidden': 'EXPORT_STAR_FORBIDDEN',
+  'domain-shared-reexport': 'DOMAIN_SHARED_REEXPORT',
 };
 
 export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
@@ -161,6 +184,11 @@ export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-undeclared-shared': 'UNDECLARED_SHARED',
   'kerith/no-shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
   'kerith/no-deep-imports': 'MODULE_DEPTH_EXCEEDED',
+  'kerith/no-module-non-literal-options': 'MODULE_NON_LITERAL_OPTIONS',
+  'kerith/no-export-default': 'EXPORT_DEFAULT_FORBIDDEN',
+  'kerith/no-export-star': 'EXPORT_STAR_FORBIDDEN',
+  'kerith/no-index-business-logic': 'INDEX_BUSINESS_LOGIC',
+  'kerith/no-index-hygiene': 'INDEX_HYGIENE',
 };
 
 /** Returns the configured severity level for a code in the given context. */
