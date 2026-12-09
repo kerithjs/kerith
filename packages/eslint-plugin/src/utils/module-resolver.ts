@@ -10,6 +10,7 @@ const moduleRootCache = new Map<string, string | null>();
 const activeAliasesCache = new Map<string, string[]>();
 const moduleSharedCache = new Map<string, string[]>();
 const moduleNameCache = new Map<string, string | null>();
+const moduleExportsCache = new Map<string, string[] | null>();
 
 const CONFIG_CANDIDATES = ['kerith.config.ts', 'kerith.config.js', 'kerith.config.mjs'] as const;
 const INDEX_EXTENSIONS = ['.ts', '.js', '.mts', '.mjs'] as const;
@@ -330,6 +331,108 @@ export function getModuleShared(
   }
 }
 
+function findIndexForModuleName(
+  moduleName: string,
+  cwd: string,
+  modulesDir?: string,
+): string | null {
+  const roots: string[] = [];
+  if (modulesDir) {
+    roots.push(path.resolve(cwd, modulesDir.replace(/[*{}]/g, '').replace(/\/$/, '')));
+  }
+  roots.push(path.resolve(cwd, 'src/modules'), path.resolve(cwd, 'modules'));
+
+  for (const root of roots) {
+    const candidateDir = path.join(root, moduleName);
+    for (const ext of INDEX_EXTENSIONS) {
+      const candidate = path.join(candidateDir, `index${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+
+  function walk(dir: string, depth: number): string | null {
+    if (depth > 5) return null;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const child = path.join(dir, entry.name);
+      if (entry.name === moduleName) {
+        for (const ext of INDEX_EXTENSIONS) {
+          const candidate = path.join(child, `index${ext}`);
+          if (fs.existsSync(candidate)) return candidate;
+        }
+      }
+      const found = walk(child, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  return walk(cwd, 0);
+}
+
+export function getModuleExportsByName(
+  moduleName: string,
+  options?: { modulesDir?: string; cwd?: string },
+): string[] | null {
+  const cwd = options?.cwd ?? process.cwd();
+  const indexPath = findIndexForModuleName(moduleName, cwd, options?.modulesDir);
+  if (!indexPath) return null;
+  if (moduleExportsCache.has(indexPath)) return moduleExportsCache.get(indexPath)!;
+
+  try {
+    const call = extractIdentifierCall(indexPath, 'Module');
+    const result = call && Array.isArray(call.options.exports)
+      ? call.options.exports as string[]
+      : [];
+    moduleExportsCache.set(indexPath, result);
+    return result;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function getModuleExports(
+  filePath: string,
+  options?: { modulesDir?: string; cwd?: string },
+): string[] | null {
+  const cwd = options?.cwd ?? process.cwd();
+  const moduleRoot = findModuleRoot(filePath, cwd, options?.modulesDir);
+  if (!moduleRoot) return null;
+
+  let indexPath: string | null = null;
+  for (const ext of INDEX_EXTENSIONS) {
+    const candidate = path.join(moduleRoot, `index${ext}`);
+    if (fs.existsSync(candidate)) {
+      indexPath = candidate;
+      break;
+    }
+  }
+  if (!indexPath) return null;
+
+  if (moduleExportsCache.has(indexPath)) {
+    return moduleExportsCache.get(indexPath)!;
+  }
+
+  try {
+    const call = extractIdentifierCall(indexPath, 'Module');
+    if (!call || !Array.isArray(call.options.exports)) {
+      moduleExportsCache.set(indexPath, []);
+      return [];
+    }
+    const result = call.options.exports as string[];
+    moduleExportsCache.set(indexPath, result);
+    return result;
+  } catch (_e) {
+    return null;
+  }
+}
+
 export function getModuleName(
   filePath: string,
   options?: { modulesDir?: string; cwd?: string },
@@ -390,4 +493,5 @@ export function clearAllResolverCaches() {
   clearActiveAliasesCache();
   moduleSharedCache.clear();
   moduleNameCache.clear();
+  moduleExportsCache.clear();
 }

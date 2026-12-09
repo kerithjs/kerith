@@ -21,6 +21,9 @@ tester.run('eslint-no-index-hygiene', rule, {
   valid: [{
     code: "import { Module } from '@kerith/core';\nModule('users', { imports: ['auth'], exports: ['UserService'], shared: [] });\nexport { UserService } from './user.service.js';",
     filename: indexPath,
+  }, {
+    code: "import { Module } from '@kerith/core';\nModule('payments', { exports: ['TrialService'] });\nexport { TrialService } from './submodules/trial/index.js';",
+    filename: indexPath,
   }],
   invalid: [
     {
@@ -52,6 +55,21 @@ tester.run('eslint-no-index-hygiene', rule, {
       code: "export { AuthService } from '@modules/auth';",
       filename: indexPath,
       errors: [{ messageId: 'crossModuleReexport', data: { specifier: '@modules/auth' } }],
+    },
+    {
+      code: "import { Module } from '@kerith/core';\nModule('users', { exports: [] });\nexport { UserRepository } from './submodules/repository.js';",
+      filename: indexPath,
+      errors: [{ messageId: 'undeclaredExport', data: { symbol: 'UserRepository' } }],
+    },
+    {
+      code: "import { Module } from '@kerith/core';\nModule('users', { exports: getPublicExports() });\nexport { UserService } from './user.service.js';",
+      filename: indexPath,
+      errors: [{ messageId: 'nonLiteralOptions', data: { key: 'exports' } }],
+    },
+    {
+      code: "import { Module } from '@kerith/core';\nModule('users', { exports: ['UserService'] });",
+      filename: indexPath,
+      errors: [{ messageId: 'missingExport', data: { symbol: 'UserService' } }],
     },
   ],
 });

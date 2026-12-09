@@ -29,6 +29,9 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('UNDECLARED_IMPORT', true)).toBe('error');
     expect(getSeverity('UNDECLARED_IMPORT', 'check')).toBe('warn');
     expect(getLintSeverity('kerith/no-undeclared-imports')).toBe('warn');
+    expect(getSeverity('UNDECLARED_EXPORT', 'check')).toBe('warn');
+    expect(getSeverity('UNDECLARED_EXPORT', 'lint')).toBe('warn');
+    expect(getCheckSeverity(ViolationType.EXPORT_MISMATCH)).toBe('error');
 
     expect(getRuntimeSeverity('SHARED_IN_IMPORTS', false)).toBe('warn');
     expect(getRuntimeSeverity('SHARED_IN_IMPORTS', true)).toBe('error');

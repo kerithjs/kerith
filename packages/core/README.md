@@ -235,11 +235,13 @@ export { createOrderSchema } from "./orders.schema.js";
 | Option        | Type       | Description                                                                                                                                                                                       |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `imports`     | `string[]` | Modules this module depends on (within the same domain).                                                                                                                                          |
-| `exports`     | `string[]` | Public API — validated against real `index.ts` exports at bootstrap.                                                                                                                              |
+| `exports`     | `string[]` | Public API — validated against real `index.ts` exports by `kerith check`, ESLint, and runtime bootstrap validation.                |
 | `shared`      | `string[]` | Global shared resources this module uses. Only accepts `'@shared'` or subpaths of it (`'@shared/utils'`). Access to `'@{domain}/shared'` is **implicit** for domain members — never list it here. |
 | `description` | `string`   | Documentation only.                                                                                                                                                                               |
 
 > The domain a module belongs to is **always inferred from its filesystem location**, never passed as an option.
+
+The module index is the public boundary: every named symbol it exports must appear in `exports[]`, and every name in `exports[]` must be re-exported by that index. Omitting `exports` is equivalent to an empty public contract. To expose a type or function implemented in a SubModule, re-export it from the parent module's `index.ts` and list it in the parent's `exports[]`; SubModules are not directly addressable. Adding an export preserves existing consumers; removing or renaming one is a breaking change. Avoid exposing implementation details such as database entities or temporary schemas.
 
 ### `SubModule(name, options?)`
 

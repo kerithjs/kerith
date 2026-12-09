@@ -14,6 +14,7 @@ import { buildModuleKey } from '../../core/registry.js';
 import type { AliasScanResult } from '../../bootstrap/alias-scan.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
 import { getCheckSeverity } from '../../core/severity-table.js';
+import { readIndexExports } from './index-exports-reader.js';
 
 export const ViolationType = {
   PRIVATE_IMPORT: 'private-import',
@@ -33,6 +34,8 @@ export const ViolationType = {
   MODULE_TOO_LARGE: 'module-too-large',
   TOO_MANY_SUBMODULES: 'too-many-submodules',
   UNUSED_EXPORT: 'unused-export',
+  UNDECLARED_EXPORT: 'undeclared-export',
+  EXPORT_MISMATCH: 'export-mismatch',
   EMPTY_MODULE: 'empty-module',
   MODULE_NON_LITERAL_OPTIONS: 'module-non-literal-options',
   EXPORT_DEFAULT_FORBIDDEN: 'export-default-forbidden',
@@ -190,6 +193,7 @@ export function detectIndexHygieneViolations(
     domain?: string;
     dirPath: string;
     indexPath: string;
+    declaredExports?: string[];
     kind: 'module' | 'submodule' | 'domain' | 'shared';
   }> = [
     ...graph.modules.map(node => ({ ...node, kind: 'module' as const })),
@@ -233,6 +237,73 @@ export function detectIndexHygieneViolations(
         : ts.ScriptKind.TS,
     );
     const relativeFile = path.relative(cwd, node.indexPath).replace(/\\/g, '/');
+
+    if (node.kind === 'module') {
+      const moduleCall = sourceFile.statements.find(stmt =>
+        ts.isExpressionStatement(stmt) &&
+        ts.isCallExpression(stmt.expression) &&
+        ts.isIdentifier(stmt.expression.expression) &&
+        stmt.expression.expression.text === 'Module'
+      );
+      let canValidateExports = Boolean(moduleCall);
+      const contractLine = moduleCall
+        ? sourceFile.getLineAndCharacterOfPosition(moduleCall.getStart(sourceFile)).line + 1
+        : 1;
+      if (
+        moduleCall &&
+        ts.isExpressionStatement(moduleCall) &&
+        ts.isCallExpression(moduleCall.expression)
+      ) {
+        const options = moduleCall.expression.arguments[1];
+        if (options && !ts.isObjectLiteralExpression(options)) {
+          canValidateExports = false;
+        } else if (options && ts.isObjectLiteralExpression(options)) {
+          const exportsOption = options.properties.find(prop =>
+            ts.isPropertyAssignment(prop) &&
+            ((ts.isIdentifier(prop.name) && prop.name.text === 'exports') ||
+              (ts.isStringLiteral(prop.name) && prop.name.text === 'exports'))
+          );
+          if (exportsOption && ts.isPropertyAssignment(exportsOption)) {
+            canValidateExports =
+              ts.isArrayLiteralExpression(exportsOption.initializer) &&
+              exportsOption.initializer.elements.every(element =>
+                ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)
+              );
+          }
+        }
+      }
+
+      if (canValidateExports) {
+        const declaredExports = node.declaredExports ?? [];
+        const actualExports = readIndexExports(node.indexPath).namedExports;
+
+        for (const symbol of actualExports) {
+          if (declaredExports.includes(symbol)) continue;
+          violations.push({
+            type: ViolationType.UNDECLARED_EXPORT,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_EXPORT),
+            module: node.name,
+            domain: node.domain,
+            message: `Module "${node.name}" exports "${symbol}" but it is not declared in exports[].`,
+            suggestion: `Add "${symbol}" to exports[] of Module("${node.name}") or remove the export.`,
+            location: { file: relativeFile, line: contractLine },
+          });
+        }
+
+        for (const symbol of declaredExports) {
+          if (actualExports.includes(symbol)) continue;
+          violations.push({
+            type: ViolationType.EXPORT_MISMATCH,
+            severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
+            module: node.name,
+            domain: node.domain,
+            message: `Module "${node.name}" declares "${symbol}" in exports[] but does not export it from its index.`,
+            suggestion: `Re-export "${symbol}" from the module index or remove it from exports[].`,
+            location: { file: relativeFile, line: contractLine },
+          });
+        }
+      }
+    }
 
     const push = (
       type: Exclude<ViolationType, typeof ViolationType.RELATIVE_BOUNDARY_VIOLATION>,
@@ -573,6 +644,31 @@ export function detectViolations(
                 suggestion: `Add "${target}" to the imports array in the Module() declaration of "${node.name}".`,
                 location: { file: imp.file, line: imp.line },
               });
+            }
+
+            if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
+              continue;
+            }
+
+            const targetNode = graph.modules.find(candidate =>
+              candidate.name === target &&
+              (candidate.domain === node.domain || candidate.domain === undefined)
+            );
+            if (targetNode) {
+              for (const importedSymbol of imp.symbols ?? []) {
+                if (importedSymbol.name === '*') continue;
+                if (!targetNode.declaredExports.includes(importedSymbol.name)) {
+                  violations.push({
+                    type: ViolationType.UNDECLARED_IMPORT,
+                    severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
+                    module: node.name,
+                    domain: node.domain,
+                    message: `Undeclared symbol: module "${node.name}" imports "${importedSymbol.name}" from module "${target}", but it is not declared in exports[].`,
+                    suggestion: `Declare "${importedSymbol.name}" in exports[] of Module("${target}") or remove the import.`,
+                    location: { file: imp.file, line: imp.line },
+                  });
+                }
+              }
             }
           }
         }

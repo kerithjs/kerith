@@ -288,6 +288,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
           if (!registry.hasModule(targetModuleName, registeredMod.domain)) continue;
 
+          const targetRaw = registry.getRawModule(targetModuleName, targetDomain);
+          const importIsDeclared = registeredMod.imports.includes(targetModuleName) ||
+            registeredMod.imports.includes(`@modules/${targetModuleName}`) ||
+            (targetDomain ? registeredMod.imports.includes(`@${targetDomain}/${targetModuleName}`) : false);
+          if (importIsDeclared && targetRaw && (targetRaw.exports ?? []).length > 0) {
+            for (const importedSymbol of imp.symbols ?? []) {
+              if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
+              if (!(targetRaw.exports ?? []).includes(importedSymbol.name)) {
+                const message = `Module "${registeredMod.name}" imports symbol "${importedSymbol.name}" from "${targetModuleName}" but it is not declared in exports[].`;
+                const details = `File: ${path.normalize(file)}:${imp.line} — Declare "${importedSymbol.name}" in exports[] of Module("${targetModuleName}") or remove the import.`;
+                reportBySeverity("UNDECLARED_IMPORT", message, details);
+              }
+            }
+          }
+
           usedImports.add(targetModuleName);
 
           if (!registeredMod.imports.includes(targetModuleName)) {

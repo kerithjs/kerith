@@ -107,10 +107,53 @@ export const noIndexHygiene: Rule.RuleModule = {
       crossModuleReexport: 'A module index cannot reexport symbols from another module via "{{specifier}}".',
       globalSharedReexport: 'A module index cannot reexport global shared symbols via "{{specifier}}".',
       domainSharedReexport: 'A module index cannot reexport domain shared symbols via "{{specifier}}".',
+      undeclaredExport: 'Symbol "{{symbol}}" is exported by the module index but is not declared in exports[].',
+      missingExport: 'Symbol "{{symbol}}" is declared in exports[] but is not exported by the module index.',
     },
     schema: [],
   },
   create(context) {
+    const declaredExports: string[] = [];
+    const actualExports = new Set<string>();
+    let hasModuleDeclaration = false;
+    let hasInvalidExports = false;
+    let contractLine = 1;
+
+    function getName(node: any): string | null {
+      if (typeof node?.name === 'string') return node.name;
+      if (typeof node?.value === 'string') return node.value;
+      return null;
+    }
+
+    function addBindingNames(node: any): void {
+      if (node?.type === 'Identifier' && typeof node.name === 'string') {
+        actualExports.add(node.name);
+      } else if (node?.type === 'ObjectPattern' || node?.type === 'ArrayPattern') {
+        for (const element of node.properties ?? node.elements ?? []) {
+          addBindingNames(element?.type === 'Property' ? element.value : element);
+        }
+      } else if (node?.type === 'RestElement') {
+        addBindingNames(node.argument);
+      } else if (node?.type === 'AssignmentPattern') {
+        addBindingNames(node.left);
+      }
+    }
+
+    function addDeclarationNames(node: any): void {
+      const declaration = node?.declaration;
+      if (declaration?.type === 'VariableDeclaration') {
+        for (const declarator of declaration.declarations ?? []) {
+          addBindingNames(declarator.id);
+        }
+      } else if (
+        ['FunctionDeclaration', 'ClassDeclaration', 'TSEnumDeclaration', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration']
+          .includes(declaration?.type) &&
+        typeof declaration.id?.name === 'string'
+      ) {
+        actualExports.add(declaration.id.name);
+      }
+    }
+
     const filename = context.filename ||
       (context as { physicalFilename?: string }).physicalFilename ||
       (context as { getFilename?: () => string }).getFilename?.() || '';
@@ -122,8 +165,14 @@ export const noIndexHygiene: Rule.RuleModule = {
     return {
       CallExpression(node: any) {
         if (node.callee?.type !== 'Identifier' || node.callee.name !== 'Module') return;
+        hasModuleDeclaration = true;
+        contractLine = node.loc?.start?.line ?? contractLine;
         const options = node.arguments?.[1];
-        if (options?.type !== 'ObjectExpression') return;
+        if (!options) return;
+        if (options.type !== 'ObjectExpression') {
+          hasInvalidExports = true;
+          return;
+        }
 
         for (const prop of options.properties) {
           if (prop.type !== 'Property') continue;
@@ -136,23 +185,37 @@ export const noIndexHygiene: Rule.RuleModule = {
 
           if (prop.value?.type !== 'ArrayExpression') {
             context.report({ node: prop, messageId: 'nonLiteralOptions', data: { key } });
+            if (key === 'exports') hasInvalidExports = true;
             continue;
           }
 
-          if (prop.value.elements.some((element: any) =>
+          const invalidElements = prop.value.elements.some((element: any) =>
             !element || element.type !== 'Literal' || typeof element.value !== 'string'
-          )) {
+          );
+          if (invalidElements) {
             context.report({ node: prop, messageId: 'nonLiteralOptions', data: { key } });
+            if (key === 'exports') hasInvalidExports = true;
+          }
+          if (key === 'exports' && !invalidElements) {
+            declaredExports.splice(0, declaredExports.length, ...prop.value.elements.map((element: any) => element.value));
           }
         }
       },
       ExportDefaultDeclaration(node: any) {
+        actualExports.add('default');
         context.report({ node, messageId: 'defaultForbidden' });
       },
       ExportAllDeclaration(node: any) {
+        const exported = getName(node.exported);
+        if (exported) actualExports.add(exported);
         context.report({ node, messageId: 'starForbidden' });
       },
       ExportNamedDeclaration(node: any) {
+        addDeclarationNames(node);
+        for (const specifier of node.specifiers ?? []) {
+          const exported = getName(specifier.exported);
+          if (exported) actualExports.add(exported);
+        }
         if (node.specifiers?.some((specifier: any) =>
           specifier.exported?.name === 'default'
         )) {
@@ -177,6 +240,26 @@ export const noIndexHygiene: Rule.RuleModule = {
           if (!resolved.startsWith(dir + path.sep)) {
             context.report({ node, messageId: 'crossModuleReexport', data: { specifier } });
           }
+        }
+      },
+      'Program:exit'() {
+        if (!hasModuleDeclaration || hasInvalidExports) return;
+
+        for (const symbol of actualExports) {
+          if (declaredExports.includes(symbol)) continue;
+          context.report({
+            loc: { line: contractLine, column: 0 },
+            messageId: 'undeclaredExport',
+            data: { symbol },
+          });
+        }
+        for (const symbol of declaredExports) {
+          if (actualExports.has(symbol)) continue;
+          context.report({
+            loc: { line: contractLine, column: 0 },
+            messageId: 'missingExport',
+            data: { symbol },
+          });
         }
       },
     };
