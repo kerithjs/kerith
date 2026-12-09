@@ -204,14 +204,18 @@ Declares a domain boundary. Must be called from the domain's `index.ts`; `name` 
 ```ts
 // src/billing/index.ts
 import { Domain } from "@kerith/core";
-Domain("billing", { description: "Billing and payments domain" });
+Domain("billing", {
+  exports: ["TrialService"],
+  description: "Billing and payments domain",
+});
 ```
 
-| Option        | Type     | Description                             |
-| ------------- | -------- | --------------------------------------- |
-| `description` | `string` | Documentation only — no runtime effect. |
+| Option        | Type       | Description                                                                                              |
+| ------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `exports`     | `string[]` | Public facade symbols. `kerith check` enforces this for SubModule symbols reexported by a domain module. |
+| `description` | `string`   | Documentation only — no runtime effect.                                                                 |
 
-`Domain()` does not accept an `imports`/`exports` option — domains are pure filesystem groupings, not dependency units.
+`Domain()` does not accept `imports`; domains are not dependency units. Domain-wide export validation beyond the SubModule reexport path is not yet implemented.
 
 ### `Module(name, options?)`
 

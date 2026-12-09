@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModuleGraph } from '../../src/cli/lib/graph-builder.js';
+import { buildModuleGraph } from '../../src/cli/lib/graph-builder.js';
 import { detectViolations, ViolationType } from '../../src/cli/lib/violations.js';
 
 describe('Fase 3 — contract by symbol', () => {
@@ -160,6 +161,89 @@ describe('Fase 3 — contract by symbol', () => {
     expect(violations.some(v =>
       v.type === ViolationType.UNDECLARED_EXPORT ||
       v.type === ViolationType.EXPORT_MISMATCH
+    )).toBe(false);
+  });
+
+  it('requires SubModule reexports to be declared in the domain contract', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-submodule-domain-contract-'));
+    tmpDirs.push(root);
+    const domainDir = path.join(root, 'src/billing');
+    const moduleDir = path.join(domainDir, 'users');
+    const submoduleDir = path.join(moduleDir, 'submodules/profile');
+    fs.mkdirSync(submoduleDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(domainDir, 'index.ts'),
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: [] });\nexport { ProfileService } from './users/index.js';",
+    );
+    fs.writeFileSync(
+      path.join(moduleDir, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('users', { exports: ['ProfileService'] });\nexport { ProfileService } from './submodules/profile/index.js';",
+    );
+    fs.writeFileSync(
+      path.join(submoduleDir, 'index.ts'),
+      "import { SubModule } from '@kerith/core';\nSubModule('profile');",
+    );
+    fs.writeFileSync(path.join(submoduleDir, 'profile.service.ts'), 'export class ProfileService {}');
+
+    const graph = await buildModuleGraph({ origin: 'src' }, root);
+    expect(graph.domains[0].declaredExports).toEqual([]);
+
+    const violations = detectViolations(graph, root);
+    expect(violations.some(v =>
+      v.type === ViolationType.UNDECLARED_EXPORT &&
+      v.domain === 'billing' &&
+      v.message.includes('Domain("billing") exports[]')
+    )).toBe(true);
+
+    fs.writeFileSync(
+      path.join(domainDir, 'index.ts'),
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: getDomainExports() });\nexport { ProfileService } from './users/index.js';",
+    );
+    expect(detectViolations(graph, root).some(v =>
+      v.type === ViolationType.UNDECLARED_EXPORT &&
+      v.message.includes('Domain("billing") exports[]')
+    )).toBe(false);
+  });
+
+  it('requires the domain index to reexport a SubModule symbol allowed by Domain.exports', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-submodule-domain-facade-'));
+    tmpDirs.push(root);
+    const domainDir = path.join(root, 'src/billing');
+    const moduleDir = path.join(domainDir, 'users');
+    const submoduleDir = path.join(moduleDir, 'submodules/profile');
+    fs.mkdirSync(submoduleDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(domainDir, 'index.ts'),
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['ProfileService'] });",
+    );
+    fs.writeFileSync(
+      path.join(moduleDir, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('users', { exports: ['ProfileService'] });\nexport { ProfileService } from './submodules/profile/index.js';",
+    );
+    fs.writeFileSync(
+      path.join(submoduleDir, 'index.ts'),
+      "import { SubModule } from '@kerith/core';\nSubModule('profile');",
+    );
+    fs.writeFileSync(path.join(submoduleDir, 'profile.service.ts'), 'export class ProfileService {}');
+
+    const graph = await buildModuleGraph({ origin: 'src' }, root);
+    const violations = detectViolations(graph, root);
+    expect(violations.some(v =>
+      v.type === ViolationType.EXPORT_MISMATCH &&
+      v.domain === 'billing' &&
+      v.message.includes('does not reexport it from its index')
+    )).toBe(true);
+
+    fs.writeFileSync(
+      path.join(domainDir, 'index.ts'),
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['ProfileService'] });\nexport { ProfileService } from './users/index.js';",
+    );
+    expect(detectViolations(graph, root).some(v =>
+      v.type === ViolationType.EXPORT_MISMATCH &&
+      v.domain === 'billing' &&
+      v.message.includes('does not reexport it from its index')
     )).toBe(false);
   });
 });

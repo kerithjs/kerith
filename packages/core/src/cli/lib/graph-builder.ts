@@ -40,6 +40,7 @@ export interface DomainNode {
   name: string;
   dirPath: string;
   indexPath: string;
+  declaredExports?: string[];
   modules: ModuleNode[];
   id?: string;
 }
@@ -159,6 +160,9 @@ export async function buildModuleGraph(config: KerithConfig, cwd: string): Promi
     name: d.name,
     dirPath: d.dirPath,
     indexPath: d.indexPath,
+    declaredExports: Array.isArray(d.options.exports)
+      ? d.options.exports.filter((name): name is string => typeof name === 'string')
+      : [],
     modules: nodes.filter(m => m.domain === d.name),
   }));
 

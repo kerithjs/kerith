@@ -302,6 +302,106 @@ export function detectIndexHygieneViolations(
             location: { file: relativeFile, line: contractLine },
           });
         }
+
+        const parentDir = path.resolve(node.dirPath);
+        for (const stmt of sourceFile.statements) {
+          if (
+            !ts.isExportDeclaration(stmt) ||
+            !stmt.moduleSpecifier ||
+            !ts.isStringLiteral(stmt.moduleSpecifier) ||
+            !stmt.exportClause ||
+            !ts.isNamedExports(stmt.exportClause)
+          ) {
+            continue;
+          }
+
+          const targetPath = path.resolve(path.dirname(node.indexPath), stmt.moduleSpecifier.text);
+          const parentRelativePath = path.relative(parentDir, targetPath);
+          const isInsideParent = parentRelativePath !== '' &&
+            !parentRelativePath.startsWith('..') &&
+            !path.isAbsolute(parentRelativePath);
+          if (!isInsideParent) continue;
+
+          const submodule = graph.submodules.find(candidate => {
+            if (candidate.parentModule !== node.name || candidate.domain !== node.domain) return false;
+            const relativePath = path.relative(path.resolve(candidate.dirPath), targetPath);
+            return relativePath === '' ||
+              (!relativePath.startsWith('..') && !path.isAbsolute(relativePath));
+          });
+          if (!submodule) continue;
+
+          const domain = node.domain
+            ? graph.domains.find(candidate => candidate.name === node.domain)
+            : undefined;
+          if (!domain) continue;
+
+          if (!fs.existsSync(domain.indexPath)) continue;
+          const domainSource = ts.createSourceFile(
+            domain.indexPath,
+            fs.readFileSync(domain.indexPath, 'utf-8'),
+            ts.ScriptTarget.Latest,
+            true,
+            domain.indexPath.endsWith('.js') || domain.indexPath.endsWith('.mjs')
+              ? ts.ScriptKind.JS
+              : ts.ScriptKind.TS,
+          );
+          const domainCall = domainSource.statements.find(stmt =>
+            ts.isExpressionStatement(stmt) &&
+            ts.isCallExpression(stmt.expression) &&
+            ts.isIdentifier(stmt.expression.expression) &&
+            stmt.expression.expression.text === 'Domain'
+          );
+          if (!domainCall || !ts.isExpressionStatement(domainCall) || !ts.isCallExpression(domainCall.expression)) {
+            continue;
+          }
+          const domainOptions = domainCall.expression.arguments[1];
+          if (domainOptions && !ts.isObjectLiteralExpression(domainOptions)) continue;
+          if (domainOptions && ts.isObjectLiteralExpression(domainOptions)) {
+            const exportsOption = domainOptions.properties.find(prop =>
+              'name' in prop &&
+              prop.name !== undefined &&
+              ((ts.isIdentifier(prop.name) && prop.name.text === 'exports') ||
+                (ts.isStringLiteral(prop.name) && prop.name.text === 'exports'))
+            );
+            if (
+              exportsOption &&
+              (!ts.isPropertyAssignment(exportsOption) ||
+                !ts.isArrayLiteralExpression(exportsOption.initializer) ||
+                !exportsOption.initializer.elements.every(element =>
+                  ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)
+                ))
+            ) {
+              continue;
+            }
+          }
+
+          const domainExports = readIndexExports(domain.indexPath).namedExports;
+          const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+          for (const element of stmt.exportClause.elements) {
+            const symbol = element.name.text;
+            if (!(domain.declaredExports ?? []).includes(symbol)) {
+              violations.push({
+                type: ViolationType.UNDECLARED_EXPORT,
+                severity: getCheckSeverity(ViolationType.UNDECLARED_EXPORT),
+                module: node.name,
+                domain: node.domain,
+                message: `Module "${node.name}" reexports SubModule symbol "${symbol}" but it is not declared in Domain("${node.domain}") exports[].`,
+                suggestion: `Add "${symbol}" to exports[] of Domain("${node.domain}") or remove it from the module index.`,
+                location: { file: relativeFile, line },
+              });
+            } else if (!domainExports.includes(symbol)) {
+              violations.push({
+                type: ViolationType.EXPORT_MISMATCH,
+                severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
+                module: node.name,
+                domain: node.domain,
+                message: `Domain "${node.domain}" declares SubModule symbol "${symbol}" in exports[] but does not reexport it from its index.`,
+                suggestion: `Reexport "${symbol}" from the domain index or remove it from Domain("${node.domain}") exports[].`,
+                location: { file: relativeFile, line },
+              });
+            }
+          }
+        }
       }
     }
 
