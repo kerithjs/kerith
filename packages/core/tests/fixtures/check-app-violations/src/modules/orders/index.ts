@@ -2,4 +2,4 @@
 // @ts-ignore
 import { Module } from '@kerith/core';
 Module('orders', { imports: ['users'] });
-export * from './orders.service.js';
+export { OrderService } from './orders.service.js';

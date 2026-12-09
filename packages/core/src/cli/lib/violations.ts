@@ -185,7 +185,41 @@ export function detectIndexHygieneViolations(
 ): StandardViolation[] {
   const violations: StandardViolation[] = [];
 
-  for (const node of [...graph.modules, ...graph.submodules]) {
+  const indexNodes: Array<{
+    name: string;
+    domain?: string;
+    dirPath: string;
+    indexPath: string;
+    kind: 'module' | 'submodule' | 'domain' | 'shared';
+  }> = [
+    ...graph.modules.map(node => ({ ...node, kind: 'module' as const })),
+    ...graph.submodules.map(node => ({ ...node, kind: 'submodule' as const })),
+    ...graph.domains.map(domain => ({
+      name: domain.name,
+      domain: domain.name,
+      dirPath: domain.dirPath,
+      indexPath: domain.indexPath,
+      kind: 'domain' as const,
+    })),
+  ];
+
+  const sharedIndexPaths = fg.sync([
+    '**/shared/index.{ts,tsx,js,mjs,mts,jsx}',
+    '**/_shared/index.{ts,tsx,js,mjs,mts,jsx}',
+  ], { cwd, absolute: true, onlyFiles: true, ignore: ['**/node_modules/**'] });
+
+  for (const sharedIndexPath of sharedIndexPaths) {
+    if (!indexNodes.some(node => path.resolve(node.indexPath) === path.resolve(sharedIndexPath))) {
+      indexNodes.push({
+        name: 'shared',
+        dirPath: path.dirname(sharedIndexPath),
+        indexPath: sharedIndexPath,
+        kind: 'shared' as const,
+      });
+    }
+  }
+
+  for (const node of indexNodes) {
     if (!node.indexPath || !fs.existsSync(node.indexPath)) continue;
 
     const code = fs.readFileSync(node.indexPath, 'utf-8');
@@ -230,13 +264,28 @@ export function detectIndexHygieneViolations(
       if (ts.isExportDeclaration(stmt)) {
         const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
 
-        if (!stmt.exportClause && stmt.moduleSpecifier) {
+        if (
+          (!stmt.exportClause && stmt.moduleSpecifier) ||
+          (stmt.exportClause && ts.isNamespaceExport(stmt.exportClause))
+        ) {
           push(
             'export-star-forbidden',
-            `The index of module "${node.name}" contains an export *.`,
-            'Replace export * with explicit named re-exports.',
+            `The index of "${node.name}" contains an export * or export * as namespace.`,
+            'Replace export * and export * as ns with explicit named re-exports.',
             line,
           );
+        }
+
+        if (stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+          const exportsDefault = stmt.exportClause.elements.some(element => element.name.text === 'default');
+          if (exportsDefault) {
+            push(
+              'export-default-forbidden',
+              `The index of "${node.name}" reexports a symbol as default.`,
+              'Remove the default export and expose only named exports.',
+              line,
+            );
+          }
         }
 
         if (!stmt.moduleSpecifier) continue;
@@ -244,7 +293,10 @@ export function detectIndexHygieneViolations(
 
         const specifier = stmt.moduleSpecifier.text;
 
-        if (specifier === '@shared' || specifier.startsWith('@shared/')) {
+        if (
+          (node.kind === 'module' || node.kind === 'submodule') &&
+          (specifier === '@shared' || specifier.startsWith('@shared/'))
+        ) {
           push(
             'global-shared-reexport',
             `The index of module "${node.name}" reexports global shared symbols from "${specifier}".`,
@@ -254,13 +306,17 @@ export function detectIndexHygieneViolations(
         }
 
         const domainSharedMatch = specifier.match(/^@([^/]+)\/shared(?:\/.*)?$/);
-        if (domainSharedMatch) {
+        if (domainSharedMatch && (node.kind === 'module' || node.kind === 'submodule')) {
           push(
             'domain-shared-reexport',
             `The index of module "${node.name}" reexports shared symbols from its domain facade "${specifier}".`,
             'Remove the domain shared symbols from the module contract.',
             line,
           );
+        }
+
+        if (node.kind !== 'module' && node.kind !== 'submodule') {
+          continue;
         }
 
         if (specifier.startsWith('@modules/')) {
@@ -353,7 +409,15 @@ export function detectIndexHygieneViolations(
 
       if (
         ts.isExpressionStatement(stmt) &&
-        !(ts.isCallExpression(stmt.expression) && ts.isIdentifier(stmt.expression.expression) && stmt.expression.expression.text === 'Module')
+        !(
+          ts.isCallExpression(stmt.expression) &&
+          ts.isIdentifier(stmt.expression.expression) &&
+          (
+            (node.kind === 'module' && stmt.expression.expression.text === 'Module') ||
+            (node.kind === 'submodule' && stmt.expression.expression.text === 'SubModule') ||
+            (node.kind === 'domain' && stmt.expression.expression.text === 'Domain')
+          )
+        )
       ) {
         const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
         push(

@@ -153,6 +153,11 @@ export const noIndexHygiene: Rule.RuleModule = {
         context.report({ node, messageId: 'starForbidden' });
       },
       ExportNamedDeclaration(node: any) {
+        if (node.specifiers?.some((specifier: any) =>
+          specifier.exported?.name === 'default'
+        )) {
+          context.report({ node, messageId: 'defaultForbidden' });
+        }
         if (!node.source) return;
         const specifier = String(node.source.value ?? '');
 

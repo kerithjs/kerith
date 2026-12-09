@@ -34,6 +34,16 @@ tester.run('eslint-no-index-hygiene', rule, {
       errors: [{ messageId: 'defaultForbidden' }],
     },
     {
+      code: "export * as namespaceExport from './service.js';",
+      filename: indexPath,
+      errors: [{ messageId: 'starForbidden' }],
+    },
+    {
+      code: "export { UserService as default } from './user.service.js';",
+      filename: indexPath,
+      errors: [{ messageId: 'defaultForbidden' }],
+    },
+    {
       code: "export * from './service.js';",
       filename: indexPath,
       errors: [{ messageId: 'starForbidden' }],

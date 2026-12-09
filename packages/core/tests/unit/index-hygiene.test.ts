@@ -24,6 +24,8 @@ describe('Fase 2 — index hygiene', () => {
       "Module('users', { imports: dynamic, exports: ['UserService', name], shared: ['@shared'] });",
       'export default UserService;',
       "export * from './service.js';",
+      "export * as namespaceExport from './service.js';",
+      "export { UserService as default } from './user.service.js';",
       "export { AuthService } from '@modules/auth';",
       "export { SharedThing } from '@shared';",
       "export { DomainThing } from '@billing/shared';",
@@ -53,6 +55,37 @@ describe('Fase 2 — index hygiene', () => {
     expect(types).toContain('global-shared-reexport');
     expect(types).toContain('domain-shared-reexport');
     expect(types).toContain('index-business-logic');
+  });
+
+  it('checks domain facades and shared indexes for star/default reexports', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-index-facades-'));
+    tmpDirs.push(root);
+
+    const domainDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(domainDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    const domainIndex = path.join(domainDir, 'index.ts');
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    fs.writeFileSync(domainIndex, "export { InvoiceService } from './invoice.js';\n");
+    fs.writeFileSync(sharedIndex, [
+      "export * as utils from './utils.js';",
+      "export { SharedService as default } from './shared.service.js';",
+    ].join('\n'));
+
+    const graph: ModuleGraph = {
+      domains: [{
+        name: 'billing',
+        dirPath: domainDir,
+        indexPath: domainIndex,
+        modules: [],
+      }],
+      modules: [],
+      submodules: [],
+    };
+
+    const types = detectIndexHygieneViolations(graph, root).map(v => v.type);
+    expect(types).toContain('export-star-forbidden');
+    expect(types).toContain('export-default-forbidden');
   });
 
   it('accepts a module index with Module() and named reexports only', () => {
