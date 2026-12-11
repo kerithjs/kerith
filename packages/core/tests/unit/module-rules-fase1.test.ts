@@ -373,4 +373,60 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(log.warn.mock.calls[0][0]).toContain('own domain facade "@billing"');
     expect(registry.getDependencyGraph().get('billing/orders')).toEqual([]);
   });
+
+  it('R123: rejects relative paths, file paths, subpaths, and symbol expressions in imports[]', async () => {
+    for (const invalidImport of ['./foo', '../bar', 'users/service', 'service.ts', '{ UserService }', 'users:service']) {
+      await expect(
+        runModuleIndex('users', `Module('users', { imports: ['${invalidImport}'] });`),
+      ).rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    }
+  });
+
+  it('R124: domain module resolves flat modules and other-domain facades in strict mode and dependency graph', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const authDir = path.join(root, 'src', 'auth');
+    const ordersDir = path.join(billingDir, 'orders');
+    const loggerDir = path.join(root, 'src', 'modules', 'logger');
+    const sourceFile = path.join(ordersDir, 'orders.service.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.mkdirSync(loggerDir, { recursive: true });
+    fs.writeFileSync(
+      sourceFile,
+      "import { LoggerService } from '@modules/logger';\nimport { AuthService } from '@auth';\nexport class OrdersService {}\n",
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'auth', path: authDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerAlias('@auth', authDir);
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('logger', { exports: ['LoggerService'] }, loggerDir, path.join(loggerDir, 'index.ts'), 'id_logger');
+    registry.registerModule(
+      'orders',
+      { imports: ['logger', '@auth'] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(registry.hasModule('logger', 'billing')).toBe(true);
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual(['logger', '@auth']);
+    expect(registry.findCircularDependencies()).toEqual([]);
+  });
 });

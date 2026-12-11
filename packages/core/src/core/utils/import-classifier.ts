@@ -79,7 +79,7 @@ export function isCrossDomainImport(importerDomain: string | undefined, classifi
     case 'domain-root':
       return classified.domain !== importerDomain;
     case 'modules-alias':
-      return classified.candidates.length > 0 && !classified.candidates.some(c => c.domain === importerDomain);
+      return classified.candidates.length > 0 && !classified.candidates.some(c => c.domain === importerDomain || c.domain === undefined);
     case 'shared':
     case 'domain-shared':
     case 'other':

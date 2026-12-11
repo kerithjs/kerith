@@ -9,6 +9,9 @@ import type { ModuleOptions } from '../types/hierarchy.js';
 import { KerithError, type KerithErrorCode } from '../errors.js';
 import { assertCalledFromIndex, assertNameMatchesFolder, assertValidModuleName } from './validation.js';
 
+const SIMPLE_IMPORT_NAME_REGEX = /^[a-zA-Z0-9_-]+$/;
+const DOMAIN_FACADE_IMPORT_REGEX = /^@[a-z0-9-]+$/;
+
 const KNOWN_MODULE_OPTIONS = new Set(['imports', 'exports', 'shared', 'description']);
 
 function toDomainEntries(
@@ -141,14 +144,17 @@ export function Module(name: string, options: ModuleOptions = {}): void {
       );
     }
 
-    const aliasSubpath = options.imports.find((entry) =>
-      entry.startsWith('@') && entry.includes('/') && !entry.startsWith('@shared/'),
-    );
-    if (aliasSubpath) {
+    const invalidImport = options.imports.find((entry) => {
+      if (typeof entry !== 'string') return true;
+      if (entry.trim() === '') return false;
+      if (entry === '@shared' || entry.startsWith('@shared/')) return false;
+      return !SIMPLE_IMPORT_NAME_REGEX.test(entry) && !DOMAIN_FACADE_IMPORT_REGEX.test(entry);
+    });
+    if (invalidImport !== undefined) {
       throw new KerithError(
         'INVALID_MODULE_IMPORT',
-        `Module "${name}" cannot declare alias subpath "${aliasSubpath}" in imports[].`,
-        `Use a module name or a domain facade such as "@billing"; module aliases and domain-module subpaths are not valid imports[].`,
+        `Module "${name}" cannot declare invalid import "${invalidImport}" in imports[].`,
+        `Use a module name or a domain facade such as "@billing"; paths, files, symbols, and alias subpaths are not valid imports[].`,
       );
     }
   }

@@ -111,10 +111,28 @@ function resolveModuleId(
   const key = buildModuleKey(name, domain);
   const byKey = modulesByName.get(key);
   if (byKey) return byKey;
-  if (domain === undefined) {
+  // R124: A module inside a domain can also resolve flat (non-domain) modules by simple name.
+  if (domain !== undefined) {
     return modulesByName.get(name);
   }
   return undefined;
+}
+
+function resolveDependencyTargets(
+  entry: ModuleEntry,
+  modulesByName: Map<string, string>,
+  modules: Map<string, ModuleEntry>,
+): string[] {
+  return entry.imports
+    .filter((name) => !entry.domain || name !== `@${entry.domain}`)
+    .map((imp) => {
+      if (imp.startsWith('@')) {
+        return imp;
+      }
+      const targetId = resolveModuleId(modulesByName, imp, entry.domain);
+      const target = targetId ? modules.get(targetId) : undefined;
+      return target ? buildModuleKey(target.name, target.domain) : buildModuleKey(imp, entry.domain);
+    });
 }
 
 /**
@@ -193,12 +211,7 @@ export function createRegistry(): InternalRegistry {
       const graph = new Map<string, string[]>();
       for (const entry of modules.values()) {
         const key = buildModuleKey(entry.name, entry.domain);
-        graph.set(
-          key,
-          entry.imports
-            .filter((name) => !entry.domain || name !== `@${entry.domain}`)
-            .map((n) => buildModuleKey(n, entry.domain)),
-        );
+        graph.set(key, resolveDependencyTargets(entry, modulesByName, modules));
       }
       return graph;
     },
@@ -208,9 +221,7 @@ export function createRegistry(): InternalRegistry {
       for (const entry of modules.values()) {
         dependencyMap.set(
           buildModuleKey(entry.name, entry.domain),
-          entry.imports
-            .filter((name) => !entry.domain || name !== `@${entry.domain}`)
-            .map((n) => buildModuleKey(n, entry.domain)),
+          resolveDependencyTargets(entry, modulesByName, modules),
         );
       }
       return findCircularDependencies(dependencyMap);
