@@ -61,6 +61,8 @@ describe('T0.3 — severity-table', () => {
     expect(getSeverity('ALIAS_SCAN_ERROR', 'check')).toBe('error');
 
     expect(getLintSeverity('kerith/no-private-imports')).toBe('error');
+    expect(getLintSeverity('kerith/no-relative-boundary')).toBe('error');
+    expect(getLintSeverity('kerith/no-domain-boundary')).toBe('error');
     expect(getLintSeverity('kerith/no-own-domain-facade-imports')).toBe('warn');
     expect(getLintSeverity('kerith/no-shared-scope-violation')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');

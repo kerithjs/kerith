@@ -7,12 +7,16 @@ import noUndeclaredShared from './rules/no-undeclared-shared.js';
 import noSharedScopeViolation from './rules/no-shared-scope-violation.js';
 import noDeepImports from './rules/no-deep-imports.js';
 import noPrivateImportsDefault, { noIndexHygiene } from './rules/no-private-imports.js';
+import noRelativeBoundary from './rules/no-relative-boundary.js';
+import noDomainBoundary from './rules/no-domain-boundary.js';
 
 const require = createRequire(import.meta.url);
 const { version } = require('../package.json');
 
 const defaultRules = {
   'kerith/no-private-imports': getLintSeverity('kerith/no-private-imports'),
+  'kerith/no-relative-boundary': getLintSeverity('kerith/no-relative-boundary'),
+  'kerith/no-domain-boundary': getLintSeverity('kerith/no-domain-boundary'),
   'kerith/no-undeclared-imports': getLintSeverity('kerith/no-undeclared-imports'),
   'kerith/no-own-domain-facade-imports': getLintSeverity('kerith/no-own-domain-facade-imports'),
   'kerith/no-undeclared-shared': getLintSeverity('kerith/no-undeclared-shared'),
@@ -28,6 +32,8 @@ const plugin = {
   },
   rules: {
     'no-private-imports': noPrivateImportsDefault,
+    'no-relative-boundary': noRelativeBoundary,
+    'no-domain-boundary': noDomainBoundary,
     'no-undeclared-imports': noUndeclaredImports,
     'no-own-domain-facade-imports': noOwnDomainFacadeImports,
     'no-undeclared-shared': noUndeclaredShared,

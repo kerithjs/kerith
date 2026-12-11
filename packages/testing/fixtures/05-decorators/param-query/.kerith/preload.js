@@ -13,8 +13,8 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@modules/items': resolve(__dirname, '../src/modules/items'),
     '@modules/health': resolve(__dirname, '../src/modules/health'),
+    '@modules/items': resolve(__dirname, '../src/modules/items'),
   },
   aliasTable: {},
   preloaded: true,

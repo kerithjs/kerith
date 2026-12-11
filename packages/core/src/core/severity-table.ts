@@ -104,8 +104,8 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   BINDING_EXECUTION_FAILED:       { normal: 'error', strict: 'error', check: 'error' },
   MIDDLEWARE_RESOLUTION_FAILED:   { normal: 'error', strict: 'error', check: 'error' },
   INVALID_ENV_CONFIG:             { normal: 'error', strict: 'error', check: 'error' },
-  EXPORT_MISMATCH:                { normal: 'error', strict: 'error', check: 'error' },
-  RELATIVE_BOUNDARY_VIOLATION:    { normal: 'error', strict: 'error', check: 'error' },
+  EXPORT_MISMATCH:                { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  RELATIVE_BOUNDARY_VIOLATION:    { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   NITS_DELETE_CONFIRMED:          { normal: 'off',   strict: 'off',   check: 'off'   },
 
   // ─── Mode-dependent runtime & boundary rules ───────────────────────────────
@@ -113,7 +113,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   UNDECLARED_IMPORT:              { normal: 'error', strict: 'error', check: 'error', lint: 'warn'  },
   UNUSED_IMPORT:                  { normal: 'warn',  strict: 'error', check: 'warn'  },
   CIRCULAR_DEPENDENCY:            { normal: 'error', strict: 'error', check: 'error' },
-  DOMAIN_BOUNDARY_VIOLATION:      { normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_BOUNDARY_VIOLATION:      { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   MODULE_SPACE_CONFLICT:          { normal: 'error', strict: 'error', check: 'warn'  },
   UNDECLARED_SHARED:              { normal: 'warn',  strict: 'error', check: 'warn',  lint: 'warn'  },
   UNUSED_SHARED:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
@@ -125,10 +125,10 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   MODULE_NON_LITERAL_OPTIONS:     { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
   EXPORT_DEFAULT_FORBIDDEN:       { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   INDEX_BUSINESS_LOGIC:           { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
-  CROSS_MODULE_REEXPORT:          { normal: 'error', strict: 'error', check: 'error' },
-  GLOBAL_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error' },
+  CROSS_MODULE_REEXPORT:          { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  GLOBAL_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   EXPORT_STAR_FORBIDDEN:          { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  DOMAIN_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
   PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
@@ -182,6 +182,8 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
 
 export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-private-imports': 'PRIVATE_IMPORT',
+  'kerith/no-relative-boundary': 'RELATIVE_BOUNDARY_VIOLATION',
+  'kerith/no-domain-boundary': 'DOMAIN_BOUNDARY_VIOLATION',
   'kerith/no-undeclared-imports': 'UNDECLARED_IMPORT',
   'kerith/no-own-domain-facade-imports': 'SUBMODULE_DOMAIN_BYPASS',
   'kerith/no-undeclared-shared': 'UNDECLARED_SHARED',
