@@ -82,6 +82,50 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
   });
 
+  it('R137: rejects module aliases and domain-module aliases in imports[]', async () => {
+    for (const invalidImport of ['@modules/payments', '@billing/payments', '@unknown/module']) {
+      await expect(
+        runModuleIndex('users', `Module('users', { imports: ['${invalidImport}'] });`),
+      ).rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    }
+
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['payments'] });"),
+    ).resolves.toBeUndefined();
+  });
+
+  it('R137: accepts a domain facade but rejects facade subpaths', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'billing');
+    const usersDir = path.join(root, 'modules', 'users');
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['@billing'] });\n`,
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+
+    await registryContext.run(registry, async () => {
+      await expect(import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}-${Math.random()}`)).resolves.toBeDefined();
+    });
+
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['@billing/payments'] });\n`,
+    );
+    const subpathRegistry = createRegistry();
+    subpathRegistry.registerDomain({ name: 'billing', path: billingDir });
+    await registryContext.run(subpathRegistry, async () => {
+      await expect(import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}-${Math.random()}`))
+        .rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    });
+  });
+
   it('R010: throws SUBMODULE_OUTSIDE_FOLDER at runtime when Module() is nested inside another Module()', async () => {
     const root = makeTmpDir();
     const parentMod = path.join(root, 'users');
@@ -132,6 +176,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(getRuntimeSeverity('DUPLICATE_MODULE_EXPORT', false)).toBe('error');
     expect(getRuntimeSeverity('DUPLICATE_MODULE_SHARED', false)).toBe('error');
     expect(getRuntimeSeverity('SELF_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_IMPORT', true)).toBe('error');
     expect(getRuntimeSeverity('RESERVED_NAME', false)).toBe('error');
     expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', false)).toBe('warn');
     expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', true)).toBe('error');

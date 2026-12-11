@@ -238,7 +238,7 @@ export { createOrderSchema } from "./orders.schema.js";
 
 | Option        | Type       | Description                                                                                                                                                                                       |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `imports`     | `string[]` | Modules this module depends on (within the same domain).                                                                                                                                          |
+| `imports`     | `string[]` | Module names and, for another domain's public facade, `@<domain>`. Bare domain names, module aliases (`@modules/<name>`), and domain-module alias subpaths are rejected at declaration. Shared aliases are validated separately. |
 | `exports`     | `string[]` | Public API — validated against real `index.ts` exports by `kerith check`, ESLint, and runtime bootstrap validation.                |
 | `shared`      | `string[]` | Global shared resources this module uses. Only accepts `'@shared'` or subpaths of it (`'@shared/utils'`). Access to `'@{domain}/shared'` is **implicit** for domain members — never list it here. |
 | `description` | `string`   | Documentation only.                                                                                                                                                                               |

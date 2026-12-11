@@ -140,6 +140,17 @@ export function Module(name: string, options: ModuleOptions = {}): void {
         `Replace "${bareDomain}" with "@${bareDomain}" in Module("${name}") imports[].`,
       );
     }
+
+    const aliasSubpath = options.imports.find((entry) =>
+      entry.startsWith('@') && entry.includes('/') && !entry.startsWith('@shared/'),
+    );
+    if (aliasSubpath) {
+      throw new KerithError(
+        'INVALID_MODULE_IMPORT',
+        `Module "${name}" cannot declare alias subpath "${aliasSubpath}" in imports[].`,
+        `Use a module name or a domain facade such as "@billing"; module aliases and domain-module subpaths are not valid imports[].`,
+      );
+    }
   }
 
   const nitsId = registry.getNitsIdForPath(normalizedDir) || generateModuleId();

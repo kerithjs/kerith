@@ -66,6 +66,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   INVALID_MODULE_NAME:            { normal: 'error', strict: 'error', check: 'error' },
   UNKNOWN_OPTION:                 { normal: 'error', strict: 'error', check: 'error' },
   DOMAIN_IN_IMPORTS:              { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_MODULE_IMPORT:          { normal: 'error', strict: 'error', check: 'error' },
   NON_STATIC_CONFIG:              { normal: 'warn',  strict: 'warn',  check: 'warn'  },
   UNKNOWN_CONFIG_OPTION:          { normal: 'warn',  strict: 'warn',  check: 'warn'  },
   ORIGIN_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
