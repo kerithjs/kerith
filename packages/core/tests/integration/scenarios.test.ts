@@ -384,7 +384,7 @@ describe("Integration Tests", () => {
       );
     });
 
-    it("skips import scanner in non-strict mode — no UNUSED_IMPORT warn", async () => {
+    it("warns with UNUSED_IMPORT in non-strict mode when a declared import is not used (R144)", async () => {
       const loggerHandler = vi.fn();
       await runInTmpApp(
         {
@@ -404,12 +404,12 @@ describe("Integration Tests", () => {
           const result = await createApp(app as any, { logger: loggerHandler });
           expect(result.modules).toHaveLength(2);
 
-          expect(loggerHandler).not.toHaveBeenCalledWith(
+          expect(loggerHandler).toHaveBeenCalledWith(
             "warn",
             expect.stringContaining(
               'declares import "mod-x" but never uses it',
             ),
-            expect.anything(),
+            expect.objectContaining({ code: "UNUSED_IMPORT" }),
           );
         },
       );
@@ -844,9 +844,7 @@ describe("Integration Tests", () => {
   // behaviour of Step 5.5 (undeclared cross-module import detection).
   // -----------------------------------------------------------------------
   describe("Consolidated Glob Regression — Step 5.5 behaviour", () => {
-    it("skips import scanner in non-strict mode — no UNDECLARED_IMPORT warn", async () => {
-      const loggerHandler = vi.fn();
-
+    it("throws UNDECLARED_IMPORT in non-strict mode (R140/R164)", async () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
@@ -864,17 +862,9 @@ describe("Integration Tests", () => {
         `,
         },
         async (_, app) => {
-          const result = await createApp(app as any, { logger: loggerHandler });
-
-          expect(result.modules).toHaveLength(2);
-
-          expect(loggerHandler).not.toHaveBeenCalledWith(
-            "warn",
-            expect.stringContaining(
-              'Module "payments" imports from "users" but it is not declared in imports[].',
-            ),
-            expect.anything(),
-          );
+          await expect(createApp(app as any)).rejects.toMatchObject({
+            code: "UNDECLARED_IMPORT",
+          });
         },
       );
     });

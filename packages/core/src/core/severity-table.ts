@@ -110,8 +110,8 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
 
   // ─── Mode-dependent runtime & boundary rules ───────────────────────────────
   MISSING_IMPORT:                 { normal: 'off',   strict: 'error', check: 'error' },
-  UNDECLARED_IMPORT:              { normal: 'off',   strict: 'error', check: 'warn',  lint: 'warn'  },
-  UNUSED_IMPORT:                  { normal: 'off',   strict: 'error', check: 'warn'  },
+  UNDECLARED_IMPORT:              { normal: 'error', strict: 'error', check: 'error', lint: 'warn'  },
+  UNUSED_IMPORT:                  { normal: 'warn',  strict: 'error', check: 'warn'  },
   CIRCULAR_DEPENDENCY:            { normal: 'off',   strict: 'error', check: 'warn'  },
   DOMAIN_BOUNDARY_VIOLATION:      { normal: 'off',   strict: 'error', check: 'error' },
   MODULE_SPACE_CONFLICT:          { normal: 'error', strict: 'error', check: 'warn'  },

@@ -208,11 +208,8 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off' ||
     getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off';
   if (runImportValidations) {
-    // Reuse cached files
-    const allSourceFiles = allProjectFiles.filter((f) => {
-      const base = path.basename(f);
-      return !base.startsWith("index.") && !f.endsWith(".cjs");
-    });
+    // Reuse cached files (R146: module index.* counts as a regular non-test file for import/shared usage)
+    const allSourceFiles = allProjectFiles.filter((f) => !f.endsWith(".cjs"));
 
     // Build a Map of module -> source files
     const filesByModule = new Map<string, string[]>();

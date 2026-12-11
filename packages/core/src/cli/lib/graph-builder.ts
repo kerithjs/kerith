@@ -1,4 +1,5 @@
 import fg from 'fast-glob';
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { 
@@ -87,7 +88,10 @@ export async function buildModuleGraph(config: KerithConfig, cwd: string): Promi
     const actualImports: ImportFound[] = [];
     const internalIdentifiers: string[] = [];
 
-    // Index file is scanned separately for identifier calls (not for imports).
+    // R146: Module index counts like any non-test file for import usage and boundary checks.
+    if (fs.existsSync(indexPath)) {
+      actualImports.push(...extractModuleImports(indexPath, activeAliases));
+    }
     const indexResults = await extractMultipleIdentifierCalls(indexPath, targetCallees);
     for (const result of indexResults) {
       internalIdentifiers.push(result.name);

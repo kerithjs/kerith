@@ -1,21 +1,8 @@
 {
   "project": "v2-violations-app-fixture",
   "version": "1.0.0",
-  "lastCheck": "2026-12-11T17:03:12.141Z",
+  "lastCheck": "2026-12-11T17:31:43.355Z",
   "modules": {
-    "mod_c30b5a3b": {
-      "id": "mod_c30b5a3b",
-      "name": "members",
-      "path": "src/workspace/members",
-      "domain": "workspace",
-      "hash": "a06042b04e",
-      "status": "active",
-      "createdAt": "2026-06-03T22:31:33.290Z",
-      "lastSeen": "2026-12-11T17:03:12.139Z",
-      "identifiers": [
-        "MemberService"
-      ]
-    },
     "mod_b3cefe9e": {
       "id": "mod_b3cefe9e",
       "name": "payments",
@@ -24,9 +11,22 @@
       "hash": "4fa0cee9d2",
       "status": "active",
       "createdAt": "2026-06-03T22:31:33.290Z",
-      "lastSeen": "2026-12-11T17:03:12.139Z",
+      "lastSeen": "2026-12-11T17:31:43.352Z",
       "identifiers": [
         "PaymentService"
+      ]
+    },
+    "mod_c30b5a3b": {
+      "id": "mod_c30b5a3b",
+      "name": "members",
+      "path": "src/workspace/members",
+      "domain": "workspace",
+      "hash": "a06042b04e",
+      "status": "active",
+      "createdAt": "2026-06-03T22:31:33.290Z",
+      "lastSeen": "2026-12-11T17:31:43.352Z",
+      "identifiers": [
+        "MemberService"
       ]
     }
   },

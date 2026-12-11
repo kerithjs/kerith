@@ -429,4 +429,88 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(registry.getDependencyGraph().get('billing/orders')).toEqual(['logger', '@auth']);
     expect(registry.findCircularDependencies()).toEqual([]);
   });
+
+  it('R140 & R164: throws UNDECLARED_IMPORT in normal mode when a module uses another module without declaring it', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    const sourceFile = path.join(usersDir, 'users.service.ts');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(sourceFile, "import { AuthService } from '@modules/auth';\nexport class UsersService {}\n");
+
+    const registry = createRegistry();
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('auth', { exports: ['AuthService'] }, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: [] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+  });
+
+  it('R144: warns with UNUSED_IMPORT in normal mode when a declared import is not used', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerModule('auth', {}, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: ['auth'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('declares import "auth" but never uses it'),
+      expect.objectContaining({ code: 'UNUSED_IMPORT' }),
+    );
+  });
+
+  it('R146: counts module index.ts when deciding whether a declared import is used', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(usersIndex, "import { AuthService } from '@modules/auth';\nexport const ref = AuthService;\n");
+
+    const registry = createRegistry();
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('auth', { exports: ['AuthService'] }, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: ['auth'] }, usersDir, usersIndex, 'id_users');
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [usersIndex],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+  });
 });

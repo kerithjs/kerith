@@ -218,7 +218,7 @@ describe('A2.2 — Bootstrap step-07 domain boundary validations (strict mode)',
     });
   });
 
-  it('V-1: confirms cross-domain import in index.ts is bypassed by bootstrap (H6 verification)', async () => {
+  it('R146: detects cross-domain import in index.ts in both bootstrap and CLI check', async () => {
     // V-1 (H6 verification):
     // Audit hypothesis H6 investigated whether a cross-domain import in index.ts
     // behaves differently between bootstrap and CLI check.
@@ -255,17 +255,19 @@ describe('A2.2 — Bootstrap step-07 domain boundary validations (strict mode)',
     };
 
     await runInTmpApp(app, async (tmpDir, mockApp) => {
-      // 1. Bootstrap does not throw DOMAIN_BOUNDARY_VIOLATION because index.* is excluded from Step 7.5
-      const kerithApp = await createApp(mockApp as any);
-      expect(kerithApp).toBeDefined();
+      // 1. Bootstrap throws DOMAIN_BOUNDARY_VIOLATION because index.* is included in Step 7.5 (R146)
+      await expect(createApp(mockApp as any)).rejects.toMatchObject({
+        code: 'DOMAIN_BOUNDARY_VIOLATION',
+      });
 
-      // 2. CLI check graph builder also excludes index.* from actualImports
+      // 2. CLI check graph builder also includes index.* in actualImports (R146)
       const graph = await buildModuleGraph({ origin: 'src', strict: true }, tmpDir);
       const ordersMod = graph.modules.find((m) => m.name === 'orders');
-      expect(ordersMod?.actualImports).toHaveLength(0);
+      expect(ordersMod?.actualImports).toHaveLength(1);
+      expect(ordersMod?.actualImports[0].specifier).toBe('@shipping/inventory');
 
       const violations = detectViolations(graph, tmpDir);
-      expect(violations.filter((v) => v.type === ViolationType.DOMAIN_BOUNDARY_VIOLATION)).toHaveLength(0);
+      expect(violations.filter((v) => v.type === ViolationType.DOMAIN_BOUNDARY_VIOLATION)).toHaveLength(1);
     });
   });
 });
