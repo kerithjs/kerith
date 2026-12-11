@@ -11,6 +11,7 @@ import {
   describeDomainBoundaryViolation
 } from '../../core/utils/import-classifier.js';
 import { buildModuleKey } from '../../core/registry.js';
+import { normalizePath } from '../../core/utils/paths.js';
 import type { AliasScanResult } from '../../bootstrap/alias-scan.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
 import { getCheckSeverity } from '../../core/severity-table.js';
@@ -120,10 +121,12 @@ export function detectRelativeBoundaryViolations(
 ): RelativeBoundaryViolation[] {
   const violations: RelativeBoundaryViolation[] = [];
 
-  const allNodes = [...graph.modules, ...(graph.submodules || [])];
-
-  for (const moduleNode of allNodes) {
-    const files = getModuleFiles(moduleNode.dirPath);
+  for (const moduleNode of graph.modules) {
+    const submodulesRoot = normalizePath(path.join(moduleNode.dirPath, 'submodules'));
+    const files = getModuleFiles(moduleNode.dirPath).filter((file) => {
+      const norm = normalizePath(file);
+      return norm !== submodulesRoot && !norm.startsWith(`${submodulesRoot}/`);
+    });
 
     for (const file of files) {
       const crossModuleImports = extractRelativeCrossModuleImports(
@@ -137,6 +140,36 @@ export function detectRelativeBoundaryViolations(
           severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
           module: moduleNode.name,
           domain: moduleNode.domain,
+          file: path.relative(cwd, file).replace(/\\/g, '/'),
+          line,
+          import: specifier,
+          hint: BOUNDARY_HINT,
+        });
+      }
+    }
+  }
+
+  for (const subNode of graph.submodules || []) {
+    const parentNode = graph.modules.find(
+      (m) => m.name === subNode.parentModule && m.domain === subNode.domain,
+    );
+    const boundaryDir = parentNode?.dirPath ?? subNode.dirPath;
+    const files = getModuleFiles(subNode.dirPath);
+
+    for (const file of files) {
+      const crossModuleImports = extractRelativeCrossModuleImports(
+        file,
+        boundaryDir,
+        undefined,
+        parentNode ? { forbiddenRootIndexDir: parentNode.dirPath } : undefined,
+      );
+
+      for (const { specifier, line } of crossModuleImports) {
+        violations.push({
+          type: ViolationType.RELATIVE_BOUNDARY_VIOLATION,
+          severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
+          module: subNode.name,
+          domain: subNode.domain,
           file: path.relative(cwd, file).replace(/\\/g, '/'),
           line,
           import: specifier,

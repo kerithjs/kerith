@@ -14,6 +14,15 @@
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
     "paths": {
+      "@infra": [
+        "./src/infrastructure"
+      ],
+      "@infra/*": [
+        "./src/infrastructure/*"
+      ],
+      "@infra/*.js": [
+        "./src/infrastructure/*.ts"
+      ],
       "@modules/health": [
         "./src/modules/health/index.ts"
       ],

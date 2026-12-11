@@ -303,10 +303,12 @@ export function checkCommand(): Command {
         }
 
         // System violations → always exit 1.
+        // Quality errors    → always exit 1 (e.g. CIRCULAR_DEPENDENCY).
         // Quality warnings  → exit 0 normally, exit 1 with --strict.
         const hasSystemErrors = systemViolations.some(v => isHardViolation(v));
+        const hasQualityErrors = qualityWarnings.some(v => isHardViolation(v));
         const hasQualityIssues = qualityWarnings.length > 0;
-        const hasBlockingViolations = hasSystemErrors || (options.strict && hasQualityIssues);
+        const hasBlockingViolations = hasSystemErrors || hasQualityErrors || (options.strict && hasQualityIssues);
 
         if (options.format === 'json') {
           const couplingJson: Record<string, { fanOut: number; fanIn: number }> = {};

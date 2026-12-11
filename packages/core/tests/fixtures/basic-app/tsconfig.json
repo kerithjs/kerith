@@ -9,6 +9,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "paths": {
+      "@kerith/core": [
+        "../../../src/index.ts"
+      ],
       "@config": [
         "./src/config"
       ],

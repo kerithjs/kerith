@@ -32,6 +32,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '@kerith/core': path.resolve(import.meta.dirname, 'src/index.ts'),
       '@modules': path.resolve(import.meta.dirname, 'tests/fixtures/basic-app/src/modules'),
       '@config': path.resolve(import.meta.dirname, 'tests/fixtures/basic-app/src/config'),
       '@middleware': path.resolve(import.meta.dirname, 'tests/fixtures/basic-app/src/middleware')

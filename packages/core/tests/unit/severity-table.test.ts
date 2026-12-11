@@ -31,6 +31,9 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('UNUSED_IMPORT', false)).toBe('warn');
     expect(getRuntimeSeverity('UNUSED_IMPORT', true)).toBe('error');
     expect(getSeverity('UNUSED_IMPORT', 'check')).toBe('warn');
+    expect(getRuntimeSeverity('CIRCULAR_DEPENDENCY', false)).toBe('error');
+    expect(getRuntimeSeverity('CIRCULAR_DEPENDENCY', true)).toBe('error');
+    expect(getSeverity('CIRCULAR_DEPENDENCY', 'check')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-imports')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'check')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'lint')).toBe('warn');

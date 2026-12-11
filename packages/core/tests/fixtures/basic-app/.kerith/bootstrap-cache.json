@@ -2,7 +2,7 @@
   "version": "2.0.0-alpha.1",
   "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-12-11T17:31:41.806Z",
+  "savedAt": "2026-12-11T17:54:25.074Z",
   "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/core/tests/fixtures/basic-app",
   "configHash": "7050c03d",
   "data": {
@@ -29,8 +29,8 @@
         ],
         "identifiers": [],
         "aliases": [],
-        "cachedSize": 377,
-        "cachedMtime": 1789257738775.8442
+        "cachedSize": 359,
+        "cachedMtime": 1797011236562.598
       },
       {
         "name": "core",
@@ -102,8 +102,8 @@
         ],
         "identifiers": [],
         "aliases": [],
-        "cachedSize": 561,
-        "cachedMtime": 1789257738776.2095
+        "cachedSize": 543,
+        "cachedMtime": 1797011237028.594
       }
     ],
     "submodules": [],

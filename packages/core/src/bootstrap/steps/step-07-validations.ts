@@ -19,7 +19,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { KerithError, type KerithErrorCode } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
-import { extractModuleImportsAsync } from "../../nits/import-scanner.js";
+import {
+  extractModuleImportsAsync,
+  extractRelativeCrossModuleImports,
+} from "../../nits/import-scanner.js";
 import { normalizePath, groupFilesByModulePath } from "../../core/utils/paths.js";
 import { buildModuleKey } from "../../core/registry.js";
 import {
@@ -197,6 +200,57 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,
           `Move "${importEntry}" from imports[] to shared[] in Module() for "${mod.name}".`,
         );
+      }
+    }
+  }
+
+  // Step 7.4 — Validate relative boundary violations (R225, R229)
+  if (getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict) !== 'off') {
+    const allSourceFiles = allProjectFiles.filter((f) => !f.endsWith(".cjs"));
+    const subModulesByPath = registry
+      .getAllSubModules()
+      .map((sub) => ({
+        sub,
+        normPath: normalizePath(sub.path),
+        parentPath: registry.getModule(sub.parentModule, sub.domain)?.path,
+      }))
+      .sort((a, b) => b.normPath.length - a.normPath.length);
+
+    const groupedForRelative = groupFilesByModulePath(
+      allSourceFiles,
+      sortedModulePaths,
+    );
+
+    for (const [modPath, files] of groupedForRelative) {
+      const modRef = modulePathMap.get(modPath);
+      if (!modRef) continue;
+
+      for (const file of files) {
+        const normFile = normalizePath(file);
+        const subMatch = subModulesByPath.find(
+          (entry) =>
+            normFile === entry.normPath ||
+            normFile.startsWith(`${entry.normPath}/`),
+        );
+
+        const boundaryDir = subMatch?.parentPath ?? modPath;
+        const relViolations = extractRelativeCrossModuleImports(
+          file,
+          boundaryDir,
+          undefined,
+          subMatch?.parentPath
+            ? { forbiddenRootIndexDir: subMatch.parentPath }
+            : undefined,
+        );
+
+        for (const { specifier, line } of relViolations) {
+          const ownerName = subMatch ? subMatch.sub.name : modRef.name;
+          reportBySeverity(
+            "RELATIVE_BOUNDARY_VIOLATION",
+            `Relative import "${specifier}" in "${ownerName}" escapes module boundary.`,
+            `File: ${path.normalize(file)}:${line} — Use the module's public alias and declare it in imports[] instead of relative paths outside the module.`,
+          );
+        }
       }
     }
   }

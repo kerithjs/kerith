@@ -1,5 +1,5 @@
 import express from 'express';
-import { createApp } from '../../../../src/index.js';
+import { createApp } from '@kerith/core';
 
 export const app = express();
 app.use(express.json());

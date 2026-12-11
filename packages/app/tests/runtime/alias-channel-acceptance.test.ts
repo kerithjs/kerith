@@ -174,7 +174,6 @@ describe('alias channel lifecycle across all identifiers', () => {
       fs.writeFileSync(
         path.join(moduleDirectory, 'index.ts'),
         `import { Module } from '@kerith/core';
-  ${imports.join('\n')}
   Module('boot');
   `,
       );
@@ -191,6 +190,7 @@ describe('alias channel lifecycle across all identifiers', () => {
   import { getAliasRuntime } from '@kerith/core';
   globalThis.__aliasFactoryCalls = {};
   globalThis.__aliasDisposed = [];
+  ${imports.map((imp) => `await import(${imp.replace("import '../../", "'./src/").replace("';", "'")});`).join('\n  ')}
   await createApp();
   const runtime = getAliasRuntime();
   const eagerBeforeLazy = ${JSON.stringify(eagerKeys)}.map((key) => runtime.instances.has(key));

@@ -218,13 +218,39 @@ export function createRegistry(): InternalRegistry {
 
     findCircularDependencies(): string[][] {
       const dependencyMap = new Map<string, string[]>();
+      const domainDepMap = new Map<string, Set<string>>();
+
       for (const entry of modules.values()) {
         dependencyMap.set(
           buildModuleKey(entry.name, entry.domain),
           resolveDependencyTargets(entry, modulesByName, modules),
         );
+
+        if (entry.domain) {
+          for (const imp of entry.imports) {
+            if (!imp.startsWith('@')) continue;
+            const targetDomain = imp.slice(1);
+            if (targetDomain !== entry.domain && domains.has(targetDomain)) {
+              let set = domainDepMap.get(entry.domain);
+              if (!set) {
+                set = new Set<string>();
+                domainDepMap.set(entry.domain, set);
+              }
+              set.add(targetDomain);
+            }
+          }
+        }
       }
-      return findCircularDependencies(dependencyMap);
+
+      const domainCyclesInput = new Map<string, string[]>();
+      for (const [domain, targets] of domainDepMap.entries()) {
+        domainCyclesInput.set(domain, [...targets]);
+      }
+
+      return [
+        ...findCircularDependencies(dependencyMap),
+        ...findCircularDependencies(domainCyclesInput),
+      ];
     },
 
     seedNitsIds(mapping: Map<string, string>): void {

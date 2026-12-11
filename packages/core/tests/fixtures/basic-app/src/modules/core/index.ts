@@ -1,4 +1,4 @@
-import { Module } from '../../../../../../src/index.js';
+import { Module } from '@kerith/core';
 
 Module('core', { exports: ['CoreService'] });
 

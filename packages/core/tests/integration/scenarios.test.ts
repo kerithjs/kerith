@@ -203,7 +203,7 @@ describe("Integration Tests", () => {
       );
     });
 
-    it("does NOT throw in non-strict mode even with circular dependencies", async () => {
+    it("throws CIRCULAR_DEPENDENCY in non-strict mode when A → B → A (R186)", async () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
@@ -225,8 +225,9 @@ describe("Integration Tests", () => {
         `,
         },
         async (_, app) => {
-          const result = await createApp(app as any);
-          expect(result.modules).toHaveLength(2);
+          await expect(createApp(app as any)).rejects.toMatchObject({
+            code: "CIRCULAR_DEPENDENCY",
+          });
         },
       );
     });

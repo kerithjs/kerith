@@ -218,10 +218,23 @@ export interface RelativeCrossModuleImport {
   line: number;
 }
 
+export interface RelativeBoundaryOptions {
+  forbiddenRootIndexDir?: string;
+}
+
+function targetsDirectoryIndex(resolvedPath: string, dirPath: string): boolean {
+  const root = normalizePath(dirPath);
+  if (resolvedPath === root) return true;
+  if (!resolvedPath.startsWith(`${root}/`)) return false;
+  const rel = resolvedPath.slice(root.length + 1);
+  return /^index(\.(ts|js|mts|mjs|tsx|jsx))?$/i.test(rel);
+}
+
 export function extractRelativeCrossModuleImports(
   filePath: string,
   moduleDirPath: string,
   log?: LogHandler,
+  options?: RelativeBoundaryOptions,
 ): RelativeCrossModuleImport[] {
   try {
     const parsed = extractAstImports(filePath, log);
@@ -240,7 +253,11 @@ export function extractRelativeCrossModuleImports(
         const isInside =
           resolvedPath === moduleRoot || resolvedPath.startsWith(`${moduleRoot}/`);
 
-        if (!isInside) {
+        const hitsForbiddenIndex =
+          options?.forbiddenRootIndexDir !== undefined &&
+          targetsDirectoryIndex(resolvedPath, options.forbiddenRootIndexDir);
+
+        if (!isInside || hitsForbiddenIndex) {
           crossModule.push({ specifier, line });
         }
       } catch (resolveErr: unknown) {

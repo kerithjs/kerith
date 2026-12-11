@@ -8,6 +8,8 @@ import { scanFromConfig } from '../../src/bootstrap/scanner.js';
 import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
+import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
+import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -512,5 +514,111 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     };
 
     await expect(runValidations(ctx)).resolves.toBeUndefined();
+  });
+
+  it('R186: throws CIRCULAR_DEPENDENCY in normal mode when two modules have a cycle', async () => {
+    const root = makeTmpDir();
+    const aDir = path.join(root, 'src', 'modules', 'alpha');
+    const bDir = path.join(root, 'src', 'modules', 'beta');
+    fs.mkdirSync(aDir, { recursive: true });
+    fs.mkdirSync(bDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerModule('alpha', { imports: ['beta'] }, aDir, path.join(aDir, 'index.ts'), 'id_a');
+    registry.registerModule('beta', { imports: ['alpha'] }, bDir, path.join(bDir, 'index.ts'), 'id_b');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CIRCULAR_DEPENDENCY' });
+  });
+
+  it('R451: detects domain facade cycles in both runtime (normal/strict) and check rules engine', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const ordersDir = path.join(billingDir, 'orders');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerModule('orders', { imports: ['@shipping'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('dispatch', { imports: ['@billing'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CIRCULAR_DEPENDENCY' });
+
+    const qualityViolations = runQualityRules(
+      {
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] },
+          { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+        ],
+        modules: [
+          { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: ['@shipping'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+          { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports: ['@billing'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+        ],
+        submodules: [],
+      } as any,
+      DEFAULT_QUALITY_RULES,
+    );
+    expect(qualityViolations.some((v) => v.type === 'circular-dependency' && v.severity === 'error')).toBe(true);
+  });
+
+  it('R225 & R229: allows submodule relative imports to parent files (excluding parent index) and rejects escaping via import or require', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const subDir = path.join(usersDir, 'submodules', 'profile');
+    const otherDir = path.join(root, 'src', 'modules', 'auth');
+    const parentHelper = path.join(usersDir, 'users.helper.ts');
+    const subValidFile = path.join(subDir, 'profile.service.ts');
+    const subIndexEscape = path.join(subDir, 'profile.bad-index.ts');
+    const subRequireEscape = path.join(subDir, 'profile.bad-require.ts');
+
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.mkdirSync(otherDir, { recursive: true });
+    fs.writeFileSync(parentHelper, 'export const helper = 1;\n');
+    fs.writeFileSync(subValidFile, "import { helper } from '../../users.helper.js';\nexport const x = helper;\n");
+    fs.writeFileSync(subIndexEscape, "import '../../index.js';\n");
+    fs.writeFileSync(subRequireEscape, "const auth = require('../../../auth/service.js');\n");
+
+    const buildCtx = (files: string[]) => {
+      const registry = createRegistry();
+      registry.registerModule('users', {}, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+      registry.registerModule('auth', {}, otherDir, path.join(otherDir, 'index.ts'), 'id_auth');
+      registry.registerSubModule({ name: 'profile', path: subDir, parentModule: 'users' });
+      return {
+        cwd: root,
+        config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: files,
+      } as any;
+    };
+
+    await expect(runValidations(buildCtx([parentHelper, subValidFile]))).resolves.toBeUndefined();
+    await expect(runValidations(buildCtx([subIndexEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
+    await expect(runValidations(buildCtx([subRequireEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
   });
 });
