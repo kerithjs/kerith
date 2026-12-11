@@ -107,6 +107,7 @@ function readJson<T>(absolutePath: string, label: string): T {
       `[readJson] Could not read "${label}" at path: ${absolutePath}\n` +
       `Make sure the file exists before calling this helper.\n` +
       `Original error: ${(err as Error).message}`,
+      { cause: err },
     );
   }
 
@@ -116,6 +117,7 @@ function readJson<T>(absolutePath: string, label: string): T {
     throw new Error(
       `[readJson] "${label}" at path ${absolutePath} is not valid JSON.\n` +
       `Original error: ${(err as Error).message}`,
+      { cause: err },
     );
   }
 }

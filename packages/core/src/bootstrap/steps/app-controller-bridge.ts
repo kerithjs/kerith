@@ -175,7 +175,7 @@ export function buildRouterFromClass(
       (router as any)[method](
         route.path,
         ...(routeMiddlewares as any[]),
-        function paramAwareHandler(req: Request, res: Response, next: NextFunction) {
+        function paramAwareHandler(req: Request, res: Response, _next: NextFunction) {
           return handler.apply(instance, resolveArgs(req, res, route.params!));
         },
       );

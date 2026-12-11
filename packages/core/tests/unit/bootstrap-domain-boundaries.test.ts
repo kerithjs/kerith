@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from '../../src/bootstrap/createApp.js';
 import { detectViolations, ViolationType } from '../../src/cli/lib/violations.js';
 import { buildModuleGraph } from '../../src/cli/lib/graph-builder.js';
-import { KerithError } from '../../src/core/errors.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
