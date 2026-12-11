@@ -170,7 +170,7 @@ describe('Domain()', () => {
     });
   });
 
-  it('SHG-056 & SHG-057: throws RESERVED_NAME for reserved domain names but allows _shared_v2', async () => {
+  it('SHG-056 & SHG-057: throws RESERVED_NAME for reserved domain names but allows shared-v2', async () => {
     for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-cache']) {
       const domainDir = path.join(tmpDir, reserved);
       fs.mkdirSync(domainDir, { recursive: true });
@@ -188,11 +188,11 @@ describe('Domain()', () => {
       });
     }
 
-    await runInDomain('_shared_v2', `
+    await runInDomain('shared-v2', `
       import { Domain } from '{{SOURCE}}';
-      Domain('_shared_v2');
+      Domain('shared-v2');
     `, async (r) => {
-      expect(r.hasDomain('_shared_v2')).toBe(true);
+      expect(r.hasDomain('shared-v2')).toBe(true);
     });
   });
 });

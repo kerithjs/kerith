@@ -6,7 +6,7 @@ export interface DomainRegistration {
   path: string;
   exports?: string[];
   description?: string;
-  registeredAt: string;
+  registeredAt?: string;
 }
 
 export interface SubModuleRegistration {

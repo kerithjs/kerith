@@ -939,4 +939,69 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       expect(registry.resolveAlias('@billing')).toBe(billingIndex);
     }
   });
+
+  it('DOM-027 & DOM-028: validates domain name format (/^[a-z0-9-]+$/) and reserved names (RESERVED_NAME)', async () => {
+    const runDomainIndex = async (folderName: string, body: string) => {
+      const root = makeTmpDir();
+      const domDir = path.join(root, folderName);
+      fs.mkdirSync(domDir, { recursive: true });
+      const indexPath = path.join(domDir, 'index.ts');
+      fs.writeFileSync(indexPath, `import { Domain } from '${moduleUrl}';\n${body}\n`);
+      const registry = createRegistry();
+      await registryContext.run(registry, async () => {
+        await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}-${Math.random()}`);
+      });
+    };
+
+    for (const invalid of ['BillingDomain', 'user_billing']) {
+      await expect(runDomainIndex(invalid, `Domain('${invalid}');`)).rejects.toMatchObject({
+        code: 'INVALID_DOMAIN_DECLARATION',
+      });
+    }
+
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-tmp']) {
+      await expect(runDomainIndex(reserved, `Domain('${reserved}');`)).rejects.toMatchObject({
+        code: 'RESERVED_NAME',
+      });
+    }
+  });
+
+  it('DOM-029: throws CONFLICTING_ALIAS_NAME when a domain name matches a configured alias', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'app', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await expect(
+      runAliasActivation({
+        cwd: root,
+        config: {
+          origin: 'app',
+          resolvedAliases: new Map([['@billing', path.join(root, 'app', 'other')]]),
+          resolvedRules: {},
+        } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'CONFLICTING_ALIAS_NAME' });
+
+    const ctx: any = {
+      cwd: root,
+      config: {
+        strict: false,
+        origin: 'app',
+        resolvedAliases: new Map([['@billing', path.join(root, 'app', 'other')]]),
+        resolvedRules: {},
+      },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: [],
+      allProjectFiles: [],
+    };
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CONFLICTING_ALIAS_NAME' });
+  });
 });

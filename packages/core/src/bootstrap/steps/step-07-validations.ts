@@ -89,6 +89,20 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     );
   };
 
+  // Step 7.0a — Validate DOM-029 (domain name cannot conflict with a configured alias)
+  if (getRuntimeSeverity("CONFLICTING_ALIAS_NAME", isStrict) !== 'off') {
+    for (const domainEntry of registry.getAllDomains()) {
+      const domainAlias = `@${domainEntry.name}`;
+      if (config.resolvedAliases.has(domainAlias) || config.resolvedAliases.has(domainEntry.name)) {
+        reportBySeverity(
+          "CONFLICTING_ALIAS_NAME",
+          `Domain "${domainEntry.name}" conflicts with configured alias "${domainAlias}".`,
+          `Rename domain "${domainEntry.name}" or the configured alias in kerith.config.`,
+        );
+      }
+    }
+  }
+
   // Step 7.0b — Validate R081 (module _shared folder)
   if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict) === 'error') {
     for (const mod of allModules) {

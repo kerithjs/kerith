@@ -43,6 +43,22 @@ export function assertValidModuleName(name: string): void {
   }
 }
 
+/**
+ * Validates that a domain name is not reserved (DOM-028) and matches the
+ * canonical lowercase kebab-case format enforced by `create-domain` (DOM-027).
+ */
+export function assertValidDomainName(name: string): void {
+  assertNotReservedName(name, 'Domain');
+
+  if (!MODULE_NAME_REGEX.test(name)) {
+    throw new KerithError(
+      'INVALID_DOMAIN_DECLARATION',
+      `Invalid domain name "${name}". Domain names must be lowercase and contain only letters, numbers, or hyphens.`,
+      `Rename the domain folder and Domain() call to match /^[a-z0-9-]+$/.`,
+    );
+  }
+}
+
 export function assertNameMatchesFolder(
   name: string,
   dirPath: string,

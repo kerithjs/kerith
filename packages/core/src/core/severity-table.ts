@@ -122,6 +122,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   SHARED_IN_IMPORTS:              { normal: 'warn',  strict: 'error', check: 'error' },
   MODULE_IN_SHARED:               { normal: 'warn',  strict: 'error', check: 'error' },
   ALIAS_CONFLICT:                 { normal: 'warn',  strict: 'error', check: 'error' },
+  CONFLICTING_ALIAS_NAME:         { normal: 'error', strict: 'error', check: 'error' },
   UNDECLARED_EXPORT:              { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn'  },
   MODULE_NON_LITERAL_OPTIONS:     { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
   EXPORT_DEFAULT_FORBIDDEN:       { normal: 'error', strict: 'error', check: 'error', lint: 'error' },

@@ -55,6 +55,8 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('UNDECLARED_SHARED', true)).toBe('error');
     expect(getRuntimeSeverity('UNKNOWN_OPTION', false)).toBe('error');
     expect(getRuntimeSeverity('DOMAIN_IN_IMPORTS', false)).toBe('error');
+    expect(getRuntimeSeverity('CONFLICTING_ALIAS_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('CONFLICTING_ALIAS_NAME', true)).toBe('error');
     expect(getRuntimeSeverity('SUBMODULE_DOMAIN_BYPASS', false)).toBe('warn');
     expect(getRuntimeSeverity('SUBMODULE_DOMAIN_BYPASS', true)).toBe('warn');
     expect(getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS)).toBe('warn');

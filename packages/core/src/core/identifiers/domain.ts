@@ -3,7 +3,7 @@ import { getModuleCallerInfo } from '../caller.js';
 import { normalizePath } from '../utils/paths.js';
 import { KerithError } from '../errors.js';
 import type { DomainOptions } from '../types/hierarchy.js';
-import { assertCalledFromIndex, assertNameMatchesFolder, assertNotReservedName } from './validation.js';
+import { assertCalledFromIndex, assertNameMatchesFolder, assertValidDomainName } from './validation.js';
 
 const ALLOWED_DOMAIN_OPTIONS = new Set(['exports', 'description']);
 const FORBIDDEN_DOMAIN_OPTIONS = new Set(['imports', 'shared', 'domain']);
@@ -44,7 +44,7 @@ export function Domain(name: string, options: DomainOptions = {}): void {
     throw new TypeError(`Domain name must be a string, received ${typeof name}`);
   }
 
-  assertNotReservedName(name, 'Domain');
+  assertValidDomainName(name);
   validateDomainOptions(name, options);
 
   const { filePath: indexPath, dirPath } = getModuleCallerInfo('Domain()');

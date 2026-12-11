@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { activateAliasResolver } from "../../aliases/resolver.js";
 import { updateAliasCache } from "../../aliases/cache.js";
+import { KerithError } from "../../core/errors.js";
 import type { BootstrapContext } from "../context.js";
 
 const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
@@ -52,6 +53,13 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
 
   for (const domain of registry.getAllDomains()) {
     const domainAlias = `@${domain.name}`;
+    if (config.resolvedAliases.has(domainAlias) || config.resolvedAliases.has(domain.name)) {
+      throw new KerithError(
+        "CONFLICTING_ALIAS_NAME",
+        `Domain "${domain.name}" conflicts with configured alias "${domainAlias}".`,
+        `Rename domain "${domain.name}" or the configured alias in kerith.config.`,
+      );
+    }
     const domainTarget = resolveDomainIndexTarget(domain.path);
     pureModuleAliases[domainAlias] = domainTarget;
     registry.registerAlias(domainAlias, domainTarget);
