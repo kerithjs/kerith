@@ -8,6 +8,7 @@ import { scanFromConfig } from '../../src/bootstrap/scanner.js';
 import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
+import { runAliasActivation } from '../../src/bootstrap/steps/step-05-aliases.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
 import { detectViolations } from '../../src/cli/lib/violations.js';
@@ -821,5 +822,33 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       );
       expect(checkViolations.some((v) => v.type === 'facade-export-mismatch' && v.severity === 'error')).toBe(true);
     }
+  });
+
+  it('R246: does not register @<domain>/<module> as a module alias, only @<domain> facade and @modules/<module>', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const ordersIndex = path.join(ordersDir, 'index.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(ordersIndex, '');
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await runAliasActivation({
+      cwd: root,
+      config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      resolvedModules: [
+        { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: ordersIndex, relativePath: 'billing/orders' },
+      ],
+    } as any);
+
+    expect(registry.resolveAlias('@billing')).toBe(billingDir);
+    expect(registry.resolveAlias('@modules/orders')).toBe(ordersIndex);
+    expect(registry.resolveAlias('@billing/orders')).toBeUndefined();
+    expect(registry.resolveAlias('@billing/orders/*')).toBeUndefined();
+    expect(registry.resolveAlias('@billing/*')).toBeUndefined();
   });
 });

@@ -40,20 +40,10 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   for (const domain of registry.getAllDomains()) {
     const domainAlias = `@${domain.name}`;
     pureModuleAliases[domainAlias] = domain.path;
-    pureModuleAliases[`${domainAlias}/*`] = `${domain.path}/*`;
     registry.registerAlias(domainAlias, domain.path);
-    registry.registerAlias(`${domainAlias}/*`, `${domain.path}/*`);
   }
 
   for (const mod of resolvedModules) {
-    if (mod.domain) {
-      const domainAlias = `@${mod.domain}/${mod.name}`;
-      pureModuleAliases[domainAlias] = mod.indexPath;
-      pureModuleAliases[`${domainAlias}/*`] = `${mod.dirPath}/*`;
-      registry.registerAlias(domainAlias, mod.indexPath);
-      registry.registerAlias(`${domainAlias}/*`, `${mod.dirPath}/*`);
-    }
-
     const aliasKey = `@modules/${mod.name}`;
     pureModuleAliases[aliasKey] = mod.indexPath;
     pureModuleAliases[`${aliasKey}/*`] = `${mod.dirPath}/*`;
