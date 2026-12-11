@@ -726,4 +726,100 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'SHARED_SCOPE_VIOLATION' });
     }
   });
+
+  it('R443, R444 & R447: domain facade selects subset of module exports without affecting internal module consumers', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const invoicesFile = path.join(invoicesDir, 'invoices.service.ts');
+    const dispatchGoodFile = path.join(dispatchDir, 'dispatch.service.ts');
+    const dispatchBadFile = path.join(dispatchDir, 'dispatch.bad.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(invoicesFile, "import { InternalOrderHelper } from '@modules/orders';\nexport const h = InternalOrderHelper;\n");
+    fs.writeFileSync(dispatchGoodFile, "import { OrderService } from '@billing';\nexport const s = OrderService;\n");
+    fs.writeFileSync(dispatchBadFile, "import { InternalOrderHelper } from '@billing';\nexport const s = InternalOrderHelper;\n");
+
+    const buildCtx = (files: string[]) => {
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir, exports: ['OrderService'] });
+      registry.registerDomain({ name: 'shipping', path: shippingDir });
+      registry.registerAlias('@billing', billingDir);
+      registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+      registry.registerModule('orders', { exports: ['OrderService', 'InternalOrderHelper'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+      registry.registerModule('invoices', { imports: ['orders'] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
+      registry.registerModule('dispatch', { imports: ['@billing'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+      return {
+        cwd: root,
+        config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: files,
+      } as any;
+    };
+
+    // R443 & R447: OrderService via @billing and InternalOrderHelper via sibling module both pass
+    await expect(runValidations(buildCtx([invoicesFile, dispatchGoodFile]))).resolves.toBeUndefined();
+    // R444: InternalOrderHelper is in orders.exports[] but NOT in billing facade exports[]
+    await expect(runValidations(buildCtx([dispatchBadFile]))).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+  });
+
+  it('R445, R446 & R449: throws FACADE_EXPORT_MISMATCH in runtime (normal/strict) and check when facade symbol is missing, renamed, or from another domain/flat module', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const flatLoggerDir = path.join(root, 'src', 'modules', 'logger');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.mkdirSync(flatLoggerDir, { recursive: true });
+
+    for (const badExport of ['MissingSymbol', 'DispatchService', 'LoggerService']) {
+      for (const strict of [false, true]) {
+        const registry = createRegistry();
+        registry.registerDomain({ name: 'billing', path: billingDir, exports: [badExport] });
+        registry.registerDomain({ name: 'shipping', path: shippingDir });
+        registry.registerModule('orders', { exports: ['OrderService'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+        registry.registerModule('dispatch', { exports: ['DispatchService'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+        registry.registerModule('logger', { exports: ['LoggerService'] }, flatLoggerDir, path.join(flatLoggerDir, 'index.ts'), 'id_logger');
+
+        const ctx: any = {
+          cwd: root,
+          config: { strict, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+          registry,
+          log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+          scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+          allModules: registry.getAllModules(),
+          allProjectFiles: [],
+        };
+
+        await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
+      }
+
+      const checkViolations = detectViolations(
+        {
+          domains: [
+            { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [badExport] },
+            { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+          ],
+          modules: [
+            { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: [], declaredExports: ['OrderService'], actualImports: [], internalIdentifiers: [] },
+            { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports: [], declaredExports: ['DispatchService'], actualImports: [], internalIdentifiers: [] },
+            { name: 'logger', dirPath: flatLoggerDir, indexPath: path.join(flatLoggerDir, 'index.ts'), declaredImports: [], declaredExports: ['LoggerService'], actualImports: [], internalIdentifiers: [] },
+          ],
+          submodules: [],
+        } as any,
+        root,
+      );
+      expect(checkViolations.some((v) => v.type === 'facade-export-mismatch' && v.severity === 'error')).toBe(true);
+    }
+  });
 });

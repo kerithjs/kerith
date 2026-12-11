@@ -105,6 +105,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   MIDDLEWARE_RESOLUTION_FAILED:   { normal: 'error', strict: 'error', check: 'error' },
   INVALID_ENV_CONFIG:             { normal: 'error', strict: 'error', check: 'error' },
   EXPORT_MISMATCH:                { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  FACADE_EXPORT_MISMATCH:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   RELATIVE_BOUNDARY_VIOLATION:    { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   NITS_DELETE_CONFIRMED:          { normal: 'off',   strict: 'off',   check: 'off'   },
 
@@ -167,6 +168,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'unused-export': 'UNUSED_EXPORT',
   'undeclared-export': 'UNDECLARED_EXPORT',
   'export-mismatch': 'EXPORT_MISMATCH',
+  'facade-export-mismatch': 'FACADE_EXPORT_MISMATCH',
   'empty-module': 'EMPTY_MODULE',
   'undeclared-alias': 'UNDECLARED_ALIAS',
   'alias-cycle': 'ALIAS_CYCLE',

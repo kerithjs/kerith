@@ -135,6 +135,32 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
+  // Step 7.0c — Validate Domain facade exports[] (R445, R446, R449)
+  if (getRuntimeSeverity("FACADE_EXPORT_MISMATCH", isStrict) !== 'off') {
+    for (const domainEntry of registry.getAllDomains()) {
+      const facadeExports = domainEntry.exports ?? [];
+      if (facadeExports.length === 0) continue;
+
+      const ownDomainModuleExports = new Set<string>();
+      for (const mod of allModules) {
+        if (mod.domain !== domainEntry.name) continue;
+        for (const exp of mod.exports) {
+          ownDomainModuleExports.add(exp);
+        }
+      }
+
+      for (const symbol of facadeExports) {
+        if (!ownDomainModuleExports.has(symbol)) {
+          reportBySeverity(
+            "FACADE_EXPORT_MISMATCH",
+            `Domain "${domainEntry.name}" facade declares "${symbol}" in exports[] but no module in "${domainEntry.name}" exports it.`,
+            `Ensure a module inside "${domainEntry.name}" declares "${symbol}" in its Module() exports[] or remove "${symbol}" from Domain("${domainEntry.name}") exports[].`,
+          );
+        }
+      }
+    }
+  }
+
   // Step 7.1 — Validate shared[] declarations
   for (const mod of allModules) {
     const rawMod = registry.getRawModule(mod.name, mod.domain);
@@ -329,6 +355,20 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           }
           if (isDeclaredFacade) {
             usedImports.add(`@${classified.domain}`);
+            const targetDomainEntry = registry.getDomain(classified.domain);
+            const facadeExports = targetDomainEntry?.exports ?? [];
+            if (facadeExports.length > 0) {
+              for (const importedSymbol of imp.symbols ?? []) {
+                if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
+                if (!facadeExports.includes(importedSymbol.name)) {
+                  reportBySeverity(
+                    "UNDECLARED_IMPORT",
+                    `Module "${registeredMod.name}" imports symbol "${importedSymbol.name}" from domain facade "@${classified.domain}" but it is not declared in Domain("${classified.domain}") exports[].`,
+                    `File: ${path.normalize(file)}:${imp.line} — Declare "${importedSymbol.name}" in exports[] of Domain("${classified.domain}") or remove the import.`,
+                  );
+                }
+              }
+            }
           }
           if (!isDeclaredFacade && isCrossDomainImport(registeredMod.domain, classified)) {
             const targetDomain =

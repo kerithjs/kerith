@@ -38,6 +38,7 @@ export const ViolationType = {
   UNUSED_EXPORT: 'unused-export',
   UNDECLARED_EXPORT: 'undeclared-export',
   EXPORT_MISMATCH: 'export-mismatch',
+  FACADE_EXPORT_MISMATCH: 'facade-export-mismatch',
   EMPTY_MODULE: 'empty-module',
   MODULE_NON_LITERAL_OPTIONS: 'module-non-literal-options',
   EXPORT_DEFAULT_FORBIDDEN: 'export-default-forbidden',
@@ -647,6 +648,46 @@ export function detectViolations(
     ...detectRelativeBoundaryViolations(graph, cwd),
     ...detectIndexHygieneViolations(graph, cwd),
   ];
+
+  // R445 / R446 / R449: Validate domain facade exports[] against own-domain modules and facade index
+  for (const domain of graph.domains ?? []) {
+    const facadeExports = domain.declaredExports ?? [];
+    if (facadeExports.length === 0) continue;
+
+    const ownDomainModuleExports = new Set<string>();
+    for (const mod of graph.modules) {
+      if (mod.domain !== domain.name) continue;
+      for (const exp of mod.declaredExports ?? []) {
+        ownDomainModuleExports.add(exp);
+      }
+    }
+
+    const actualDomainExports = fs.existsSync(domain.indexPath)
+      ? readIndexExports(domain.indexPath).namedExports
+      : undefined;
+
+    for (const symbol of facadeExports) {
+      if (!ownDomainModuleExports.has(symbol)) {
+        violations.push({
+          type: ViolationType.FACADE_EXPORT_MISMATCH,
+          severity: getCheckSeverity(ViolationType.FACADE_EXPORT_MISMATCH),
+          module: domain.name,
+          domain: domain.name,
+          message: `Domain "${domain.name}" facade declares "${symbol}" in exports[] but no module in "${domain.name}" exports it.`,
+          suggestion: `Ensure a module inside "${domain.name}" declares "${symbol}" in exports[] or remove "${symbol}" from Domain("${domain.name}") exports[].`,
+        });
+      } else if (actualDomainExports && !actualDomainExports.includes(symbol)) {
+        violations.push({
+          type: ViolationType.FACADE_EXPORT_MISMATCH,
+          severity: getCheckSeverity(ViolationType.FACADE_EXPORT_MISMATCH),
+          module: domain.name,
+          domain: domain.name,
+          message: `Domain "${domain.name}" declares "${symbol}" in exports[] but does not export it from its facade index.`,
+          suggestion: `Re-export "${symbol}" from Domain("${domain.name}") index.ts or remove it from exports[].`,
+        });
+      }
+    }
+  }
   const nodes = graph.modules;
   const subNodes = graph.submodules || [];
   const allNodes = [...nodes, ...subNodes];

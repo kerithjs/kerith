@@ -42,9 +42,30 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
 
   // 6a — Domains in parallel
   const domainLogGate = new BootLogGate(config.logLevel);
+  const facadeExportSev = getRuntimeSeverity("FACADE_EXPORT_MISMATCH", Boolean(config.strict));
   await Promise.all(
     scanResult.domains.map(async (domain) => {
-      await importIndexEntry(domain.indexPath, config.rules.moduleLoadTimeout);
+      const importedDomain = await importIndexEntry(domain.indexPath, config.rules.moduleLoadTimeout);
+      const registeredDomain = registry.getDomain(domain.name);
+      const declaredFacadeExports = registeredDomain?.exports ?? [];
+      if (declaredFacadeExports.length > 0 && facadeExportSev !== 'off') {
+        const actualDomainExports = Object.keys(importedDomain).filter((k) => k !== "default");
+        for (const declared of declaredFacadeExports) {
+          if (!actualDomainExports.includes(declared)) {
+            if (facadeExportSev === 'error') {
+              throw new KerithError(
+                "FACADE_EXPORT_MISMATCH",
+                `Domain "${domain.name}" declares "${declared}" in exports[] but does not export it from its facade index.`,
+                `Re-export "${declared}" from Domain("${domain.name}") index.ts or remove it from exports[].`,
+              );
+            }
+            log.warn(
+              `Domain "${domain.name}" declares "${declared}" in exports[] but does not export it from its facade index.`,
+              { _module: "domain", domain: domain.name, missingExport: declared },
+            );
+          }
+        }
+      }
       if (domainLogGate.next()) {
         log.info(`Domain loaded: ${pc.cyan(domain.name)}`, {
           _module: "domain",

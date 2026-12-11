@@ -4,6 +4,7 @@ export interface DomainRegistration {
   id?: string;
   name: string;
   path: string;
+  exports?: string[];
   description?: string;
   registeredAt: string;
 }

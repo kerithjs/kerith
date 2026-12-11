@@ -1,7 +1,7 @@
 {
   "project": "fixture-04-error-paths-circular-dependency",
   "version": "1.0.0",
-  "lastCheck": "2026-12-11T18:12:18.868Z",
+  "lastCheck": "2026-12-11T18:27:41.569Z",
   "modules": {
     "mod_db9ab88b": {
       "id": "mod_db9ab88b",
@@ -10,7 +10,7 @@
       "hash": "a3ca47e760",
       "status": "active",
       "createdAt": "2026-08-17T22:52:38.150Z",
-      "lastSeen": "2026-12-11T18:12:18.867Z",
+      "lastSeen": "2026-12-11T18:27:41.568Z",
       "identifiers": [],
       "shadowFileId": "mod_db9ab88b"
     },
@@ -21,7 +21,7 @@
       "hash": "a3ca47e760",
       "status": "active",
       "createdAt": "2026-08-17T22:52:38.150Z",
-      "lastSeen": "2026-12-11T18:12:18.867Z",
+      "lastSeen": "2026-12-11T18:27:41.568Z",
       "identifiers": [],
       "shadowFileId": "mod_0bcc6e81"
     }

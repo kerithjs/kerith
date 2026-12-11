@@ -52,15 +52,23 @@ export function Domain(name: string, options: DomainOptions = {}): void {
   assertNameMatchesFolder(name, dirPath, 'INVALID_DOMAIN_DECLARATION', 'Domain');
   assertCalledFromIndex(indexPath, 'INVALID_DOMAIN_DECLARATION', 'Domain');
 
+  const domainExports = Array.isArray(options.exports)
+    ? options.exports.filter((entry): entry is string => typeof entry === 'string')
+    : undefined;
+
   const registry = getActiveRegistry();
   const existing = registry.getDomain(name);
   if (existing && normalizePath(existing.path) === normalizePath(dirPath)) {
+    if (domainExports !== undefined) {
+      existing.exports = domainExports;
+    }
     return;
   }
 
   registry.registerDomain({
     name,
     path: dirPath,
+    exports: domainExports,
     description: options.description,
     registeredAt: new Date().toISOString(),
   });

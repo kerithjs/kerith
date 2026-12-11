@@ -24,6 +24,9 @@ describe('T0.3 — severity-table', () => {
   it('returns expected severities across normal, strict, check, and lint contexts', () => {
     expect(getRuntimeSeverity('EXPORT_MISMATCH', false)).toBe('error');
     expect(getRuntimeSeverity('EXPORT_MISMATCH', true)).toBe('error');
+    expect(getRuntimeSeverity('FACADE_EXPORT_MISMATCH', false)).toBe('error');
+    expect(getRuntimeSeverity('FACADE_EXPORT_MISMATCH', true)).toBe('error');
+    expect(getCheckSeverity(ViolationType.FACADE_EXPORT_MISMATCH)).toBe('error');
 
     expect(getRuntimeSeverity('UNDECLARED_IMPORT', false)).toBe('error');
     expect(getRuntimeSeverity('UNDECLARED_IMPORT', true)).toBe('error');
