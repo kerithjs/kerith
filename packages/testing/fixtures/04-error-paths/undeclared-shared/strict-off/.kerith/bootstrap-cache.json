@@ -2,7 +2,7 @@
   "version": "2.0.0-alpha.1",
   "schemaVersion": 2,
   "status": "ok",
-  "savedAt": "2026-12-11T19:36:47.232Z",
+  "savedAt": "2026-12-11T19:49:56.869Z",
   "cwd": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/04-error-paths/undeclared-shared/strict-off",
   "configHash": "d46380c2",
   "data": {

@@ -111,6 +111,14 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
     registry.registerAlias("@modules", path.resolve(cwd, config.origin));
   }
 
-  await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log);
+  await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log, {
+    domains: registry.getAllDomains().map((d) => ({ name: d.name, path: d.path })),
+    modules: resolvedModules.map((m) => ({
+      name: m.name,
+      domain: m.domain,
+      indexPath: m.indexPath,
+      dirPath: m.dirPath,
+    })),
+  });
   updateAliasCache(registry.getAllAliases());
 }

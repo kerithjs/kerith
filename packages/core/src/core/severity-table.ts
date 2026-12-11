@@ -53,6 +53,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   MODULE_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_MODULE:               { normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_DOMAIN:               { normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_NESTED:                  { normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_SUBMODULE:            { normal: 'error', strict: 'error', check: 'error' },
   SUBMODULE_NESTED:               { normal: 'error', strict: 'error', check: 'error' },
   SUBMODULE_OUTSIDE_FOLDER:       { normal: 'error', strict: 'error', check: 'error' },

@@ -9,6 +9,7 @@ import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
 import { runAliasActivation } from '../../src/bootstrap/steps/step-05-aliases.js';
+import { createAliasMatcher } from '../../src/aliases/matcher.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
 import { detectViolations } from '../../src/cli/lib/violations.js';
@@ -1003,5 +1004,75 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       allProjectFiles: [],
     };
     await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CONFLICTING_ALIAS_NAME' });
+  });
+
+  it('DOM-034: throws DOMAIN_NESTED when a domain is nested inside another domain folder (runtime & scanner)', async () => {
+    const root = makeTmpDir();
+    const outerDir = path.join(root, 'src', 'billing');
+    const innerDir = path.join(outerDir, 'nested');
+    fs.mkdirSync(innerDir, { recursive: true });
+    const outerIdx = path.join(outerDir, 'index.ts');
+    const innerIdx = path.join(innerDir, 'index.ts');
+    fs.writeFileSync(outerIdx, `import { Domain } from '${moduleUrl}';\nDomain('billing');\n`);
+    fs.writeFileSync(innerIdx, `import { Domain } from '${moduleUrl}';\nDomain('nested');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(outerIdx).href}?t=${Date.now()}`);
+      await expect(import(`${pathToFileURL(innerIdx).href}?t=${Date.now()}`)).rejects.toMatchObject({
+        code: 'DOMAIN_NESTED',
+      });
+    });
+
+    await expect(
+      scanFromConfig({ origin: './src' } as any, root),
+    ).rejects.toMatchObject({ code: 'DOMAIN_NESTED' });
+  });
+
+  it('DOM-036b: resolves @modules/<name> contextually to the importer domain before other domains or flat map', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const billingOrdersIdx = path.join(billingDir, 'orders', 'index.ts');
+    const shippingOrdersIdx = path.join(shippingDir, 'orders', 'index.ts');
+    const flatOrdersIdx = path.join(root, 'src', 'modules', 'orders', 'index.ts');
+
+    const resolve = createAliasMatcher(
+      {
+        '@modules/orders': shippingOrdersIdx,
+      },
+      {
+        domains: [
+          { name: 'billing', path: billingDir },
+          { name: 'shipping', path: shippingDir },
+        ],
+        modules: [
+          { name: 'orders', domain: 'billing', indexPath: billingOrdersIdx, dirPath: path.dirname(billingOrdersIdx) },
+          { name: 'orders', domain: 'shipping', indexPath: shippingOrdersIdx, dirPath: path.dirname(shippingOrdersIdx) },
+          { name: 'orders', indexPath: flatOrdersIdx, dirPath: path.dirname(flatOrdersIdx) },
+        ],
+      },
+    );
+
+    const next = (url: string) => ({ shortCircuit: true, url });
+    const fromBilling = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(billingDir, 'invoices', 'service.ts')).href },
+      next,
+    );
+    const fromShipping = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(shippingDir, 'dispatch', 'service.ts')).href },
+      next,
+    );
+    const fromFlat = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(root, 'src', 'modules', 'users', 'service.ts')).href },
+      next,
+    );
+
+    expect(fromBilling.url).toBe(pathToFileURL(billingOrdersIdx).href);
+    expect(fromShipping.url).toBe(pathToFileURL(shippingOrdersIdx).href);
+    expect(fromFlat.url).toBe(pathToFileURL(flatOrdersIdx).href);
   });
 });

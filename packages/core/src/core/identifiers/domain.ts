@@ -56,13 +56,27 @@ export function Domain(name: string, options: DomainOptions = {}): void {
     ? options.exports.filter((entry): entry is string => typeof entry === 'string')
     : undefined;
 
+  const normalizedDir = normalizePath(dirPath);
   const registry = getActiveRegistry();
   const existing = registry.getDomain(name);
-  if (existing && normalizePath(existing.path) === normalizePath(dirPath)) {
+  if (existing && normalizePath(existing.path) === normalizedDir) {
     if (domainExports !== undefined) {
       existing.exports = domainExports;
     }
     return;
+  }
+
+  // DOM-034: A domain cannot be nested inside another domain's folder.
+  for (const other of registry.getAllDomains()) {
+    const otherDir = normalizePath(other.path);
+    if (otherDir === normalizedDir) continue;
+    if (normalizedDir.startsWith(`${otherDir}/`) || otherDir.startsWith(`${normalizedDir}/`)) {
+      throw new KerithError(
+        'DOMAIN_NESTED',
+        `Domain "${name}" cannot be nested inside another domain ("${other.name}").`,
+        `Path "${dirPath}" overlaps with "${other.path}". Move the domain outside.`,
+      );
+    }
   }
 
   registry.registerDomain({

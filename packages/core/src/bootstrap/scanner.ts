@@ -284,6 +284,22 @@ export async function scanOrigin(
     }
   }
 
+  // DOM-034: A domain cannot be nested inside another domain's folder.
+  for (let i = 0; i < domains.length; i++) {
+    const normA = normalizePath(domains[i].dirPath);
+    for (let j = i + 1; j < domains.length; j++) {
+      const normB = normalizePath(domains[j].dirPath);
+      if (normA === normB) continue;
+      if (normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`)) {
+        throw new KerithError(
+          'DOMAIN_NESTED',
+          `Domain "${domains[i].name}" cannot be nested inside another domain ("${domains[j].name}").`,
+          `Path "${domains[i].dirPath}" overlaps with "${domains[j].dirPath}". Move the domain outside.`,
+        );
+      }
+    }
+  }
+
   for (const mod of modules) {
     assertValidModuleName(mod.name);
     if (domains.some((d) => d.name === mod.name)) {
@@ -297,6 +313,22 @@ export async function scanOrigin(
   }
 
   // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
+  // DOM-034: A domain cannot be nested inside another domain's folder.
+  for (let i = 0; i < domains.length; i++) {
+    const normA = normalizePath(domains[i].dirPath);
+    for (let j = i + 1; j < domains.length; j++) {
+      const normB = normalizePath(domains[j].dirPath);
+      if (normA === normB) continue;
+      if (normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`)) {
+        throw new KerithError(
+          'DOMAIN_NESTED',
+          `Domain "${domains[i].name}" cannot be nested inside another domain ("${domains[j].name}").`,
+          `Path "${domains[i].dirPath}" overlaps with "${domains[j].dirPath}". Move the domain outside.`,
+        );
+      }
+    }
+  }
+
   for (const mod of modules) {
     const modDir = normalizePath(mod.dirPath);
     for (const other of modules) {
