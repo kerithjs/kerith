@@ -76,10 +76,10 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         }
       }
 
-      let indexPath = path.join(domain.dirPath, 'index.ts');
-      if (!fs.existsSync(indexPath)) {
-        indexPath = path.join(domain.dirPath, 'index.js');
-      }
+      const indexPath =
+        ['index.ts', 'index.js', 'index.mts', 'index.mjs']
+          .map((file) => path.join(domain.dirPath, file))
+          .find((candidate) => fs.existsSync(candidate)) ?? path.join(domain.dirPath, 'index.ts');
 
       let relativeDirPath = path.relative(cwd, domain.dirPath).replace(/\\/g, '/');
       if (!relativeDirPath.startsWith('./') && !relativeDirPath.startsWith('../')) {

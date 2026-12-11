@@ -916,4 +916,27 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     );
     expect(flatOnlyViolations.some((v) => v.type === 'undeclared-import' && v.severity === 'error')).toBe(true);
   });
+
+  it('DOM-006: resolves @<domain> alias to the domain index file across valid extensions (.ts, .js, .mts, .mjs)', async () => {
+    for (const ext of ['ts', 'js', 'mts', 'mjs'] as const) {
+      const root = makeTmpDir();
+      const billingDir = path.join(root, 'src', 'billing');
+      const billingIndex = path.join(billingDir, `index.${ext}`);
+      fs.mkdirSync(billingDir, { recursive: true });
+      fs.writeFileSync(billingIndex, '');
+
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir });
+
+      await runAliasActivation({
+        cwd: root,
+        config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any);
+
+      expect(registry.resolveAlias('@billing')).toBe(billingIndex);
+    }
+  });
 });

@@ -13,10 +13,23 @@
  * dynamic imports (step 06).
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { activateAliasResolver } from "../../aliases/resolver.js";
 import { updateAliasCache } from "../../aliases/cache.js";
 import type { BootstrapContext } from "../context.js";
+
+const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
+
+function resolveDomainIndexTarget(domainDir: string): string {
+  for (const fileName of DOMAIN_INDEX_CANDIDATES) {
+    const candidate = path.join(domainDir, fileName);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return domainDir;
+}
 
 /**
  * Executes the alias activation phase of the bootstrap pipeline.
@@ -39,8 +52,9 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
 
   for (const domain of registry.getAllDomains()) {
     const domainAlias = `@${domain.name}`;
-    pureModuleAliases[domainAlias] = domain.path;
-    registry.registerAlias(domainAlias, domain.path);
+    const domainTarget = resolveDomainIndexTarget(domain.path);
+    pureModuleAliases[domainAlias] = domainTarget;
+    registry.registerAlias(domainAlias, domainTarget);
   }
 
   for (const mod of resolvedModules) {
