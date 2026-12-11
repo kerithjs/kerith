@@ -427,7 +427,10 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           } else if (classified.kind === 'modules-alias') {
             targetModuleName = classified.name;
             const sameDomain = classified.candidates.find((c) => c.domain === registeredMod.domain);
-            targetDomain = sameDomain ? registeredMod.domain : classified.candidates[0]?.domain;
+            const flatCandidate = classified.candidates.find((c) => c.domain === undefined);
+            targetDomain = sameDomain
+              ? registeredMod.domain
+              : (flatCandidate ? undefined : classified.candidates[0]?.domain);
           } else if (classified.kind === 'other') {
             const parts = imp.specifier.split('/');
             const fallbackName = (parts[1] || parts[0]).replace(/^@/, '');

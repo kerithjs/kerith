@@ -845,19 +845,23 @@ export function detectViolations(
         });
       } else if (!isCrossDomain) {
         let target: string | undefined;
+        let targetDomain: string | undefined = node.domain;
         if (classified.kind === 'domain-module' && classified.domain === node.domain) {
           target = classified.name;
         } else if (classified.kind === 'modules-alias') {
           const sameDomainCand = classified.candidates.find(c => c.domain === node.domain);
-          if (sameDomainCand) {
-            target = sameDomainCand.name;
+          const flatCand = classified.candidates.find(c => c.domain === undefined);
+          const resolvedCand = sameDomainCand ?? flatCand;
+          if (resolvedCand) {
+            target = resolvedCand.name;
+            targetDomain = resolvedCand.domain;
           }
         } else if (classified.kind === 'other') {
           target = fallbackTarget;
         }
 
         if (target && target !== node.name) {
-          const targetKey = buildModuleKey(target, node.domain);
+          const targetKey = buildModuleKey(target, targetDomain);
           if (moduleKeys.has(targetKey)) {
             if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
               violations.push({

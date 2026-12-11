@@ -851,4 +851,69 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(registry.resolveAlias('@billing/orders/*')).toBeUndefined();
     expect(registry.resolveAlias('@billing/*')).toBeUndefined();
   });
+
+  it('R260 & R261: domain module resolves @modules/<name> in own domain first, then flat modules (and rejects undeclared flat import in check)', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const billingLoggerDir = path.join(billingDir, 'logger');
+    const flatLoggerDir = path.join(root, 'src', 'modules', 'logger');
+    const ordersFile = path.join(ordersDir, 'orders.service.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(billingLoggerDir, { recursive: true });
+    fs.mkdirSync(flatLoggerDir, { recursive: true });
+    fs.writeFileSync(ordersFile, "import { BillingLogger } from '@modules/logger';\nexport const l = BillingLogger;\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('logger', { exports: ['BillingLogger'] }, billingLoggerDir, path.join(billingLoggerDir, 'index.ts'), 'id_blog', 'billing');
+    registry.registerModule('logger', { exports: ['FlatLogger'] }, flatLoggerDir, path.join(flatLoggerDir, 'index.ts'), 'id_flog');
+    registry.registerModule('orders', { imports: ['logger'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [ordersFile],
+    };
+
+    // Own-domain logger wins over flat logger (BillingLogger is in billing/logger, not flat logger)
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+
+    // And in check, importing a flat module without declaring it in imports[] triggers UNDECLARED_IMPORT
+    const flatOnlyViolations = detectViolations(
+      {
+        domains: [{ name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] }],
+        modules: [
+          {
+            name: 'orders',
+            domain: 'billing',
+            dirPath: ordersDir,
+            indexPath: path.join(ordersDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [{ specifier: '@modules/logger', file: ordersFile, line: 1, symbols: [] }],
+            internalIdentifiers: [],
+          },
+          {
+            name: 'logger',
+            dirPath: flatLoggerDir,
+            indexPath: path.join(flatLoggerDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: ['FlatLogger'],
+            actualImports: [],
+            internalIdentifiers: [],
+          },
+        ],
+        submodules: [],
+      } as any,
+      root,
+    );
+    expect(flatOnlyViolations.some((v) => v.type === 'undeclared-import' && v.severity === 'error')).toBe(true);
+  });
 });
