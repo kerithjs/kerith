@@ -1,5 +1,7 @@
+import path from 'node:path';
 import type { InternalRegistry } from '../registry.js';
 import type { ModuleGraph } from '../../cli/lib/graph-builder.js';
+import { normalizePath } from './paths.js';
 
 export interface ClassifierIndex {
   domains: ReadonlySet<string>;
@@ -102,4 +104,35 @@ export function describeDomainBoundaryViolation(
     message: `Domain boundary violation: module "${moduleName}" (domain: ${importerDomain ?? 'none'}) imports from ${targetDesc} (domain: ${targetDomain}).`,
     details: `Cross-domain imports are not allowed. Move shared code to '@shared' or communicate across domains through extension channels/events.`
   };
+}
+
+/**
+ * R252: Detects when a configured alias in kerith.config targets another domain's directory.
+ */
+export function findConfigAliasDomainBypass(
+  specifier: string,
+  sourceDomain: string | undefined,
+  configuredAliases: ReadonlyMap<string, string>,
+  domains: ReadonlyArray<{ name: string; dirPath: string }>,
+): string | undefined {
+  if (!specifier.startsWith('@') || configuredAliases.size === 0 || domains.length === 0) {
+    return undefined;
+  }
+
+  for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+    if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+    const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+    const resolvedTarget = normalizePath(subpath ? path.resolve(absTarget, subpath) : absTarget);
+
+    for (const domain of domains) {
+      const domainRoot = normalizePath(domain.dirPath);
+      if (resolvedTarget === domainRoot || resolvedTarget.startsWith(`${domainRoot}/`)) {
+        if (domain.name !== sourceDomain) {
+          return domain.name;
+        }
+      }
+    }
+  }
+
+  return undefined;
 }

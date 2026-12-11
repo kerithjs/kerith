@@ -34,6 +34,12 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('CIRCULAR_DEPENDENCY', false)).toBe('error');
     expect(getRuntimeSeverity('CIRCULAR_DEPENDENCY', true)).toBe('error');
     expect(getSeverity('CIRCULAR_DEPENDENCY', 'check')).toBe('error');
+    expect(getRuntimeSeverity('DOMAIN_BOUNDARY_VIOLATION', false)).toBe('error');
+    expect(getRuntimeSeverity('DOMAIN_BOUNDARY_VIOLATION', true)).toBe('error');
+    expect(getSeverity('DOMAIN_BOUNDARY_VIOLATION', 'check')).toBe('error');
+    expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', false)).toBe('error');
+    expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', true)).toBe('error');
+    expect(getSeverity('SHARED_SCOPE_VIOLATION', 'check')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-imports')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'check')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'lint')).toBe('warn');

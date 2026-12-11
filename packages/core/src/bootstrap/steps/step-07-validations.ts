@@ -29,7 +29,8 @@ import {
   buildClassifierIndexFromRegistry,
   classifyImportTarget,
   isCrossDomainImport,
-  describeDomainBoundaryViolation
+  describeDomainBoundaryViolation,
+  findConfigAliasDomainBypass,
 } from "../../core/utils/import-classifier.js";
 
 import type { BootstrapContext } from "../context.js";
@@ -258,9 +259,15 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   // Step 7.5 — Undeclared / unused imports
   const runImportValidations =
     getRuntimeSeverity("DOMAIN_BOUNDARY_VIOLATION", isStrict) !== 'off' ||
+    getRuntimeSeverity("SHARED_SCOPE_VIOLATION", isStrict) !== 'off' ||
     getRuntimeSeverity("UNDECLARED_IMPORT", isStrict) !== 'off' ||
     getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off' ||
     getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off';
+  const domainEntries = registry.getAllDomains().map((d) => ({
+    name: d.name,
+    dirPath: d.path,
+  }));
+  const configuredAliases = config.resolvedAliases ?? new Map<string, string>();
   if (runImportValidations) {
     // Reuse cached files (R146: module index.* counts as a regular non-test file for import/shared usage)
     const allSourceFiles = allProjectFiles.filter((f) => !f.endsWith(".cjs"));
@@ -340,6 +347,35 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
             const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
             reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
+          } else {
+            const configAliasDomain = findConfigAliasDomainBypass(
+              imp.specifier,
+              registeredMod.domain,
+              configuredAliases,
+              domainEntries,
+            );
+            if (configAliasDomain) {
+              const { message, details } = describeDomainBoundaryViolation(
+                registeredMod.name,
+                registeredMod.domain,
+                imp.specifier,
+                configAliasDomain,
+              );
+              const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
+              reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
+            }
+          }
+
+          if (
+            classified.kind === 'domain-shared' &&
+            registry.hasDomain(classified.domain) &&
+            registeredMod.domain !== classified.domain
+          ) {
+            reportBySeverity(
+              "SHARED_SCOPE_VIOLATION",
+              `'@${classified.domain}/shared' is only available within the '${classified.domain}' domain.`,
+              `File: ${path.normalize(file)}:${imp.line} — Move this resource to '@shared' global if it needs to be cross-domain.`,
+            );
           }
 
           let targetModuleName: string | undefined;

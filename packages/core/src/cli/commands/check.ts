@@ -232,7 +232,7 @@ export function checkCommand(): Command {
           registerEntitiesFromScan(registry, scanResult);
         });
 
-        let systemViolations = detectViolations(graph, cwd);
+        let systemViolations = detectViolations(graph, cwd, config.aliases);
         
         // Add shared access violations (system level)
         const sharedViolations = await checkSharedAccess(graph, registry, cwd);

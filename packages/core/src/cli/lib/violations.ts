@@ -8,7 +8,8 @@ import {
   buildClassifierIndexFromGraph,
   classifyImportTarget,
   isCrossDomainImport,
-  describeDomainBoundaryViolation
+  describeDomainBoundaryViolation,
+  findConfigAliasDomainBypass,
 } from '../../core/utils/import-classifier.js';
 import { buildModuleKey } from '../../core/registry.js';
 import { normalizePath } from '../../core/utils/paths.js';
@@ -640,6 +641,7 @@ export function detectIndexHygieneViolations(
 export function detectViolations(
   graph: ModuleGraph,
   cwd: string = process.cwd(),
+  configAliases?: Record<string, string>,
 ): Violation[] {
   const violations: Violation[] = [
     ...detectRelativeBoundaryViolations(graph, cwd),
@@ -651,6 +653,12 @@ export function detectViolations(
   const moduleKeys = new Set(nodes.map(n => buildModuleKey(n.name, n.domain)));
 
   const classifierIndex = buildClassifierIndexFromGraph(graph);
+  const resolvedConfigAliases = new Map<string, string>();
+  if (configAliases) {
+    for (const [aliasKey, targetPath] of Object.entries(configAliases)) {
+      resolvedConfigAliases.set(aliasKey, path.resolve(cwd, targetPath));
+    }
+  }
 
   for (const node of allNodes) {
     if (
@@ -707,6 +715,30 @@ export function detectViolations(
           suggestion: details,
           location: { file: imp.file, line: imp.line },
         });
+      } else {
+        const configAliasDomain = findConfigAliasDomainBypass(
+          imp.specifier,
+          node.domain,
+          resolvedConfigAliases,
+          graph.domains ?? [],
+        );
+        if (configAliasDomain) {
+          const { message, details } = describeDomainBoundaryViolation(
+            node.name,
+            node.domain,
+            imp.specifier,
+            configAliasDomain,
+          );
+          violations.push({
+            type: ViolationType.DOMAIN_BOUNDARY_VIOLATION,
+            severity: getCheckSeverity(ViolationType.DOMAIN_BOUNDARY_VIOLATION),
+            module: node.name,
+            domain: node.domain,
+            message,
+            suggestion: details,
+            location: { file: imp.file, line: imp.line },
+          });
+        }
       }
 
       // 2. SUBMODULE_DIRECT_SIBLING

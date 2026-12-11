@@ -14,8 +14,8 @@ const KERITH_PRELOAD_CONFIG = {
   aliases: {
     '@modules': resolve(__dirname, '../src'),
     '@modules/legacy': resolve(__dirname, '../src/modules/legacy'),
-    '@modules/home': resolve(__dirname, '../src/modules/home'),
     '@modules/health': resolve(__dirname, '../src/modules/health'),
+    '@modules/home': resolve(__dirname, '../src/modules/home'),
   },
   aliasTable: {},
   preloaded: true,

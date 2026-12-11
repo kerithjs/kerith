@@ -10,6 +10,7 @@ import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
+import { detectViolations } from '../../src/cli/lib/violations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -620,5 +621,109 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     await expect(runValidations(buildCtx([parentHelper, subValidFile]))).resolves.toBeUndefined();
     await expect(runValidations(buildCtx([subIndexEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
     await expect(runValidations(buildCtx([subRequireEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
+  });
+
+  it('R252 & R388: rejects config alias targeting another domain in non-strict runtime and check', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(dispatchFile, "import { OrderService } from '@billing-secret';\nexport class DispatchService {}\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerAlias('@billing-secret', ordersDir);
+    registry.registerModule('orders', {}, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('dispatch', {}, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    const ctx: any = {
+      cwd: root,
+      config: {
+        strict: false,
+        origin: 'src',
+        resolvedAliases: new Map([['@billing-secret', ordersDir]]),
+        resolvedRules: {},
+      },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [dispatchFile],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'DOMAIN_BOUNDARY_VIOLATION' });
+
+    const checkViolations = detectViolations(
+      {
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] },
+          { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+        ],
+        modules: [
+          {
+            name: 'orders',
+            domain: 'billing',
+            dirPath: ordersDir,
+            indexPath: path.join(ordersDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [],
+            internalIdentifiers: [],
+          },
+          {
+            name: 'dispatch',
+            domain: 'shipping',
+            dirPath: dispatchDir,
+            indexPath: path.join(dispatchDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing-secret', file: dispatchFile, line: 1, symbols: [] }],
+            internalIdentifiers: [],
+          },
+        ],
+        submodules: [],
+      } as any,
+      root,
+      { '@billing-secret': './src/billing/orders' },
+    );
+    expect(checkViolations.some((v) => v.type === 'domain-boundary-violation' && v.severity === 'error')).toBe(true);
+  });
+
+  it('R300: throws SHARED_SCOPE_VIOLATION at runtime in normal and strict mode when importing another domain shared', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(dispatchFile, "import { helper } from '@billing/shared';\nexport const x = helper;\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule('dispatch', {}, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    for (const strict of [false, true]) {
+      const ctx: any = {
+        cwd: root,
+        config: { strict, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: [dispatchFile],
+      };
+
+      await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'SHARED_SCOPE_VIOLATION' });
+    }
   });
 });
