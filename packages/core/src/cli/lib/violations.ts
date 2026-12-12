@@ -30,6 +30,7 @@ export const ViolationType = {
   UNDECLARED_SHARED: 'undeclared-shared',
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',
+  SHARED_MISSING_INDEX: 'shared-missing-index',
   FAN_OUT_HIGH: 'fan-out-high',
   FAN_IN_HIGH: 'fan-in-high',
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',

@@ -156,6 +156,26 @@ export async function checkSharedAccess(
     }
   }
 
+  // ─── Step C2: Detect SHARED_MISSING_INDEX (DOM-074) ───────────────────────
+  for (const domain of graph.domains ?? []) {
+    if (!domain.dirPath) continue;
+    const sharedDir = path.join(domain.dirPath, '_shared');
+    if (!fs.existsSync(sharedDir) || !fs.statSync(sharedDir).isDirectory()) continue;
+    const hasIndex = ['index.ts', 'index.js', 'index.mts', 'index.mjs'].some((f) =>
+      fs.existsSync(path.join(sharedDir, f)),
+    );
+    if (!hasIndex) {
+      violations.push({
+        type: ViolationType.SHARED_MISSING_INDEX,
+        severity: getCheckSeverity(ViolationType.SHARED_MISSING_INDEX),
+        module: domain.name,
+        domain: domain.name,
+        message: `Domain "${domain.name}" _shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+        suggestion: `Create "${path.join(sharedDir, 'index.ts')}" or remove the empty _shared folder.`,
+      });
+    }
+  }
+
   // ─── Step D: SubModules inherit from parent ─────────────────────────────────
   for (const sub of graph.submodules) {
     const parentNode = moduleMap.get(buildModuleKey(sub.parentModule, sub.domain));

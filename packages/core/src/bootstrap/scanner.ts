@@ -7,6 +7,7 @@ import { extractMultipleIdentifierCalls, extractTopLevelIdentifier } from '../cl
 import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
 import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
+import { getRuntimeSeverity } from '../core/severity-table.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -56,6 +57,7 @@ export interface ScanOptions {
   ignore?: string[];
   log?: LogHandler;
   domainsToScan?: string[];
+  strict?: boolean;
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
@@ -131,6 +133,7 @@ async function detectSharedEntries(
   scanRoot: string,
   domains: DomainScanEntry[],
   log?: LogHandler,
+  isStrict = false,
 ): Promise<SharedEntry[]> {
   const shared: SharedEntry[] = [];
 
@@ -150,19 +153,43 @@ async function detectSharedEntries(
   for (const domain of domains) {
     const sharedPath = path.join(domain.dirPath, '_shared');
     if (fs.existsSync(sharedPath) && fs.statSync(sharedPath).isDirectory()) {
-      // Guard: warn if developer accidentally put a Kerith identifier inside _shared.
-      // _shared is excluded from the module scan glob, so Module() / Domain() / SubModule()
-      // declarations there will be silently ignored — emit an actionable warning instead.
-      const sharedIndex = resolveIndexFile(sharedPath);
-      if (sharedIndex) {
-        const ident = await extractTopLevelIdentifier(sharedIndex);
+      // DOM-066: Module(), Domain(), or SubModule() inside _shared is an error (SHARED_CONTAINS_IDENTIFIER).
+      const sharedFiles = await fg('**/*.{ts,js,mts,mjs}', {
+        cwd: sharedPath,
+        absolute: true,
+        onlyFiles: true,
+        ignore: ['**/*.d.ts', '**/node_modules/**'],
+      });
+      for (const sharedFile of sharedFiles) {
+        const ident = await extractTopLevelIdentifier(sharedFile);
         if (ident && ['Domain', 'Module', 'SubModule'].includes(ident.type)) {
-          log?.(
-            'warn',
-            `[Kerith] _shared directory for domain "${domain.name}" contains a Kerith identifier (${ident.type}("${ident.name}")) in its index file. _shared is excluded from module scanning — this identifier will be silently ignored. Remove the identifier or move the file outside _shared.`,
-            { _module: 'scanner', domain: domain.name, identifierType: ident.type, path: sharedIndex },
+          throw new KerithError(
+            'SHARED_CONTAINS_IDENTIFIER',
+            `_shared directory for domain "${domain.name}" cannot contain Kerith identifier ${ident.type}("${ident.name}").`,
+            `File: ${sharedFile} — Remove ${ident.type}() from _shared or move the file outside _shared.`,
           );
         }
+      }
+
+      // DOM-074: Domain _shared must have an index file (index.ts, index.js, index.mts, index.mjs).
+      const sharedIndex = resolveIndexFile(sharedPath);
+      if (!sharedIndex) {
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        if (sev === 'error') {
+          throw new KerithError(
+            'SHARED_MISSING_INDEX',
+            `Domain "${domain.name}" _shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+            `Create "${path.join(sharedPath, 'index.ts')}" or remove the empty _shared folder.`,
+          );
+        }
+        if (sev === 'warn') {
+          log?.(
+            'warn',
+            `[SHARED_MISSING_INDEX] Domain "${domain.name}" _shared directory has no index file. Alias "@${domain.name}/shared" will not be registered.`,
+            { _module: 'scanner', code: 'SHARED_MISSING_INDEX', domain: domain.name, path: sharedPath },
+          );
+        }
+        continue;
       }
 
       shared.push({
@@ -377,7 +404,7 @@ export async function scanOrigin(
     resolvedSubmodules.push(sub);
   }
 
-  const shared = await detectSharedEntries(absoluteOrigin, domains, log);
+  const shared = await detectSharedEntries(absoluteOrigin, domains, log, Boolean(options.strict));
 
   return {
     domains,
@@ -467,7 +494,7 @@ export async function scanFromConfig(
   log?: LogHandler,
   domainsToScan?: string[]
 ): Promise<ScanResult> {
-  const options: ScanOptions = { cwd, log, domainsToScan };
+  const options: ScanOptions = { cwd, log, domainsToScan, strict: Boolean(config.strict) };
 
   if (config.origin) {
     const originPath = path.resolve(cwd, config.origin);

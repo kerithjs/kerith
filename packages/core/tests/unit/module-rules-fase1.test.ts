@@ -1154,4 +1154,39 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'DOMAIN_MISSING_FACADE' });
   });
+
+  it('DOM-066: throws SHARED_CONTAINS_IDENTIFIER when Module(), Domain(), or SubModule() is inside _shared', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('sneaky');\n");
+
+    await expect(scanFromConfig({ origin: './src' } as any, root)).rejects.toMatchObject({
+      code: 'SHARED_CONTAINS_IDENTIFIER',
+    });
+  });
+
+  it('DOM-074: throws SHARED_MISSING_INDEX in strict mode and warns without registering alias in non-strict mode', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(sharedDir, 'helper.ts'), 'export const h = 1;\n');
+
+    await expect(scanFromConfig({ origin: './src', strict: true } as any, root)).rejects.toMatchObject({
+      code: 'SHARED_MISSING_INDEX',
+    });
+
+    const logSpy = vi.fn();
+    const scanResult = await scanFromConfig({ origin: './src', strict: false } as any, root, logSpy);
+    expect(scanResult.shared).toEqual([]);
+    expect(logSpy).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('[SHARED_MISSING_INDEX]'),
+      expect.objectContaining({ code: 'SHARED_MISSING_INDEX' }),
+    );
+  });
 });

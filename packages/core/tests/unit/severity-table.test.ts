@@ -43,6 +43,11 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', false)).toBe('error');
     expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', true)).toBe('error');
     expect(getSeverity('SHARED_SCOPE_VIOLATION', 'check')).toBe('error');
+    expect(getRuntimeSeverity('SHARED_CONTAINS_IDENTIFIER', false)).toBe('error');
+    expect(getRuntimeSeverity('SHARED_CONTAINS_IDENTIFIER', true)).toBe('error');
+    expect(getRuntimeSeverity('SHARED_MISSING_INDEX', false)).toBe('warn');
+    expect(getRuntimeSeverity('SHARED_MISSING_INDEX', true)).toBe('error');
+    expect(getCheckSeverity(ViolationType.SHARED_MISSING_INDEX)).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-imports')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'check')).toBe('warn');
     expect(getSeverity('UNDECLARED_EXPORT', 'lint')).toBe('warn');
