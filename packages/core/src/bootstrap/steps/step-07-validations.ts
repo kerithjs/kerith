@@ -371,7 +371,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
             usedImports.add(`@${classified.domain}`);
             const targetDomainEntry = registry.getDomain(classified.domain);
             const facadeExports = targetDomainEntry?.exports ?? [];
-            if (facadeExports.length > 0) {
+            if (targetDomainEntry) {
               for (const importedSymbol of imp.symbols ?? []) {
                 if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
                 if (!facadeExports.includes(importedSymbol.name)) {

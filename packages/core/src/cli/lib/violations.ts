@@ -745,7 +745,7 @@ export function detectViolations(
       if (isDeclaredFacade && classified.kind === 'domain-root') {
         const targetDomainNode = (graph.domains ?? []).find((d) => d.name === classified.domain);
         const facadeExports = targetDomainNode?.declaredExports ?? [];
-        if (facadeExports.length > 0) {
+        if (targetDomainNode) {
           for (const importedSymbol of imp.symbols ?? []) {
             if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
             if (!facadeExports.includes(importedSymbol.name)) {
