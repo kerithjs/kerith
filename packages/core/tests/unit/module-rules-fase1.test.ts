@@ -1075,4 +1075,29 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(fromShipping.url).toBe(pathToFileURL(shippingOrdersIdx).href);
     expect(fromFlat.url).toBe(pathToFileURL(flatOrdersIdx).href);
   });
+
+  it('DOM-043: resolves @<domain>/shared to <domain>/_shared/index.{ts,js,mts,mjs} in runtime', async () => {
+    for (const ext of ['ts', 'js', 'mts', 'mjs'] as const) {
+      const root = makeTmpDir();
+      const billingDir = path.join(root, 'src', 'billing');
+      const sharedDir = path.join(billingDir, '_shared');
+      const sharedIndex = path.join(sharedDir, `index.${ext}`);
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.writeFileSync(sharedIndex, '');
+
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir });
+      registry.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing' });
+
+      await runAliasActivation({
+        cwd: root,
+        config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any);
+
+      expect(registry.resolveAlias('@billing/shared')).toBe(sharedIndex);
+    }
+  });
 });

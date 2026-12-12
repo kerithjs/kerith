@@ -20,16 +20,16 @@ import { updateAliasCache } from "../../aliases/cache.js";
 import { KerithError } from "../../core/errors.js";
 import type { BootstrapContext } from "../context.js";
 
-const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
+const INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
 
-function resolveDomainIndexTarget(domainDir: string): string {
-  for (const fileName of DOMAIN_INDEX_CANDIDATES) {
-    const candidate = path.join(domainDir, fileName);
+function resolveIndexTarget(dirPath: string): string {
+  for (const fileName of INDEX_CANDIDATES) {
+    const candidate = path.join(dirPath, fileName);
     if (fs.existsSync(candidate)) {
       return candidate;
     }
   }
-  return domainDir;
+  return dirPath;
 }
 
 /**
@@ -60,7 +60,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
         `Rename domain "${domain.name}" or the configured alias in kerith.config.`,
       );
     }
-    const domainTarget = resolveDomainIndexTarget(domain.path);
+    const domainTarget = resolveIndexTarget(domain.path);
     pureModuleAliases[domainAlias] = domainTarget;
     registry.registerAlias(domainAlias, domainTarget);
   }
@@ -77,16 +77,20 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   // @shared global
   const globalShared = registry.getShared("@shared");
   if (globalShared) {
-    pureModuleAliases["@shared"] = globalShared.path;
+    const sharedTarget = resolveIndexTarget(globalShared.path);
+    pureModuleAliases["@shared"] = sharedTarget;
     pureModuleAliases["@shared/*"] = `${globalShared.path}/*`;
+    registry.registerAlias("@shared", sharedTarget);
   }
 
-  // Domain-scoped shared
+  // Domain-scoped shared (DOM-043)
   for (const entry of registry
     .getAllShared()
     .filter((e) => e.type === "domain-scoped")) {
-    pureModuleAliases[entry.alias] = entry.path;
+    const sharedTarget = resolveIndexTarget(entry.path);
+    pureModuleAliases[entry.alias] = sharedTarget;
     pureModuleAliases[`${entry.alias}/*`] = `${entry.path}/*`;
+    registry.registerAlias(entry.alias, sharedTarget);
   }
 
   const normalizedConfigAliases: Record<string, string> = {};
