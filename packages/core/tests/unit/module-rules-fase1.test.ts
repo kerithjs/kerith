@@ -1100,4 +1100,37 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       expect(registry.resolveAlias('@billing/shared')).toBe(sharedIndex);
     }
   });
+
+  it('DOM-051, DOM-052 & DOM-053: allows declared @<domain> facade in check and blocks direct @modules/<name> across domains', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    const baseGraph = (actualImports: any[], declaredImports: string[]) => ({
+      domains: [
+        { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: ['OrderService'] },
+        { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+      ],
+      modules: [
+        { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: [], declaredExports: ['OrderService'], actualImports: [], internalIdentifiers: [] },
+        { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports, declaredExports: [], actualImports, internalIdentifiers: [] },
+      ],
+      submodules: [],
+    }) as any;
+
+    const facadeViolations = detectViolations(
+      baseGraph([{ specifier: '@billing', file: dispatchFile, line: 1, symbols: [{ name: 'OrderService' }] }], ['@billing']),
+      root,
+    );
+    expect(facadeViolations).toEqual([]);
+
+    const directViolations = detectViolations(
+      baseGraph([{ specifier: '@modules/orders', file: dispatchFile, line: 1, symbols: [{ name: 'OrderService' }] }], []),
+      root,
+    );
+    expect(directViolations.some((v) => v.type === 'domain-boundary-violation' && v.severity === 'error')).toBe(true);
+  });
 });

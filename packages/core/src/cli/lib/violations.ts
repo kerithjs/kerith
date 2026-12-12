@@ -730,7 +730,31 @@ export function detectViolations(
       }
 
       const classified = classifyImportTarget(imp.specifier, classifierIndex);
-      const isCrossDomain = isCrossDomainImport(node.domain, classified);
+      const isDeclaredFacade =
+        classified.kind === 'domain-root' &&
+        node.declaredImports.includes(`@${classified.domain}`);
+      const isCrossDomain = !isDeclaredFacade && isCrossDomainImport(node.domain, classified);
+
+      if (isDeclaredFacade && classified.kind === 'domain-root') {
+        const targetDomainNode = (graph.domains ?? []).find((d) => d.name === classified.domain);
+        const facadeExports = targetDomainNode?.declaredExports ?? [];
+        if (facadeExports.length > 0) {
+          for (const importedSymbol of imp.symbols ?? []) {
+            if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
+            if (!facadeExports.includes(importedSymbol.name)) {
+              violations.push({
+                type: ViolationType.UNDECLARED_IMPORT,
+                severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
+                module: node.name,
+                domain: node.domain,
+                message: `Undeclared symbol: module "${node.name}" imports "${importedSymbol.name}" from domain facade "@${classified.domain}", but it is not declared in Domain("${classified.domain}") exports[].`,
+                suggestion: `Declare "${importedSymbol.name}" in exports[] of Domain("${classified.domain}") or remove the import.`,
+                location: { file: imp.file, line: imp.line },
+              });
+            }
+          }
+        }
+      }
 
       if (isCrossDomain) {
         const targetDomain =
