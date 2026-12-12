@@ -116,6 +116,7 @@ export const noIndexHygiene: Rule.RuleModule = {
     const declaredExports: string[] = [];
     const actualExports = new Set<string>();
     let hasModuleDeclaration = false;
+    let isDomainDeclaration = false;
     let hasInvalidExports = false;
     let contractLine = 1;
 
@@ -163,9 +164,19 @@ export const noIndexHygiene: Rule.RuleModule = {
     }
 
     return {
+      Program(node: any) {
+        isDomainDeclaration = (node.body ?? []).some((stmt: any) =>
+          stmt?.type === 'ExpressionStatement' &&
+          stmt.expression?.type === 'CallExpression' &&
+          stmt.expression.callee?.type === 'Identifier' &&
+          stmt.expression.callee.name === 'Domain'
+        );
+      },
       CallExpression(node: any) {
-        if (node.callee?.type !== 'Identifier' || node.callee.name !== 'Module') return;
+        const calleeName = node.callee?.type === 'Identifier' ? node.callee.name : null;
+        if (calleeName !== 'Module' && calleeName !== 'Domain') return;
         hasModuleDeclaration = true;
+        if (calleeName === 'Domain') isDomainDeclaration = true;
         contractLine = node.loc?.start?.line ?? contractLine;
         const options = node.arguments?.[1];
         if (!options) return;
@@ -174,6 +185,7 @@ export const noIndexHygiene: Rule.RuleModule = {
           return;
         }
 
+        const allowedKeys = calleeName === 'Domain' ? ['exports'] : ['imports', 'exports', 'shared'];
         for (const prop of options.properties) {
           if (prop.type !== 'Property') continue;
           const key = prop.key?.type === 'Identifier'
@@ -181,7 +193,7 @@ export const noIndexHygiene: Rule.RuleModule = {
             : prop.key?.type === 'Literal'
               ? String(prop.key.value)
               : null;
-          if (!key || !['imports', 'exports', 'shared'].includes(key)) continue;
+          if (!key || !allowedKeys.includes(key)) continue;
 
           if (prop.value?.type !== 'ArrayExpression') {
             context.report({ node: prop, messageId: 'nonLiteralOptions', data: { key } });
@@ -230,15 +242,17 @@ export const noIndexHygiene: Rule.RuleModule = {
         if (/^@[^/]+\/shared(?:\/.*)?$/.test(specifier)) {
           context.report({ node, messageId: 'domainSharedReexport', data: { specifier } });
         }
-        if (specifier.startsWith('@modules/') || specifier.startsWith('@')) {
-          if (!specifier.match(/^@[^/]+\/shared(?:\/.*)?$/)) {
-            context.report({ node, messageId: 'crossModuleReexport', data: { specifier } });
-          }
-        } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
-          const dir = path.dirname(path.resolve(filename));
-          const resolved = path.resolve(dir, specifier);
-          if (!resolved.startsWith(dir + path.sep)) {
-            context.report({ node, messageId: 'crossModuleReexport', data: { specifier } });
+        if (!isDomainDeclaration) {
+          if (specifier.startsWith('@modules/') || specifier.startsWith('@')) {
+            if (!specifier.match(/^@[^/]+\/shared(?:\/.*)?$/)) {
+              context.report({ node, messageId: 'crossModuleReexport', data: { specifier } });
+            }
+          } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
+            const dir = path.dirname(path.resolve(filename));
+            const resolved = path.resolve(dir, specifier);
+            if (!resolved.startsWith(dir + path.sep)) {
+              context.report({ node, messageId: 'crossModuleReexport', data: { specifier } });
+            }
           }
         }
       },

@@ -10,8 +10,11 @@ RuleTester.it = it;
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eslint-index-hygiene-'));
 const moduleDir = path.join(root, 'src', 'modules', 'users');
+const domainDir = path.join(root, 'src', 'billing');
 fs.mkdirSync(moduleDir, { recursive: true });
+fs.mkdirSync(domainDir, { recursive: true });
 const indexPath = path.join(moduleDir, 'index.ts');
+const domainIndexPath = path.join(domainDir, 'index.ts');
 
 const tester = new RuleTester({
   languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
@@ -24,6 +27,9 @@ tester.run('eslint-no-index-hygiene', rule, {
   }, {
     code: "import { Module } from '@kerith/core';\nModule('payments', { exports: ['TrialService'] });\nexport { TrialService } from './submodules/trial/index.js';",
     filename: indexPath,
+  }, {
+    code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';",
+    filename: domainIndexPath,
   }],
   invalid: [
     {
@@ -70,6 +76,21 @@ tester.run('eslint-no-index-hygiene', rule, {
       code: "import { Module } from '@kerith/core';\nModule('users', { exports: ['UserService'] });",
       filename: indexPath,
       errors: [{ messageId: 'missingExport', data: { symbol: 'UserService' } }],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: dynamicExports });\nexport { InvoiceService } from '@modules/invoices';",
+      filename: domainIndexPath,
+      errors: [{ messageId: 'nonLiteralOptions', data: { key: 'exports' } }],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService, SecretHelper } from '@modules/invoices';",
+      filename: domainIndexPath,
+      errors: [{ messageId: 'undeclaredExport', data: { symbol: 'SecretHelper' } }],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });",
+      filename: domainIndexPath,
+      errors: [{ messageId: 'missingExport', data: { symbol: 'InvoiceService' } }],
     },
   ],
 });

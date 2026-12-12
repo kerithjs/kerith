@@ -239,6 +239,7 @@ export function detectIndexHygieneViolations(
       domain: domain.name,
       dirPath: domain.dirPath,
       indexPath: domain.indexPath,
+      declaredExports: domain.declaredExports,
       kind: 'domain' as const,
     })),
   ];
@@ -274,23 +275,24 @@ export function detectIndexHygieneViolations(
     );
     const relativeFile = path.relative(cwd, node.indexPath).replace(/\\/g, '/');
 
-    if (node.kind === 'module') {
-      const moduleCall = sourceFile.statements.find(stmt =>
+    if (node.kind === 'module' || node.kind === 'domain') {
+      const expectedCallee = node.kind === 'domain' ? 'Domain' : 'Module';
+      const contractCall = sourceFile.statements.find(stmt =>
         ts.isExpressionStatement(stmt) &&
         ts.isCallExpression(stmt.expression) &&
         ts.isIdentifier(stmt.expression.expression) &&
-        stmt.expression.expression.text === 'Module'
+        stmt.expression.expression.text === expectedCallee
       );
-      let canValidateExports = Boolean(moduleCall);
-      const contractLine = moduleCall
-        ? sourceFile.getLineAndCharacterOfPosition(moduleCall.getStart(sourceFile)).line + 1
+      let canValidateExports = Boolean(contractCall);
+      const contractLine = contractCall
+        ? sourceFile.getLineAndCharacterOfPosition(contractCall.getStart(sourceFile)).line + 1
         : 1;
       if (
-        moduleCall &&
-        ts.isExpressionStatement(moduleCall) &&
-        ts.isCallExpression(moduleCall.expression)
+        contractCall &&
+        ts.isExpressionStatement(contractCall) &&
+        ts.isCallExpression(contractCall.expression)
       ) {
-        const options = moduleCall.expression.arguments[1];
+        const options = contractCall.expression.arguments[1];
         if (options && !ts.isObjectLiteralExpression(options)) {
           canValidateExports = false;
         } else if (options && ts.isObjectLiteralExpression(options)) {
@@ -320,23 +322,25 @@ export function detectIndexHygieneViolations(
             severity: getCheckSeverity(ViolationType.UNDECLARED_EXPORT),
             module: node.name,
             domain: node.domain,
-            message: `Module "${node.name}" exports "${symbol}" but it is not declared in exports[].`,
-            suggestion: `Add "${symbol}" to exports[] of Module("${node.name}") or remove the export.`,
+            message: `${expectedCallee} "${node.name}" exports "${symbol}" but it is not declared in exports[].`,
+            suggestion: `Add "${symbol}" to exports[] of ${expectedCallee}("${node.name}") or remove the export.`,
             location: { file: relativeFile, line: contractLine },
           });
         }
 
-        for (const symbol of declaredExports) {
-          if (actualExports.includes(symbol)) continue;
-          violations.push({
-            type: ViolationType.EXPORT_MISMATCH,
-            severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
-            module: node.name,
-            domain: node.domain,
-            message: `Module "${node.name}" declares "${symbol}" in exports[] but does not export it from its index.`,
-            suggestion: `Re-export "${symbol}" from the module index or remove it from exports[].`,
-            location: { file: relativeFile, line: contractLine },
-          });
+        if (node.kind === 'module') {
+          for (const symbol of declaredExports) {
+            if (actualExports.includes(symbol)) continue;
+            violations.push({
+              type: ViolationType.EXPORT_MISMATCH,
+              severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
+              module: node.name,
+              domain: node.domain,
+              message: `Module "${node.name}" declares "${symbol}" in exports[] but does not export it from its index.`,
+              suggestion: `Re-export "${symbol}" from the module index or remove it from exports[].`,
+              location: { file: relativeFile, line: contractLine },
+            });
+          }
         }
 
         const parentDir = path.resolve(node.dirPath);
@@ -561,8 +565,10 @@ export function detectIndexHygieneViolations(
         ts.isExpressionStatement(stmt) &&
         ts.isCallExpression(stmt.expression) &&
         ts.isIdentifier(stmt.expression.expression) &&
-        stmt.expression.expression.text === 'Module'
+        (stmt.expression.expression.text === 'Module' || stmt.expression.expression.text === 'Domain')
       ) {
+        const calleeName = stmt.expression.expression.text;
+        const allowedKeys = calleeName === 'Domain' ? ['exports'] : ['imports', 'exports', 'shared'];
         const options = stmt.expression.arguments[1];
         if (options && ts.isObjectLiteralExpression(options)) {
           for (const prop of options.properties) {
@@ -572,11 +578,11 @@ export function detectIndexHygieneViolations(
               : ts.isStringLiteral(prop.name)
                 ? prop.name.text
                 : null;
-            if (!key || !['imports', 'exports', 'shared'].includes(key)) continue;
+            if (!key || !allowedKeys.includes(key)) continue;
             if (!ts.isArrayLiteralExpression(prop.initializer)) {
               push(
                 'module-non-literal-options',
-                `Module() option "${key}" must be a literal array of text values.`,
+                `${calleeName}() option "${key}" must be a literal array of text values.`,
                 `Write "${key}: ['value']" without variables, spreads, or expressions.`,
                 sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
               );
@@ -588,7 +594,7 @@ export function detectIndexHygieneViolations(
             if (hasNonLiteral) {
               push(
                 'module-non-literal-options',
-                `Module() option "${key}" contains a non-literal entry.`,
+                `${calleeName}() option "${key}" contains a non-literal entry.`,
                 `Use string literals only in "${key}"; do not use variables, spreads, or expressions.`,
                 sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
               );

@@ -13,7 +13,7 @@ import { runDynamicImports } from '../../src/bootstrap/steps/step-06-imports.js'
 import { createAliasMatcher } from '../../src/aliases/matcher.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
-import { detectViolations } from '../../src/cli/lib/violations.js';
+import { detectViolations, detectIndexHygieneViolations } from '../../src/cli/lib/violations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1187,6 +1187,83 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       'warn',
       expect.stringContaining('[SHARED_MISSING_INDEX]'),
       expect.objectContaining({ code: 'SHARED_MISSING_INDEX' }),
+    );
+  });
+
+  it('DOM-099: check enforces static literal exports[] and undeclared exports on Domain() index', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+    const domainIndexPath = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      domainIndexPath,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService, HiddenHelper } from '@modules/invoices';\n",
+    );
+
+    const violations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [
+          {
+            name: 'billing',
+            dirPath: billingDir,
+            indexPath: domainIndexPath,
+            declaredExports: ['InvoiceService'],
+          },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'undeclared-export',
+          module: 'billing',
+          domain: 'billing',
+          message: expect.stringContaining('HiddenHelper'),
+        }),
+      ]),
+    );
+
+    const dynRoot = makeTmpDir();
+    const dynBillingDir = path.join(dynRoot, 'src', 'billing');
+    fs.mkdirSync(dynBillingDir, { recursive: true });
+    const dynIndexPath = path.join(dynBillingDir, 'index.ts');
+    fs.writeFileSync(
+      dynIndexPath,
+      "import { Domain } from '@kerith/core';\nconst list = ['InvoiceService'];\nDomain('billing', { exports: list });\n",
+    );
+
+    const dynViolations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [
+          {
+            name: 'billing',
+            dirPath: dynBillingDir,
+            indexPath: dynIndexPath,
+            declaredExports: [],
+          },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      dynRoot,
+    );
+
+    expect(dynViolations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'module-non-literal-options',
+          module: 'billing',
+          domain: 'billing',
+        }),
+      ]),
     );
   });
 });
