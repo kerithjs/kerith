@@ -10,6 +10,8 @@
  * Order is strictly preserved: Domains first, then Modules, then Submodules.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { BootLogGate } from "../../core/utils/boot-log-limit.js";
 import pc from "picocolors";
@@ -40,7 +42,23 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
   const isOriginMode = !!config.origin;
   const startTime = performance.now(); // local measurement
 
-  // 6a — Domains in parallel
+  // 6a — Domains in parallel (DOM-061: validate every registered domain has an index facade)
+  const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
+  if (getRuntimeSeverity("DOMAIN_MISSING_FACADE", Boolean(config.strict)) !== 'off') {
+    for (const registeredDomain of registry.getAllDomains()) {
+      const hasFacadeIndex = DOMAIN_INDEX_CANDIDATES.some((file) =>
+        fs.existsSync(path.join(registeredDomain.path, file)),
+      );
+      if (!hasFacadeIndex) {
+        throw new KerithError(
+          "DOMAIN_MISSING_FACADE",
+          `Domain "${registeredDomain.name}" does not have a facade index file (index.ts, index.js, index.mts, or index.mjs).`,
+          `Create an index.ts calling Domain("${registeredDomain.name}") inside "${registeredDomain.path}".`,
+        );
+      }
+    }
+  }
+
   const domainLogGate = new BootLogGate(config.logLevel);
   const facadeExportSev = getRuntimeSeverity("FACADE_EXPORT_MISMATCH", Boolean(config.strict));
   await Promise.all(

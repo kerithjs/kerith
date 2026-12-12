@@ -9,6 +9,7 @@ import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
 import { runAliasActivation } from '../../src/bootstrap/steps/step-05-aliases.js';
+import { runDynamicImports } from '../../src/bootstrap/steps/step-06-imports.js';
 import { createAliasMatcher } from '../../src/aliases/matcher.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
@@ -1132,5 +1133,25 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       root,
     );
     expect(directViolations.some((v) => v.type === 'domain-boundary-violation' && v.severity === 'error')).toBe(true);
+  });
+
+  it('DOM-061: throws DOMAIN_MISSING_FACADE at runtime when a registered domain has no index facade file', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { origin: 'src', strict: false, logLevel: 'silent', rules: { moduleLoadTimeout: 5000 } } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'DOMAIN_MISSING_FACADE' });
   });
 });
