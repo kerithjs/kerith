@@ -79,7 +79,6 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   if (globalShared) {
     const sharedTarget = resolveIndexTarget(globalShared.path);
     pureModuleAliases["@shared"] = sharedTarget;
-    pureModuleAliases["@shared/*"] = `${globalShared.path}/*`;
     registry.registerAlias("@shared", sharedTarget);
   }
 

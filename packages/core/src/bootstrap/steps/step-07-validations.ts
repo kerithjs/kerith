@@ -182,6 +182,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       continue;
     }
 
+    let seenGlobalShared = false;
     for (const sharedAlias of rawMod.shared) {
       const error = (
         code: KerithErrorCode,
@@ -201,28 +202,34 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
         continue;
       }
 
-      // Check if it's '@shared' or a subpath of '@shared'
-      const isSharedOrSubpath =
-        sharedAlias === "@shared" || sharedAlias.startsWith("@shared/");
-      if (!isSharedOrSubpath) {
+      // R267 / R269 / R270: shared[] only accepts exact '@shared' (no subpaths, wildcards, or duplicates)
+      if (sharedAlias !== "@shared") {
         error(
           "UNDECLARED_SHARED",
-          `Module "${mod.name}" declares "${sharedAlias}" in shared[] but it is not a valid shared alias.`,
-          `shared[] only accepts '@shared' or subpaths of '@shared'. Remove "${sharedAlias}" from shared[] in Module() for "${mod.name}".`,
+          `Module "${mod.name}" declares "${sharedAlias}" in shared[] but it is not a valid shared alias; only exact "@shared" is valid.`,
+          `Global shared only accepts "@shared"; subpaths and wildcards are not allowed. Replace "${sharedAlias}" with "@shared" or remove it from shared[] in Module() for "${mod.name}".`,
         );
         continue;
       }
 
+      if (seenGlobalShared) {
+        error(
+          "UNDECLARED_SHARED",
+          `Module "${mod.name}" declares "@shared" multiple times in shared[].`,
+          `Declare "@shared" at most once in shared[] in Module() for "${mod.name}".`,
+        );
+        continue;
+      }
+      seenGlobalShared = true;
+
       // Check if '@shared' is registered (folder exists)
-      if (sharedAlias === "@shared") {
-        const sharedEntry = registry.getShared("@shared");
-        if (!sharedEntry) {
-          error(
-            "UNDECLARED_SHARED",
-            `Module "${mod.name}" declares "@shared" in shared[] but @shared is not registered.`,
-            `Ensure a shared folder exists or remove "@shared" from shared[] in Module() for "${mod.name}".`,
-          );
-        }
+      const sharedEntry = registry.getShared("@shared");
+      if (!sharedEntry) {
+        error(
+          "UNDECLARED_SHARED",
+          `Module "${mod.name}" declares "@shared" in shared[] but @shared is not registered.`,
+          `Ensure a shared folder exists or remove "@shared" from shared[] in Module() for "${mod.name}".`,
+        );
       }
     }
   }
@@ -418,6 +425,14 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
               const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
               reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
             }
+          }
+
+          if (imp.specifier.startsWith('@shared/')) {
+            reportBySeverity(
+              "UNDECLARED_SHARED",
+              `Module "${registeredMod.name}" imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
+              `File: ${path.normalize(file)}:${imp.line} — Global shared has no public subpaths; import from "@shared" instead.`,
+            );
           }
 
           if (

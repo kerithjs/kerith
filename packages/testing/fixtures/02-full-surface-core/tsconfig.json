@@ -50,8 +50,14 @@
       "@modules/products/*": [
         "./src/modules/ecommerce/catalog/products/*"
       ],
+      "@modules/shared": [
+        "./src/shared/index.ts"
+      ],
+      "@modules/shared/*": [
+        "./src/shared/*"
+      ],
       "@shared": [
-        "./src/shared"
+        "./src/shared/index.ts"
       ],
       "@shared/*": [
         "./src/shared/*"

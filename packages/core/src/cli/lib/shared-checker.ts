@@ -44,19 +44,53 @@ export async function checkSharedAccess(
 
   // ─── Step A: Detect UNDECLARED_SHARED ───────────────────────────────────────
   for (const mod of graph.modules) {
+    const rawModule = registry.getRawModule(mod.name, mod.domain);
+    const moduleShared = rawModule?.shared || [];
+
+    // R267 / R269 / R270: Validate shared[] declarations (only exact '@shared', once)
+    let seenGlobalShared = false;
+    for (const sharedDecl of moduleShared) {
+      if (sharedDecl !== '@shared') {
+        violations.push({
+          type: ViolationType.UNDECLARED_SHARED,
+          severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares invalid shared entry "${sharedDecl}"; only exact "@shared" is allowed.`,
+          suggestion: `Replace "${sharedDecl}" with "@shared" or remove it from shared[] in Module("${mod.name}").`,
+        });
+      } else if (seenGlobalShared) {
+        violations.push({
+          type: ViolationType.UNDECLARED_SHARED,
+          severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares "@shared" multiple times in shared[].`,
+          suggestion: `Keep a single "@shared" entry in shared[] of Module("${mod.name}").`,
+        });
+      } else {
+        seenGlobalShared = true;
+      }
+    }
+
     const _declaredShared = mod.declaredImports.filter(imp => imp.startsWith('@shared'));
     const files = getModuleFiles(mod.dirPath);
 
     for (const file of files) {
       const imports = extractModuleImports(file, ['@shared']);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared')) {
-          // Check if @shared is declared in shared[] (which is stored in declaredImports for now)
-          // Note: shared[] is not yet in ModuleNode, we need to check the registry
-          const rawModule = registry.getRawModule(mod.name, mod.domain);
-          const moduleShared = rawModule?.shared || [];
-          
-          if (!moduleShared.some((s: string) => imp.specifier === s || imp.specifier.startsWith(s + '/'))) {
+        if (imp.specifier.startsWith('@shared/')) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: mod.name,
+            domain: mod.domain,
+            message: `Module "${mod.name}" imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier === '@shared') {
+          if (!moduleShared.includes('@shared')) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,
               severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
@@ -188,10 +222,19 @@ export async function checkSharedAccess(
     for (const file of files) {
       const imports = extractModuleImports(file, ['@shared']);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared')) {
-          // Check if parent has @shared declared
-          const isDeclared = parentShared.some((s: string) => imp.specifier === s || imp.specifier.startsWith(s + '/'));
-          
+        if (imp.specifier.startsWith('@shared/')) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: parentNode.name, // Report on parent, not submodule
+            domain: parentNode.domain,
+            message: `Module "${parentNode.name}" (parent of submodule "${sub.name}") imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier === '@shared') {
+          const isDeclared = parentShared.includes('@shared');
+
           if (!isDeclared) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,

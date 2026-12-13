@@ -52,7 +52,14 @@ const rule: Rule.RuleModule = {
         }
 
         const specifier = node.source.value;
-        if (specifier === '@shared' || specifier.startsWith('@shared/')) {
+        if (specifier.startsWith('@shared/')) {
+          const moduleName = getModuleName(filename, { modulesDir, cwd }) || 'unknown';
+          context.report({
+            node: node as Rule.Node,
+            messageId: 'undeclaredShared',
+            data: { module: moduleName },
+          });
+        } else if (specifier === '@shared') {
           if (!declaredShared.includes('@shared')) {
             const moduleName = getModuleName(filename, { modulesDir, cwd }) || 'unknown';
             context.report({

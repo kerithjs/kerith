@@ -48,7 +48,7 @@ describe('Shared Checker', () => {
       expect(violations[0].module).toBe('users');
     });
 
-    it('Module imports @shared/utils with shared: ["@shared"] -> no violation', async () => {
+    it('Module imports @shared with shared: ["@shared"] -> no violation', async () => {
       const r = setupRegistry();
       r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
       
@@ -58,13 +58,29 @@ describe('Shared Checker', () => {
         domains: []
       };
 
-      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared', line: 1 }] as any);
 
       const violations = await checkSharedAccess(graph, r, cwd);
       expect(violations).toHaveLength(0);
     });
 
-    it('SubModule imports @shared/utils and parent module has shared: ["@shared"] -> no violation', async () => {
+    it('Module imports @shared/utils even with shared: ["@shared"] -> UNDECLARED_SHARED (R269/R271)', async () => {
+      const r = setupRegistry();
+      r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
+
+      const graph: any = {
+        modules: [{ name: 'users', dirPath: '/project/src/modules/users', declaredImports: ['@shared'], imports: [], files: [] }],
+        submodules: [],
+        domains: []
+      };
+
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+
+      const violations = await checkSharedAccess(graph, r, cwd);
+      expect(violations.some(v => v.type === ViolationType.UNDECLARED_SHARED)).toBe(true);
+    });
+
+    it('SubModule imports @shared and parent module has shared: ["@shared"] -> no violation', async () => {
       const r = setupRegistry();
       r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
       r.registerSubModule({ name: 'profile', parentModule: 'users', path: '/project/src/modules/users/profile' });
@@ -76,7 +92,7 @@ describe('Shared Checker', () => {
       };
 
       vi.spyOn(importScanner, 'extractModuleImports').mockImplementation((file: string) => {
-        if (file.includes('dummy-sub')) return [{ specifier: '@shared/utils', line: 1 }] as any;
+        if (file.includes('dummy-sub')) return [{ specifier: '@shared', line: 1 }] as any;
         return [];
       });
 
@@ -137,7 +153,7 @@ describe('Shared Checker', () => {
       };
 
       // At least one file imports from @shared
-      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared', line: 1 }] as any);
 
       const violations = await checkSharedAccess(graph, r, cwd);
       const unused = violations.filter(v => v.type === ViolationType.UNUSED_SHARED);
@@ -157,7 +173,7 @@ describe('Shared Checker', () => {
 
       // Only the submodule imports @shared, not the parent module itself
       vi.spyOn(importScanner, 'extractModuleImports').mockImplementation((file: string) => {
-        if (file.includes('dummy-sub')) return [{ specifier: '@shared/utils', line: 1 }] as any;
+        if (file.includes('dummy-sub')) return [{ specifier: '@shared', line: 1 }] as any;
         return [];
       });
 

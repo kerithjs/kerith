@@ -13,8 +13,8 @@
       "domain": "ecommerce",
       "hash": "067bd46d35",
       "status": "active",
-      "createdAt": "2026-12-13T15:01:01.814Z",
-      "lastSeen": "2026-12-13T15:01:01.814Z",
+      "createdAt": "2026-12-13T15:12:39.390Z",
+      "lastSeen": "2026-12-13T15:12:39.390Z",
       "identifiers": [
         "ProductSchema",
         "ProductsRepository",
@@ -29,12 +29,12 @@
       "domain": "ecommerce",
       "hash": "61982f9112",
       "status": "active",
-      "createdAt": "2026-12-13T15:01:01.814Z",
-      "lastSeen": "2026-12-13T15:01:01.814Z",
+      "createdAt": "2026-12-13T15:12:39.390Z",
+      "lastSeen": "2026-12-13T15:12:39.390Z",
       "identifiers": [],
       "shadowFileId": "mod_f22bdc2d"
     }
   },
   "submodules": [],
-  "lastCheck": "2026-12-13T15:01:01.815Z"
+  "lastCheck": "2026-12-13T15:12:39.391Z"
 }

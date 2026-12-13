@@ -66,18 +66,23 @@ describe('no-undeclared-shared rule', () => {
 
     const validCases = [
       { code: "import { TaxCalculator } from '@shared';" },
-      { code: "import { calculate } from '@shared/utils';" },
       { code: "import { something } from './local.js';" },
+    ];
+    const invalidSubpathCases = [
+      {
+        code: "import { calculate } from '@shared/utils';",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'billing' } }],
+      },
     ];
 
     testerJs.run('no-undeclared-shared (JS) valid', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidSubpathCases,
     });
 
     testerTs.run('no-undeclared-shared (TS) valid', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidSubpathCases,
     });
   });
 

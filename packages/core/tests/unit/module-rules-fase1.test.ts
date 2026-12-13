@@ -1700,4 +1700,68 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       message: expect.stringContaining('@modules/invoices'),
     });
   });
+
+  it('R267 / R269 / R270 / R271: shared[] only accepts single exact @shared; subpaths, wildcards, and duplicates fail with UNDECLARED_SHARED', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    fs.writeFileSync(sharedIndex, 'export const helper = 1;\n');
+    const usersFile = path.join(usersDir, 'service.ts');
+    fs.writeFileSync(usersFile, "import { helper } from '@shared/utils';\nexport const h = helper;\n");
+
+    const registrySubpathDecl = createRegistry();
+    registrySubpathDecl.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registrySubpathDecl.registerModule('users', { imports: [], shared: ['@shared/utils'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registrySubpathDecl,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registrySubpathDecl.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+
+    const registryDuplicateDecl = createRegistry();
+    registryDuplicateDecl.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registryDuplicateDecl.registerModule('users', { imports: [], shared: ['@shared', '@shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registryDuplicateDecl,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registryDuplicateDecl.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+
+    const registrySubpathImport = createRegistry();
+    registrySubpathImport.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registrySubpathImport.registerAlias('@shared', sharedDir);
+    registrySubpathImport.registerModule('users', { imports: [], shared: ['@shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registrySubpathImport,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registrySubpathImport.getAllModules(),
+        allProjectFiles: [usersFile],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
 });
