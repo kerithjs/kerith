@@ -92,6 +92,35 @@ tester.run('eslint-no-index-hygiene', rule, {
       filename: domainIndexPath,
       errors: [{ messageId: 'missingExport', data: { symbol: 'InvoiceService' } }],
     },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport * from './invoices/index.js';",
+      filename: domainIndexPath,
+      errors: [{ messageId: 'starForbidden' }],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport * as ns from './invoices/index.js';",
+      filename: domainIndexPath,
+      errors: [
+        { messageId: 'undeclaredExport', data: { symbol: 'ns' } },
+        { messageId: 'starForbidden' },
+      ],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport default {};",
+      filename: domainIndexPath,
+      errors: [
+        { messageId: 'undeclaredExport', data: { symbol: 'default' } },
+        { messageId: 'defaultForbidden' },
+      ],
+    },
+    {
+      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport { InvoiceService as default } from '@modules/invoices';",
+      filename: domainIndexPath,
+      errors: [
+        { messageId: 'undeclaredExport', data: { symbol: 'default' } },
+        { messageId: 'defaultForbidden' },
+      ],
+    },
   ],
 });
 

@@ -19,6 +19,7 @@ import { importIndexEntry } from "../import-index.js";
 import { normalizePath } from "../../core/utils/paths.js";
 import { KerithError } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
+import { readIndexExports } from "../../cli/lib/index-exports-reader.js";
 
 import type { BootstrapContext } from "../context.js";
 
@@ -67,9 +68,11 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
       const registeredDomain = registry.getDomain(domain.name);
       const declaredFacadeExports = registeredDomain?.exports ?? [];
       if (declaredFacadeExports.length > 0 && facadeExportSev !== 'off') {
-        const actualDomainExports = Object.keys(importedDomain).filter((k) => k !== "default");
+        const runtimeDomainExports = Object.keys(importedDomain).filter((k) => k !== "default");
+        const staticTypeExports = readIndexExports(domain.indexPath).typeOnlyNames;
+        const actualDomainExports = new Set([...runtimeDomainExports, ...staticTypeExports]);
         for (const declared of declaredFacadeExports) {
-          if (!actualDomainExports.includes(declared)) {
+          if (!actualDomainExports.has(declared)) {
             if (facadeExportSev === 'error') {
               throw new KerithError(
                 "FACADE_EXPORT_MISMATCH",

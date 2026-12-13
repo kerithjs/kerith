@@ -1469,4 +1469,148 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       ]),
     );
   });
+
+  it('DOM-106: exposing one symbol from a module does not expose other symbols from that module contract', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const checkoutDir = path.join(ordersDir, 'checkout');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(checkoutDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'invoices.service.ts'), 'export const InvoiceService = {};\nexport const InternalHelper = {};\n');
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('invoices', { exports: ['InvoiceService', 'InternalHelper'] });\nexport { InvoiceService, InternalHelper } from './invoices.service.js';\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('orders');\n");
+    const checkoutService = path.join(checkoutDir, 'checkout.service.ts');
+    fs.writeFileSync(checkoutService, "import { InternalHelper } from '@billing';\nexport const x = InternalHelper;\n");
+    fs.writeFileSync(path.join(checkoutDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('checkout', { imports: ['@billing'] });\n");
+
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService', 'InternalHelper'], actualImports: [] },
+          {
+            name: 'checkout',
+            domain: 'orders',
+            dirPath: checkoutDir,
+            indexPath: path.join(checkoutDir, 'index.ts'),
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing', file: checkoutService, line: 1, symbols: [{ name: 'InternalHelper' }] }],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['InvoiceService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'undeclared-import',
+          module: 'checkout',
+          message: expect.stringContaining('InternalHelper'),
+        }),
+      ]),
+    );
+  });
+
+  it('DOM-109b: check forbids export *, export * as ns, export default, and export { x as default } in Domain() facade index', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      [
+        "import { Domain } from '@kerith/core';",
+        "Domain('billing');",
+        "export * from './invoices/index.js';",
+        "export * as ns from './payments/index.js';",
+        "export { Foo as default } from './invoices/index.js';",
+        'export default {};',
+      ].join('\n'),
+    );
+
+    const violations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: [] }],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(violations.filter(v => v.type === 'export-star-forbidden')).toHaveLength(2);
+    expect(violations.filter(v => v.type === 'export-default-forbidden')).toHaveLength(2);
+  });
+
+  it('DOM-109c: runtime and check union runtime keys with static export type on Domain() facade index', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(invoicesDir, 'index.ts'),
+      "export interface InvoiceDTO { id: string; }\nexport const InvoiceService = {};\n",
+    );
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "export type { InvoiceDTO } from './invoices/index.js';\nexport { InvoiceService } from './invoices/index.js';\n",
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'InvoiceService'], registeredAt: new Date() });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry,
+        scanResult: {
+          domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex }],
+          modules: [],
+          submodules: [],
+          shared: [],
+        },
+        resolvedModules: [],
+      } as any),
+    ).resolves.toBeUndefined();
+
+    const registryMissing = createRegistry();
+    registryMissing.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'MissingType'], registeredAt: new Date() });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry: registryMissing,
+        scanResult: {
+          domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex }],
+          modules: [],
+          submodules: [],
+          shared: [],
+        },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
+  });
 });
