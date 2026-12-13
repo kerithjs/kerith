@@ -1613,4 +1613,91 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
   });
+
+  it('DOM-112 to DOM-115: external domain consumption requires @<domain> in imports[] and remains scoped to facade exports[]', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const unauthorizedDir = path.join(ordersDir, 'unauthorized');
+    const authorizedDir = path.join(ordersDir, 'authorized');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(unauthorizedDir, { recursive: true });
+    fs.mkdirSync(authorizedDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'invoices.service.ts'), 'export const InvoiceService = {};\nexport const SecretHelper = {};\n');
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('invoices', { exports: ['InvoiceService', 'SecretHelper'] });\nexport { InvoiceService, SecretHelper } from './invoices.service.js';\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('orders');\n");
+
+    const unauthorizedFile = path.join(unauthorizedDir, 'service.ts');
+    fs.writeFileSync(unauthorizedFile, "import { InvoiceService } from '@billing';\nexport const a = InvoiceService;\n");
+    fs.writeFileSync(path.join(unauthorizedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('unauthorized', { imports: [] });\n");
+
+    const authorizedFile = path.join(authorizedDir, 'service.ts');
+    fs.writeFileSync(authorizedFile, "import { InvoiceService } from '@billing';\nimport { SecretHelper } from '@modules/invoices';\nexport const b = [InvoiceService, SecretHelper];\n");
+    fs.writeFileSync(path.join(authorizedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('authorized', { imports: ['@billing'] });\n");
+
+    // DOM-112 / DOM-115: unauthorized module importing @billing fails in runtime even in non-strict mode
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerAlias('@orders', ordersDir);
+    registry.registerModule('invoices', { imports: [], exports: ['InvoiceService', 'SecretHelper'], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
+    registry.registerModule('unauthorized', { imports: [], exports: [], shared: [] }, unauthorizedDir, path.join(unauthorizedDir, 'index.ts'), 'id_unauthorized', 'orders');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registry.getAllModules(),
+        allProjectFiles: [unauthorizedFile],
+      } as any),
+    ).rejects.toMatchObject({ code: 'DOMAIN_BOUNDARY_VIOLATION' });
+
+    // DOM-113 / DOM-114: authorized module can consume InvoiceService via @billing, but not @modules/invoices
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService', 'SecretHelper'], actualImports: [] },
+          {
+            name: 'authorized',
+            domain: 'orders',
+            dirPath: authorizedDir,
+            indexPath: path.join(authorizedDir, 'index.ts'),
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [
+              { specifier: '@billing', file: authorizedFile, line: 1, symbols: [{ name: 'InvoiceService' }] },
+              { specifier: '@modules/invoices', file: authorizedFile, line: 2, symbols: [{ name: 'SecretHelper' }] },
+            ],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['InvoiceService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toHaveLength(1);
+    expect(checkViolations[0]).toMatchObject({
+      type: 'domain-boundary-violation',
+      module: 'authorized',
+      message: expect.stringContaining('@modules/invoices'),
+    });
+  });
 });
