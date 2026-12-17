@@ -31,6 +31,7 @@ export const ViolationType = {
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',
   SHARED_MISSING_INDEX: 'shared-missing-index',
+  SHARED_IMPORTS_BUSINESS: 'shared-imports-business',
   FAN_OUT_HIGH: 'fan-out-high',
   FAN_IN_HIGH: 'fan-in-high',
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',
@@ -604,12 +605,15 @@ export function detectIndexHygieneViolations(
       }
 
       if (
-        ts.isVariableStatement(stmt) ||
-        ts.isFunctionDeclaration(stmt) ||
-        ts.isClassDeclaration(stmt) ||
-        ts.isEnumDeclaration(stmt) ||
-        ts.isInterfaceDeclaration(stmt) ||
-        ts.isTypeAliasDeclaration(stmt)
+        node.kind !== 'shared' &&
+        (
+          ts.isVariableStatement(stmt) ||
+          ts.isFunctionDeclaration(stmt) ||
+          ts.isClassDeclaration(stmt) ||
+          ts.isEnumDeclaration(stmt) ||
+          ts.isInterfaceDeclaration(stmt) ||
+          ts.isTypeAliasDeclaration(stmt)
+        )
       ) {
         const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
         push(
@@ -621,6 +625,7 @@ export function detectIndexHygieneViolations(
       }
 
       if (
+        node.kind !== 'shared' &&
         ts.isExpressionStatement(stmt) &&
         !(
           ts.isCallExpression(stmt.expression) &&

@@ -17,12 +17,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import fg from "fast-glob";
 import { KerithError, type KerithErrorCode } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
 import {
   extractModuleImportsAsync,
   extractRelativeCrossModuleImports,
 } from "../../nits/import-scanner.js";
+import { extractAstImportsAsync } from "../../cli/lib/import-scanner.js";
 import { normalizePath, groupFilesByModulePath } from "../../core/utils/paths.js";
 import { buildModuleKey } from "../../core/registry.js";
 import {
@@ -31,6 +33,8 @@ import {
   isCrossDomainImport,
   describeDomainBoundaryViolation,
   findConfigAliasDomainBypass,
+  findSharedBusinessImportTarget,
+  type BusinessTargetDir,
 } from "../../core/utils/import-classifier.js";
 
 import type { BootstrapContext } from "../context.js";
@@ -527,6 +531,57 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
         `Circular dependency detected. Extract the shared dependency into a separate module.`,
         `Cycles found: ${cycleStrings}`,
       );
+    }
+  }
+
+  if (getRuntimeSeverity("SHARED_IMPORTS_BUSINESS", isStrict) !== 'off') {
+    const globalShared = registry.getShared("@shared");
+    if (globalShared) {
+      const normSharedDir = normalizePath(path.resolve(globalShared.path));
+      let sharedFiles = allProjectFiles.filter((f) => {
+        if (f.endsWith(".cjs")) return false;
+        const normF = normalizePath(path.resolve(f));
+        return normF === normSharedDir || normF.startsWith(`${normSharedDir}/`);
+      });
+
+      if (sharedFiles.length === 0 && fs.existsSync(globalShared.path)) {
+        sharedFiles = fg.sync("**/*.{ts,js,mts,mjs}", {
+          cwd: globalShared.path,
+          absolute: true,
+          onlyFiles: true,
+          ignore: ["**/*.test.*", "**/*.spec.*", "**/*.d.ts", "**/node_modules/**"],
+        });
+      }
+
+      if (sharedFiles.length > 0) {
+        const classifierIndex = buildClassifierIndexFromRegistry(registry);
+        const businessDirs: BusinessTargetDir[] = [
+          ...registry.getAllSubModules().filter((s) => Boolean(s.path)).map((s) => ({ label: `submodule "${s.name}"`, dirPath: s.path })),
+          ...registry.getAllModules().filter((m) => Boolean(m.path)).map((m) => ({ label: `module "${m.name}"`, dirPath: m.path })),
+          ...registry.getAllDomains().filter((d) => Boolean(d.path)).map((d) => ({ label: `domain "${d.name}"`, dirPath: d.path })),
+        ].sort((a, b) => b.dirPath.length - a.dirPath.length);
+
+        for (const file of sharedFiles) {
+          const imports = await extractAstImportsAsync(file);
+          for (const imp of imports) {
+            const targetLabel = findSharedBusinessImportTarget({
+              filePath: file,
+              specifier: imp.specifier,
+              sharedDir: globalShared.path,
+              classifierIndex,
+              businessDirs,
+              configuredAliases,
+            });
+            if (targetLabel) {
+              reportBySeverity(
+                "SHARED_IMPORTS_BUSINESS",
+                `Global shared imports business target ${targetLabel} via "${imp.specifier}".`,
+                `File: ${path.normalize(file)}:${imp.line} — Global shared cannot depend on business modules. Move shared contracts into "@shared" or invert the dependency.`,
+              );
+            }
+          }
+        }
+      }
     }
   }
 

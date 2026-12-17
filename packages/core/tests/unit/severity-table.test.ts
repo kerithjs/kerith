@@ -43,6 +43,9 @@ describe('T0.3 — severity-table', () => {
     expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', false)).toBe('error');
     expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', true)).toBe('error');
     expect(getSeverity('SHARED_SCOPE_VIOLATION', 'check')).toBe('error');
+    expect(getRuntimeSeverity('SHARED_IMPORTS_BUSINESS', false)).toBe('error');
+    expect(getRuntimeSeverity('SHARED_IMPORTS_BUSINESS', true)).toBe('error');
+    expect(getCheckSeverity(ViolationType.SHARED_IMPORTS_BUSINESS)).toBe('error');
     expect(getRuntimeSeverity('SHARED_CONTAINS_IDENTIFIER', false)).toBe('error');
     expect(getRuntimeSeverity('SHARED_CONTAINS_IDENTIFIER', true)).toBe('error');
     expect(getRuntimeSeverity('SHARED_MISSING_INDEX', false)).toBe('warn');
@@ -75,6 +78,7 @@ describe('T0.3 — severity-table', () => {
     expect(getLintSeverity('kerith/no-domain-boundary')).toBe('error');
     expect(getLintSeverity('kerith/no-own-domain-facade-imports')).toBe('warn');
     expect(getLintSeverity('kerith/no-shared-scope-violation')).toBe('error');
+    expect(getLintSeverity('kerith/no-shared-imports-business')).toBe('error');
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
     expect(getLintSeverity('kerith/no-deep-imports')).toBe('warn');
     expect(getLintSeverity('kerith/unknown-rule')).toBe('off');

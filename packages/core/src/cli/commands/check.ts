@@ -235,7 +235,7 @@ export function checkCommand(): Command {
         let systemViolations = detectViolations(graph, cwd, config.aliases);
         
         // Add shared access violations (system level)
-        const sharedViolations = await checkSharedAccess(graph, registry, cwd);
+        const sharedViolations = await checkSharedAccess(graph, registry, cwd, config.aliases);
         systemViolations = [...systemViolations, ...sharedViolations];
 
         // Add alias-channel violations (Fase 3 / 7.1). When `resolveAliases`

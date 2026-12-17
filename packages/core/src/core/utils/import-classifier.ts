@@ -106,6 +106,81 @@ export function describeDomainBoundaryViolation(
   };
 }
 
+export interface BusinessTargetDir {
+  label: string;
+  dirPath: string;
+}
+
+function isInsideDir(targetPath: string, dirPath: string): boolean {
+  const normTarget = normalizePath(path.resolve(targetPath));
+  const normDir = normalizePath(path.resolve(dirPath));
+  return normTarget === normDir || normTarget.startsWith(`${normDir}/`);
+}
+
+function findMatchingBusinessDir(
+  targetPath: string,
+  businessDirs: ReadonlyArray<BusinessTargetDir>,
+): string | null {
+  for (const entry of businessDirs) {
+    if (isInsideDir(targetPath, entry.dirPath)) {
+      return entry.label;
+    }
+  }
+  return null;
+}
+
+/**
+ * R285: Determines whether an import specifier inside a shared directory
+ * targets a business module, domain facade, or domain-scoped shared root.
+ * Returns a human-readable target label if it violates shared isolation, or null.
+ */
+export function findSharedBusinessImportTarget(opts: {
+  filePath: string;
+  specifier: string;
+  sharedDir: string;
+  classifierIndex: ClassifierIndex;
+  businessDirs: ReadonlyArray<BusinessTargetDir>;
+  configuredAliases?: ReadonlyMap<string, string>;
+}): string | null {
+  const { filePath, specifier, sharedDir, classifierIndex, businessDirs, configuredAliases } = opts;
+
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    const resolved = path.resolve(path.dirname(filePath), specifier);
+    if (isInsideDir(resolved, sharedDir)) {
+      return null;
+    }
+    return findMatchingBusinessDir(resolved, businessDirs);
+  }
+
+  const classified = classifyImportTarget(specifier, classifierIndex);
+  switch (classified.kind) {
+    case 'modules-alias':
+      return `@modules/${classified.name}`;
+    case 'domain-module':
+      return `@${classified.domain}/${classified.name}`;
+    case 'domain-root':
+      return `@${classified.domain}`;
+    case 'domain-shared':
+      return `@${classified.domain}/shared`;
+    case 'shared':
+      return null;
+    case 'other':
+      break;
+  }
+
+  if (specifier.startsWith('@') && configuredAliases && configuredAliases.size > 0) {
+    for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+      if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+      const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+      const resolvedTarget = subpath ? path.resolve(absTarget, subpath) : absTarget;
+      const match = findMatchingBusinessDir(resolvedTarget, businessDirs);
+      if (match) return match;
+    }
+  }
+
+  return null;
+}
+
 /**
  * R252: Detects when a configured alias in kerith.config targets another domain's directory.
  */

@@ -473,7 +473,8 @@ export function printSharedSection(data: CheckReportData): void {
   const sharedViolations = data.violations.filter(
     v => v.type === ViolationType.UNDECLARED_SHARED ||
          v.type === ViolationType.UNUSED_SHARED ||
-         v.type === ViolationType.SHARED_SCOPE_VIOLATION
+         v.type === ViolationType.SHARED_SCOPE_VIOLATION ||
+         v.type === ViolationType.SHARED_IMPORTS_BUSINESS
   ) as Array<{ type: ViolationType; module: string; message: string; suggestion: string; location?: { file: string; line: number } }>;
 
   // Only show if there are violations or --verbose is used
@@ -487,18 +488,23 @@ export function printSharedSection(data: CheckReportData): void {
   const undeclared = sharedViolations.filter(v => v.type === ViolationType.UNDECLARED_SHARED);
   const unused     = sharedViolations.filter(v => v.type === ViolationType.UNUSED_SHARED);
   const scopeVios  = sharedViolations.filter(v => v.type === ViolationType.SHARED_SCOPE_VIOLATION);
+  const bizVios    = sharedViolations.filter(v => v.type === ViolationType.SHARED_IMPORTS_BUSINESS);
 
   // ── @shared global ──────────────────────────────────────────────────────────
   const globalDeclaredBy = data.sharedInfo?.['@shared'] ?? [];
   const globalHasAnyData = globalDeclaredBy.length > 0 ||
     undeclared.some(v => v.message.includes('@shared')) ||
-    unused.some(v => v.message.includes('@shared'));
+    unused.some(v => v.message.includes('@shared')) ||
+    bizVios.length > 0;
 
   if (globalHasAnyData || data.options.verbose) {
     const hasUndeclared = undeclared.some(v => v.message.includes('@shared'));
     const hasUnused     = unused.some(v => v.message.includes('@shared'));
+    const hasBiz        = bizVios.length > 0;
 
-    if (hasUndeclared) {
+    if (hasBiz) {
+      console.log(`  ${AYU.red}✗${R}  @shared          ${AYU.red}SHARED_IMPORTS_BUSINESS${R}`);
+    } else if (hasUndeclared) {
       const violators = new Set(undeclared.filter(v => v.message.includes('@shared')).map(v => v.module));
       const usageInfo = violators.size > 0 ? ` ${AYU.muted}— modules: ${[...violators].join(', ')}${R}` : '';
       console.log(`  ${AYU.red}✗${R}  @shared          ${AYU.red}UNDECLARED_SHARED${R}${usageInfo}`);

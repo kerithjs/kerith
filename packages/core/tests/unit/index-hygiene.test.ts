@@ -116,4 +116,28 @@ describe('Fase 2 — index hygiene', () => {
 
     expect(detectIndexHygieneViolations(graph, root)).toEqual([]);
   });
+
+  it('R283: allows global shared/index.ts to export types, interfaces, functions, constants, and classes', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-index-shared-r283-'));
+    tmpDirs.push(root);
+    const sharedDir = path.join(root, 'src', 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    fs.writeFileSync(sharedIndex, [
+      'export type SharedId = string;',
+      'export interface SharedConfig { enabled: boolean }',
+      'export const DEFAULT_TIMEOUT = 5000;',
+      'export function formatCurrency(amount: number): string { return String(amount); }',
+      'export class SharedHelper {}',
+      "export { helperFn } from './internal.js';",
+    ].join('\n'));
+
+    const graph: ModuleGraph = {
+      domains: [],
+      modules: [],
+      submodules: [],
+    };
+
+    expect(detectIndexHygieneViolations(graph, root)).toEqual([]);
+  });
 });

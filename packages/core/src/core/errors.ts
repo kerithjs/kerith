@@ -96,6 +96,11 @@ export type KerithErrorCode =
    * @since v2.0.0-alpha.1
    */
   | "MODULE_IN_SHARED"
+  /**
+   * Shared code imports from a business module or domain facade.
+   * @since v2.0.0-alpha.1
+   */
+  | "SHARED_IMPORTS_BUSINESS"
   // ─── Extension API — identifier registration codes ────────────────────────
   /**
    * An identifier registered via `@kerith/identifiers` (or any third-party

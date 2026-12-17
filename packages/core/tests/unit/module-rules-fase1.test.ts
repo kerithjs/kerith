@@ -1764,4 +1764,74 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
   });
+
+  it('R276: rejects non-@shared entries such as domain-shared or arbitrary names in shared[] with UNDECLARED_SHARED', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerModule('users', { imports: [], shared: ['@billing/shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
+
+  it('R285: throws SHARED_IMPORTS_BUSINESS in runtime when global shared imports from a business module', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const sharedHelper = path.join(sharedDir, 'helper.ts');
+    fs.writeFileSync(sharedIndex, "export { wrapUser } from './helper.js';\n");
+    fs.writeFileSync(sharedHelper, "import { UserService } from '@modules/users';\nexport const wrapUser = () => UserService;\n");
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), 'export class UserService {}\n');
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    r.registerModule('users', { imports: [], exports: ['UserService'], shared: [] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex, sharedHelper],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+
+    // Also catches relative bypass and dynamic import()
+    fs.writeFileSync(sharedHelper, "export async function sneaky() { return import('../modules/users/index.js'); }\n");
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex, sharedHelper],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+  });
 });

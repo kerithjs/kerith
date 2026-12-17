@@ -11,10 +11,13 @@ RuleTester.it = it;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eslint-index-hygiene-'));
 const moduleDir = path.join(root, 'src', 'modules', 'users');
 const domainDir = path.join(root, 'src', 'billing');
+const sharedDir = path.join(root, 'src', 'shared');
 fs.mkdirSync(moduleDir, { recursive: true });
 fs.mkdirSync(domainDir, { recursive: true });
+fs.mkdirSync(sharedDir, { recursive: true });
 const indexPath = path.join(moduleDir, 'index.ts');
 const domainIndexPath = path.join(domainDir, 'index.ts');
+const sharedIndexPath = path.join(sharedDir, 'index.ts');
 
 const tester = new RuleTester({
   languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
@@ -30,6 +33,9 @@ tester.run('eslint-no-index-hygiene', rule, {
   }, {
     code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';",
     filename: domainIndexPath,
+  }, {
+    code: "export const SHARED_CONST = 1;\nexport function sharedFn() { return 1; }\nexport class SharedCls {}\nexport { internalUtil } from './internal.js';",
+    filename: sharedIndexPath,
   }],
   invalid: [
     {
