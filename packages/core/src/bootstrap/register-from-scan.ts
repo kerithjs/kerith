@@ -25,6 +25,9 @@ export function registerDomainsFromScan(
     registry.registerDomain({
       name: domain.name,
       path: domain.dirPath,
+      exports: Array.isArray(domain.options.exports)
+        ? domain.options.exports.filter((entry): entry is string => typeof entry === 'string')
+        : undefined,
       description:
         typeof domain.options.description === 'string'
           ? domain.options.description

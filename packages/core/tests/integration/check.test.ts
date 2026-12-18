@@ -108,11 +108,11 @@ describe('Integration: check.test.ts (Coupling & Regression)', () => {
     expect(output).toContain('RELATIVE_BOUNDARY_VIOLATION');
   }, 30000);
 
-  it('verifies that CIRCULAR_DEPENDENCY does not block without --strict (Phase 0b regression test)', () => {
+  it('verifies that CIRCULAR_DEPENDENCY blocks without --strict (R185)', () => {
     const dir = path.join(fixturesRoot, circularApp);
     const { exitCode, output } = runKerithCheck(dir);
     
-    expect(exitCode).toBe(0);
+    expect(exitCode).toBe(1);
     expect(output).toContain('Circular dependency detected');
   }, 30000);
 

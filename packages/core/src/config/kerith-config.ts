@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as ts from 'typescript';
 import type { LogHandler } from '../types/index.js';
 import {
   type KerithConfig,
@@ -37,6 +38,138 @@ const CONFIG_CANDIDATES = [
   'kerith.config.mjs',
 ] as const;
 
+const KNOWN_CONFIG_KEYS = new Set([
+  'modules',
+  'origin',
+  'prefix',
+  'strict',
+  'resolveAliases',
+  'logLevel',
+  'logFormat',
+  'nits',
+  'requirePreloader',
+  'rules',
+  'aliases',
+  'moduleLoadTimeoutMs',
+]);
+
+const NON_STATIC_GLOBAL_CALLS = new Set([
+  'fetch',
+  'setTimeout',
+  'setInterval',
+  'readFile',
+  'readFileSync',
+  'writeFile',
+  'writeFileSync',
+  'exec',
+  'execSync',
+  'spawn',
+  'spawnSync',
+]);
+
+const NON_STATIC_MEMBER_CALLS = new Set([
+  'Math.random',
+  'Date.now',
+]);
+
+function checkConfigStaticPurity(configPath: string, logger: LogHandler): void {
+  let code: string;
+  try {
+    code = fs.readFileSync(configPath, 'utf-8');
+  } catch {
+    return;
+  }
+  const kind = configPath.endsWith('.js') || configPath.endsWith('.mjs')
+    ? ts.ScriptKind.JS
+    : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(configPath, code, ts.ScriptTarget.Latest, false, kind);
+
+  const reasons = new Set<string>();
+
+  function visit(node: ts.Node): void {
+    if (ts.isAwaitExpression(node)) {
+      reasons.add('await expression');
+    } else if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Promise') {
+      reasons.add('new Promise()');
+    } else if (
+      (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) &&
+      ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+    ) {
+      reasons.add('async function');
+    } else if (ts.isCallExpression(node)) {
+      if (ts.isIdentifier(node.expression) && NON_STATIC_GLOBAL_CALLS.has(node.expression.text)) {
+        reasons.add(`${node.expression.text}()`);
+      } else if (ts.isPropertyAccessExpression(node.expression)) {
+        const exprText = `${node.expression.expression.getText(sourceFile)}.${node.expression.name.text}`;
+        if (
+          NON_STATIC_MEMBER_CALLS.has(exprText) ||
+          NON_STATIC_GLOBAL_CALLS.has(node.expression.name.text)
+        ) {
+          reasons.add(`${exprText}()`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  ts.forEachChild(sourceFile, visit);
+
+  if (reasons.size > 0) {
+    logger(
+      'warn',
+      `[NON_STATIC_CONFIG] Configuration file "${path.basename(configPath)}" contains non-static or side-effectful constructs (${[...reasons].join(', ')}).`,
+      { _module: 'config', file: configPath, reasons: [...reasons] },
+    );
+  }
+}
+
+function getPropertyKeyName(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return null;
+}
+
+function assertNoDuplicateAliasesInConfigSource(configPath: string): void {
+  let code: string;
+  try {
+    code = fs.readFileSync(configPath, 'utf-8');
+  } catch {
+    return;
+  }
+  const kind = configPath.endsWith('.js') || configPath.endsWith('.mjs')
+    ? ts.ScriptKind.JS
+    : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(configPath, code, ts.ScriptTarget.Latest, false, kind);
+
+  function visit(node: ts.Node): void {
+    if (
+      ts.isPropertyAssignment(node) &&
+      getPropertyKeyName(node.name) === 'aliases' &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      const seen = new Set<string>();
+      for (const prop of node.initializer.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        const key = getPropertyKeyName(prop.name);
+        if (!key) continue;
+        if (seen.has(key)) {
+          throw new KerithError(
+            'DUPLICATE_ALIAS',
+            `[kerith] Duplicate alias "${key}" detected in ${path.basename(configPath)}.`,
+            key,
+          );
+        }
+        seen.add(key);
+      }
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  ts.forEachChild(sourceFile, visit);
+}
+
 // ─── Main loader ──────────────────────────────────────────────────────────────
 
 /**
@@ -70,6 +203,7 @@ export async function loadKerithConfig(
   if (!configPath) {
     logger('debug', '[config] No kerith.config found, using defaults', { _module: 'config' });
   } else {
+    checkConfigStaticPurity(configPath, logger);
     try {
       const importUrl = pathToFileURL(configPath).href;
       const mod = await import(importUrl);
@@ -91,6 +225,18 @@ export async function loadKerithConfig(
   }
 
   // ── 2.5 Validations ────────────────────────────────────────────────────────
+  if (fileConfig && typeof fileConfig === 'object') {
+    for (const key of Object.keys(fileConfig)) {
+      if (!KNOWN_CONFIG_KEYS.has(key)) {
+        logger(
+          'warn',
+          `[UNKNOWN_CONFIG_OPTION] Unknown root option "${key}" in kerith.config.`,
+          { _module: 'config', option: key },
+        );
+      }
+    }
+  }
+
   if (fileConfig.rules?.moduleLoadTimeout !== undefined && fileConfig.rules.moduleLoadTimeout !== false) {
     if (typeof fileConfig.rules.moduleLoadTimeout !== 'number' || fileConfig.rules.moduleLoadTimeout <= 0) {
       logger('warn', `[kerith] rules.moduleLoadTimeout must be a positive number. Using default: 30000ms.`, { _module: 'config' });
@@ -115,10 +261,24 @@ export async function loadKerithConfig(
   }
 
   // ── 3. Validate and resolve aliases ───────────────────────────────────────
+  if (configPath) {
+    assertNoDuplicateAliasesInConfigSource(configPath);
+  }
   const rawAliases: AliasMap = fileConfig.aliases ?? {};
   const resolvedAliases = new Map<string, string>();
+  const seenNormalizedAliases = new Set<string>();
 
   for (const [key, value] of Object.entries(rawAliases)) {
+    const normalizedAliasKey = key.replace(/\/+$/, '').toLowerCase();
+    if (seenNormalizedAliases.has(normalizedAliasKey)) {
+      throw new KerithError(
+        'DUPLICATE_ALIAS',
+        `[kerith] Duplicate alias "${key}" detected in kerith.config.`,
+        key,
+      );
+    }
+    seenNormalizedAliases.add(normalizedAliasKey);
+
     // 3a. Reserved alias check (takes priority over format validation)
     if ((RESERVED_ALIASES as readonly string[]).includes(key)) {
       throw new KerithError(

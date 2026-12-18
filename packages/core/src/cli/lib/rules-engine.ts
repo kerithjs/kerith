@@ -9,6 +9,7 @@ import {
   type Violation,
   type StandardViolation,
 } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import type { ModuleGraph } from './graph-builder.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 
@@ -60,16 +61,35 @@ function runCouplingDetector(
  */
 function runCircularDetector(graph: ModuleGraph): Violation[] {
   const dependencyMap = new Map<string, string[]>();
+  const domainNames = new Set((graph.domains ?? []).map(d => d.name));
+  const domainDepMap = new Map<string, Set<string>>();
+
   for (const node of graph.modules) {
     const key = buildModuleKey(node.name, node.domain);
     dependencyMap.set(
       key,
-      (node.declaredImports ?? []).map(imp => buildModuleKey(imp, node.domain))
+      (node.declaredImports ?? [])
+        .filter(imp => !imp.startsWith('@'))
+        .map(imp => buildModuleKey(imp, node.domain))
     );
+
+    if (node.domain) {
+      for (const imp of node.declaredImports ?? []) {
+        if (!imp.startsWith('@')) continue;
+        const targetDomain = imp.slice(1);
+        if (targetDomain !== node.domain && domainNames.has(targetDomain)) {
+          let set = domainDepMap.get(node.domain);
+          if (!set) {
+            set = new Set<string>();
+            domainDepMap.set(node.domain, set);
+          }
+          set.add(targetDomain);
+        }
+      }
+    }
   }
 
-  const cycles = findCircularDependencies(dependencyMap);
-  return cycles.map((cycle): StandardViolation => {
+  const moduleViolations = findCircularDependencies(dependencyMap).map((cycle): StandardViolation => {
     const firstKey = cycle[0];
     const slashIdx = firstKey.indexOf('/');
     const domain = slashIdx !== -1 ? firstKey.slice(0, slashIdx) : undefined;
@@ -77,7 +97,7 @@ function runCircularDetector(graph: ModuleGraph): Violation[] {
 
     return {
       type: ViolationType.CIRCULAR_DEPENDENCY,
-      severity: 'warn',
+      severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
       module: moduleName,
       domain,
       message: `Circular dependency detected: ${cycle.join(' -> ')}`,
@@ -85,6 +105,23 @@ function runCircularDetector(graph: ModuleGraph): Violation[] {
       cycle,
     };
   });
+
+  const domainCyclesInput = new Map<string, string[]>();
+  for (const [domain, targets] of domainDepMap.entries()) {
+    domainCyclesInput.set(domain, [...targets]);
+  }
+
+  const domainViolations = findCircularDependencies(domainCyclesInput).map((cycle): StandardViolation => ({
+    type: ViolationType.CIRCULAR_DEPENDENCY,
+    severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
+    module: cycle[0],
+    domain: cycle[0],
+    message: `Circular dependency detected between domains: ${cycle.map(d => `@${d}`).join(' -> ')}`,
+    suggestion: 'Break the cycle between domain facades by extracting shared contracts.',
+    cycle,
+  }));
+
+  return [...moduleViolations, ...domainViolations];
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────

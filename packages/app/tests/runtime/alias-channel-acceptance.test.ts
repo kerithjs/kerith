@@ -97,6 +97,7 @@ console.log(JSON.stringify({
     );
 
     const output = runWithPreload(cwd, entrypoint);
+    // eslint-disable-next-line no-control-regex
     const cleanOutput = output.replace(/\u001b\[[0-9;]*m/g, '');
     const jsonStart = cleanOutput.lastIndexOf('{"key":');
     expect(jsonStart, cleanOutput).toBeGreaterThanOrEqual(0);
@@ -174,7 +175,6 @@ describe('alias channel lifecycle across all identifiers', () => {
       fs.writeFileSync(
         path.join(moduleDirectory, 'index.ts'),
         `import { Module } from '@kerith/core';
-  ${imports.join('\n')}
   Module('boot');
   `,
       );
@@ -191,6 +191,7 @@ describe('alias channel lifecycle across all identifiers', () => {
   import { getAliasRuntime } from '@kerith/core';
   globalThis.__aliasFactoryCalls = {};
   globalThis.__aliasDisposed = [];
+  ${imports.map((imp) => `await import(${imp.replace("import '../../", "'./src/").replace("';", "'")});`).join('\n  ')}
   await createApp();
   const runtime = getAliasRuntime();
   const eagerBeforeLazy = ${JSON.stringify(eagerKeys)}.map((key) => runtime.instances.has(key));
@@ -214,6 +215,7 @@ describe('alias channel lifecycle across all identifiers', () => {
       );
 
       const output = runWithPreload(cwd, entrypoint);
+      // eslint-disable-next-line no-control-regex
       const cleanOutput = output.replace(/\u001b\[[0-9;]*m/g, '');
       const jsonStart = cleanOutput.lastIndexOf('{"calls":');
       expect(jsonStart, cleanOutput).toBeGreaterThanOrEqual(0);
@@ -341,7 +343,6 @@ describe('alias channel lifecycle across all identifiers', () => {
 
       const waitForOutput = (expected: string) =>
         new Promise<void>((resolve, reject) => {
-          let timer: NodeJS.Timeout;
           const checkOutput = () => {
             if (output.includes(expected)) {
               cleanup();
@@ -352,17 +353,16 @@ describe('alias channel lifecycle across all identifiers', () => {
             cleanup();
             reject(new Error(`kerith dev exited with code ${code}. Output:\n${output}`));
           };
+          const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error(`Timed out waiting for "${expected}". Output:\n${output}`));
+          }, 15_000);
           const cleanup = () => {
             clearTimeout(timer);
             child.stdout.off('data', checkOutput);
             child.stderr.off('data', checkOutput);
             child.off('exit', onExit);
           };
-
-          timer = setTimeout(() => {
-            cleanup();
-            reject(new Error(`Timed out waiting for "${expected}". Output:\n${output}`));
-          }, 15_000);
           child.stdout.on('data', checkOutput);
           child.stderr.on('data', checkOutput);
           child.on('exit', onExit);

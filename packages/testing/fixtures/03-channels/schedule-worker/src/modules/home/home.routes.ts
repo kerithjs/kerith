@@ -1,7 +1,7 @@
 import { Controller } from '@kerith/app'
 import { Router } from 'express'
-import { dispatch } from '../../infrastructure/job.worker.js'
-import { jobState } from '../../infrastructure/state.js'
+import { dispatch } from '@infra/job.worker.js'
+import { jobState } from '@infra/state.js'
 
 Controller('/')
 

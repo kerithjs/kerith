@@ -13,6 +13,7 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
+    '@infra': resolve(__dirname, '../src/infrastructure'),
     '@shared': resolve(__dirname, '../src/shared'),
     '@modules/health': resolve(__dirname, '../src/modules/health'),
     '@modules/home': resolve(__dirname, '../src/modules/home'),

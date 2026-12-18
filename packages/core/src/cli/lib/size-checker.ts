@@ -1,5 +1,6 @@
 import fg from 'fast-glob';
 import { ViolationType, type Violation } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 import type { ModuleLike } from './depth-checker.js';
 
@@ -44,7 +45,7 @@ export function detectSizeViolations(
           type: ViolationType.MODULE_TOO_LARGE,
           module: mod.name,
           domain: mod.domain,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.MODULE_TOO_LARGE),
           message: `Too many files in the module (${fileCount} files, max ${rules.maxModuleFiles})`,
           suggestion: 'Consider extracting logic into a SubModule',
         });
@@ -63,7 +64,7 @@ export function detectSizeViolations(
           type: ViolationType.TOO_MANY_SUBMODULES,
           module: mod.name,
           domain: mod.domain,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.TOO_MANY_SUBMODULES),
           message: `Too many SubModules in the module (${submodulesCount} SubModules, max ${rules.maxSubModulesPerModule})`,
           suggestion: 'Consider promoting some SubModules to independent modules or creating a domain',
         });

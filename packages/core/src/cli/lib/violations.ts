@@ -1,17 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import fg from 'fast-glob';
+import ts from 'typescript';
 import type { ModuleGraph } from './graph-builder.js';
 import { extractRelativeCrossModuleImports } from './import-scanner.js';
 import {
   buildClassifierIndexFromGraph,
   classifyImportTarget,
   isCrossDomainImport,
-  describeDomainBoundaryViolation
+  describeDomainBoundaryViolation,
+  findConfigAliasDomainBypass,
 } from '../../core/utils/import-classifier.js';
 import { buildModuleKey } from '../../core/registry.js';
+import { normalizePath } from '../../core/utils/paths.js';
 import type { AliasScanResult } from '../../bootstrap/alias-scan.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
+import { readIndexExports } from './index-exports-reader.js';
 
 export const ViolationType = {
   PRIVATE_IMPORT: 'private-import',
@@ -25,13 +30,25 @@ export const ViolationType = {
   UNDECLARED_SHARED: 'undeclared-shared',
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',
+  SHARED_MISSING_INDEX: 'shared-missing-index',
+  SHARED_IMPORTS_BUSINESS: 'shared-imports-business',
   FAN_OUT_HIGH: 'fan-out-high',
   FAN_IN_HIGH: 'fan-in-high',
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',
   MODULE_TOO_LARGE: 'module-too-large',
   TOO_MANY_SUBMODULES: 'too-many-submodules',
   UNUSED_EXPORT: 'unused-export',
+  UNDECLARED_EXPORT: 'undeclared-export',
+  EXPORT_MISMATCH: 'export-mismatch',
+  FACADE_EXPORT_MISMATCH: 'facade-export-mismatch',
   EMPTY_MODULE: 'empty-module',
+  MODULE_NON_LITERAL_OPTIONS: 'module-non-literal-options',
+  EXPORT_DEFAULT_FORBIDDEN: 'export-default-forbidden',
+  INDEX_BUSINESS_LOGIC: 'index-business-logic',
+  CROSS_MODULE_REEXPORT: 'cross-module-reexport',
+  GLOBAL_SHARED_REEXPORT: 'global-shared-reexport',
+  EXPORT_STAR_FORBIDDEN: 'export-star-forbidden',
+  DOMAIN_SHARED_REEXPORT: 'domain-shared-reexport',
   // Fase 3 / 7.1
   UNDECLARED_ALIAS: 'undeclared-alias',
   ALIAS_CYCLE: 'alias-cycle',
@@ -108,10 +125,12 @@ export function detectRelativeBoundaryViolations(
 ): RelativeBoundaryViolation[] {
   const violations: RelativeBoundaryViolation[] = [];
 
-  const allNodes = [...graph.modules, ...(graph.submodules || [])];
-
-  for (const moduleNode of allNodes) {
-    const files = getModuleFiles(moduleNode.dirPath);
+  for (const moduleNode of graph.modules) {
+    const submodulesRoot = normalizePath(path.join(moduleNode.dirPath, 'submodules'));
+    const files = getModuleFiles(moduleNode.dirPath).filter((file) => {
+      const norm = normalizePath(file);
+      return norm !== submodulesRoot && !norm.startsWith(`${submodulesRoot}/`);
+    });
 
     for (const file of files) {
       const crossModuleImports = extractRelativeCrossModuleImports(
@@ -122,9 +141,39 @@ export function detectRelativeBoundaryViolations(
       for (const { specifier, line } of crossModuleImports) {
         violations.push({
           type: ViolationType.RELATIVE_BOUNDARY_VIOLATION,
-          severity: 'error',
+          severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
           module: moduleNode.name,
           domain: moduleNode.domain,
+          file: path.relative(cwd, file).replace(/\\/g, '/'),
+          line,
+          import: specifier,
+          hint: BOUNDARY_HINT,
+        });
+      }
+    }
+  }
+
+  for (const subNode of graph.submodules || []) {
+    const parentNode = graph.modules.find(
+      (m) => m.name === subNode.parentModule && m.domain === subNode.domain,
+    );
+    const boundaryDir = parentNode?.dirPath ?? subNode.dirPath;
+    const files = getModuleFiles(subNode.dirPath);
+
+    for (const file of files) {
+      const crossModuleImports = extractRelativeCrossModuleImports(
+        file,
+        boundaryDir,
+        undefined,
+        parentNode ? { forbiddenRootIndexDir: parentNode.dirPath } : undefined,
+      );
+
+      for (const { specifier, line } of crossModuleImports) {
+        violations.push({
+          type: ViolationType.RELATIVE_BOUNDARY_VIOLATION,
+          severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
+          module: subNode.name,
+          domain: subNode.domain,
           file: path.relative(cwd, file).replace(/\\/g, '/'),
           line,
           import: specifier,
@@ -170,21 +219,516 @@ function analyzeImport(specifier: string): { isPrivate: boolean; suggestion: str
   return { isPrivate: false, suggestion: '', target: '' };
 }
 
+export function detectIndexHygieneViolations(
+  graph: ModuleGraph,
+  cwd: string = process.cwd(),
+): StandardViolation[] {
+  const violations: StandardViolation[] = [];
+
+  const indexNodes: Array<{
+    name: string;
+    domain?: string;
+    dirPath: string;
+    indexPath: string;
+    declaredExports?: string[];
+    kind: 'module' | 'submodule' | 'domain' | 'shared';
+  }> = [
+    ...graph.modules.map(node => ({ ...node, kind: 'module' as const })),
+    ...graph.submodules.map(node => ({ ...node, kind: 'submodule' as const })),
+    ...graph.domains.map(domain => ({
+      name: domain.name,
+      domain: domain.name,
+      dirPath: domain.dirPath,
+      indexPath: domain.indexPath,
+      declaredExports: domain.declaredExports,
+      kind: 'domain' as const,
+    })),
+  ];
+
+  const sharedIndexPaths = fg.sync([
+    '**/shared/index.{ts,tsx,js,mjs,mts,jsx}',
+    '**/_shared/index.{ts,tsx,js,mjs,mts,jsx}',
+  ], { cwd, absolute: true, onlyFiles: true, ignore: ['**/node_modules/**'] });
+
+  for (const sharedIndexPath of sharedIndexPaths) {
+    if (!indexNodes.some(node => path.resolve(node.indexPath) === path.resolve(sharedIndexPath))) {
+      indexNodes.push({
+        name: 'shared',
+        dirPath: path.dirname(sharedIndexPath),
+        indexPath: sharedIndexPath,
+        kind: 'shared' as const,
+      });
+    }
+  }
+
+  for (const node of indexNodes) {
+    if (!node.indexPath || !fs.existsSync(node.indexPath)) continue;
+
+    const code = fs.readFileSync(node.indexPath, 'utf-8');
+    const sourceFile = ts.createSourceFile(
+      node.indexPath,
+      code,
+      ts.ScriptTarget.Latest,
+      true,
+      node.indexPath.endsWith('.js') || node.indexPath.endsWith('.mjs')
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS,
+    );
+    const relativeFile = path.relative(cwd, node.indexPath).replace(/\\/g, '/');
+
+    if (node.kind === 'module' || node.kind === 'domain') {
+      const expectedCallee = node.kind === 'domain' ? 'Domain' : 'Module';
+      const contractCall = sourceFile.statements.find(stmt =>
+        ts.isExpressionStatement(stmt) &&
+        ts.isCallExpression(stmt.expression) &&
+        ts.isIdentifier(stmt.expression.expression) &&
+        stmt.expression.expression.text === expectedCallee
+      );
+      let canValidateExports = Boolean(contractCall);
+      const contractLine = contractCall
+        ? sourceFile.getLineAndCharacterOfPosition(contractCall.getStart(sourceFile)).line + 1
+        : 1;
+      if (
+        contractCall &&
+        ts.isExpressionStatement(contractCall) &&
+        ts.isCallExpression(contractCall.expression)
+      ) {
+        const options = contractCall.expression.arguments[1];
+        if (options && !ts.isObjectLiteralExpression(options)) {
+          canValidateExports = false;
+        } else if (options && ts.isObjectLiteralExpression(options)) {
+          const exportsOption = options.properties.find(prop =>
+            ts.isPropertyAssignment(prop) &&
+            ((ts.isIdentifier(prop.name) && prop.name.text === 'exports') ||
+              (ts.isStringLiteral(prop.name) && prop.name.text === 'exports'))
+          );
+          if (exportsOption && ts.isPropertyAssignment(exportsOption)) {
+            canValidateExports =
+              ts.isArrayLiteralExpression(exportsOption.initializer) &&
+              exportsOption.initializer.elements.every(element =>
+                ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)
+              );
+          }
+        }
+      }
+
+      if (canValidateExports) {
+        const declaredExports = node.declaredExports ?? [];
+        const actualExports = readIndexExports(node.indexPath).namedExports;
+
+        for (const symbol of actualExports) {
+          if (declaredExports.includes(symbol)) continue;
+          violations.push({
+            type: ViolationType.UNDECLARED_EXPORT,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_EXPORT),
+            module: node.name,
+            domain: node.domain,
+            message: `${expectedCallee} "${node.name}" exports "${symbol}" but it is not declared in exports[].`,
+            suggestion: `Add "${symbol}" to exports[] of ${expectedCallee}("${node.name}") or remove the export.`,
+            location: { file: relativeFile, line: contractLine },
+          });
+        }
+
+        if (node.kind === 'module') {
+          for (const symbol of declaredExports) {
+            if (actualExports.includes(symbol)) continue;
+            violations.push({
+              type: ViolationType.EXPORT_MISMATCH,
+              severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
+              module: node.name,
+              domain: node.domain,
+              message: `Module "${node.name}" declares "${symbol}" in exports[] but does not export it from its index.`,
+              suggestion: `Re-export "${symbol}" from the module index or remove it from exports[].`,
+              location: { file: relativeFile, line: contractLine },
+            });
+          }
+        }
+
+        const parentDir = path.resolve(node.dirPath);
+        for (const stmt of sourceFile.statements) {
+          if (
+            !ts.isExportDeclaration(stmt) ||
+            !stmt.moduleSpecifier ||
+            !ts.isStringLiteral(stmt.moduleSpecifier) ||
+            !stmt.exportClause ||
+            !ts.isNamedExports(stmt.exportClause)
+          ) {
+            continue;
+          }
+
+          const targetPath = path.resolve(path.dirname(node.indexPath), stmt.moduleSpecifier.text);
+          const parentRelativePath = path.relative(parentDir, targetPath);
+          const isInsideParent = parentRelativePath !== '' &&
+            !parentRelativePath.startsWith('..') &&
+            !path.isAbsolute(parentRelativePath);
+          if (!isInsideParent) continue;
+
+          const submodule = graph.submodules.find(candidate => {
+            if (candidate.parentModule !== node.name || candidate.domain !== node.domain) return false;
+            const relativePath = path.relative(path.resolve(candidate.dirPath), targetPath);
+            return relativePath === '' ||
+              (!relativePath.startsWith('..') && !path.isAbsolute(relativePath));
+          });
+          if (!submodule) continue;
+
+          const domain = node.domain
+            ? graph.domains.find(candidate => candidate.name === node.domain)
+            : undefined;
+          if (!domain) continue;
+
+          if (!fs.existsSync(domain.indexPath)) continue;
+          const domainSource = ts.createSourceFile(
+            domain.indexPath,
+            fs.readFileSync(domain.indexPath, 'utf-8'),
+            ts.ScriptTarget.Latest,
+            true,
+            domain.indexPath.endsWith('.js') || domain.indexPath.endsWith('.mjs')
+              ? ts.ScriptKind.JS
+              : ts.ScriptKind.TS,
+          );
+          const domainCall = domainSource.statements.find(stmt =>
+            ts.isExpressionStatement(stmt) &&
+            ts.isCallExpression(stmt.expression) &&
+            ts.isIdentifier(stmt.expression.expression) &&
+            stmt.expression.expression.text === 'Domain'
+          );
+          if (!domainCall || !ts.isExpressionStatement(domainCall) || !ts.isCallExpression(domainCall.expression)) {
+            continue;
+          }
+          const domainOptions = domainCall.expression.arguments[1];
+          if (domainOptions && !ts.isObjectLiteralExpression(domainOptions)) continue;
+          if (domainOptions && ts.isObjectLiteralExpression(domainOptions)) {
+            const exportsOption = domainOptions.properties.find(prop =>
+              'name' in prop &&
+              prop.name !== undefined &&
+              ((ts.isIdentifier(prop.name) && prop.name.text === 'exports') ||
+                (ts.isStringLiteral(prop.name) && prop.name.text === 'exports'))
+            );
+            if (
+              exportsOption &&
+              (!ts.isPropertyAssignment(exportsOption) ||
+                !ts.isArrayLiteralExpression(exportsOption.initializer) ||
+                !exportsOption.initializer.elements.every(element =>
+                  ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)
+                ))
+            ) {
+              continue;
+            }
+          }
+
+          const domainExports = readIndexExports(domain.indexPath).namedExports;
+          const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+          for (const element of stmt.exportClause.elements) {
+            const symbol = element.name.text;
+            if (!(domain.declaredExports ?? []).includes(symbol)) {
+              violations.push({
+                type: ViolationType.UNDECLARED_EXPORT,
+                severity: getCheckSeverity(ViolationType.UNDECLARED_EXPORT),
+                module: node.name,
+                domain: node.domain,
+                message: `Module "${node.name}" reexports SubModule symbol "${symbol}" but it is not declared in Domain("${node.domain}") exports[].`,
+                suggestion: `Add "${symbol}" to exports[] of Domain("${node.domain}") or remove it from the module index.`,
+                location: { file: relativeFile, line },
+              });
+            } else if (!domainExports.includes(symbol)) {
+              violations.push({
+                type: ViolationType.EXPORT_MISMATCH,
+                severity: getCheckSeverity(ViolationType.EXPORT_MISMATCH),
+                module: node.name,
+                domain: node.domain,
+                message: `Domain "${node.domain}" declares SubModule symbol "${symbol}" in exports[] but does not reexport it from its index.`,
+                suggestion: `Reexport "${symbol}" from the domain index or remove it from Domain("${node.domain}") exports[].`,
+                location: { file: relativeFile, line },
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const push = (
+      type: Exclude<ViolationType, typeof ViolationType.RELATIVE_BOUNDARY_VIOLATION>,
+      message: string,
+      suggestion: string,
+      line?: number,
+    ) => {
+      violations.push({
+        type,
+        severity: getCheckSeverity(type),
+        module: node.name,
+        domain: node.domain,
+        message,
+        suggestion,
+        location: line ? { file: relativeFile, line } : undefined,
+      });
+    };
+
+    for (const stmt of sourceFile.statements) {
+      if (ts.isExportAssignment(stmt)) {
+        push(
+          'export-default-forbidden',
+          `The index of module "${node.name}" has an export default.`,
+          'Remove the default export and expose the contract through named exports.',
+          sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1,
+        );
+      }
+
+      if (ts.isExportDeclaration(stmt)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+
+        if (
+          (!stmt.exportClause && stmt.moduleSpecifier) ||
+          (stmt.exportClause && ts.isNamespaceExport(stmt.exportClause))
+        ) {
+          push(
+            'export-star-forbidden',
+            `The index of "${node.name}" contains an export * or export * as namespace.`,
+            'Replace export * and export * as ns with explicit named re-exports.',
+            line,
+          );
+        }
+
+        if (stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+          const exportsDefault = stmt.exportClause.elements.some(element => element.name.text === 'default');
+          if (exportsDefault) {
+            push(
+              'export-default-forbidden',
+              `The index of "${node.name}" reexports a symbol as default.`,
+              'Remove the default export and expose only named exports.',
+              line,
+            );
+          }
+        }
+
+        if (!stmt.moduleSpecifier) continue;
+        if (!ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+
+        const specifier = stmt.moduleSpecifier.text;
+
+        if (
+          (node.kind === 'module' || node.kind === 'submodule') &&
+          (specifier === '@shared' || specifier.startsWith('@shared/'))
+        ) {
+          push(
+            'global-shared-reexport',
+            `The index of module "${node.name}" reexports global shared symbols from "${specifier}".`,
+            'Do not expose global shared symbols as part of this module contract.',
+            line,
+          );
+        }
+
+        const domainSharedMatch = specifier.match(/^@([^/]+)\/shared(?:\/.*)?$/);
+        if (domainSharedMatch && (node.kind === 'module' || node.kind === 'submodule')) {
+          push(
+            'domain-shared-reexport',
+            `The index of module "${node.name}" reexports shared symbols from its domain facade "${specifier}".`,
+            'Remove the domain shared symbols from the module contract.',
+            line,
+          );
+        }
+
+        if (node.kind !== 'module' && node.kind !== 'submodule') {
+          continue;
+        }
+
+        if (specifier.startsWith('@modules/')) {
+          push(
+            'cross-module-reexport',
+            `The index of module "${node.name}" reexports symbols from another module via "${specifier}".`,
+            'Do not reexport implementation from another module.',
+            line,
+          );
+        } else if (specifier.startsWith('./') || specifier.startsWith('../')) {
+          const resolved = path.resolve(path.dirname(node.indexPath), specifier);
+          const insideModule = resolved === path.resolve(node.dirPath) ||
+            resolved.startsWith(path.resolve(node.dirPath) + path.sep);
+          if (!insideModule) {
+            push(
+              'cross-module-reexport',
+              `The index of module "${node.name}" reexports symbols from outside the module via "${specifier}".`,
+              'Do not reexport implementation from another module.',
+              line,
+            );
+          }
+        } else if (specifier.startsWith('@') && /^@[^/]+\/[^/]+/.test(specifier)) {
+          if (!domainSharedMatch && !specifier.startsWith('@shared')) {
+            push(
+              'cross-module-reexport',
+              `The index of module "${node.name}" reexports symbols from another module via "${specifier}".`,
+              'Do not reexport implementation from another module.',
+              line,
+            );
+          }
+        }
+      }
+
+      if (
+        ts.isExpressionStatement(stmt) &&
+        ts.isCallExpression(stmt.expression) &&
+        ts.isIdentifier(stmt.expression.expression) &&
+        (stmt.expression.expression.text === 'Module' || stmt.expression.expression.text === 'Domain')
+      ) {
+        const calleeName = stmt.expression.expression.text;
+        const allowedKeys = calleeName === 'Domain' ? ['exports'] : ['imports', 'exports', 'shared'];
+        const options = stmt.expression.arguments[1];
+        if (options && ts.isObjectLiteralExpression(options)) {
+          for (const prop of options.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const key = ts.isIdentifier(prop.name)
+              ? prop.name.text
+              : ts.isStringLiteral(prop.name)
+                ? prop.name.text
+                : null;
+            if (!key || !allowedKeys.includes(key)) continue;
+            if (!ts.isArrayLiteralExpression(prop.initializer)) {
+              push(
+                'module-non-literal-options',
+                `${calleeName}() option "${key}" must be a literal array of text values.`,
+                `Write "${key}: ['value']" without variables, spreads, or expressions.`,
+                sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
+              );
+              continue;
+            }
+            const hasNonLiteral = prop.initializer.elements.some(element =>
+              !ts.isStringLiteral(element) && !ts.isNoSubstitutionTemplateLiteral(element),
+            );
+            if (hasNonLiteral) {
+              push(
+                'module-non-literal-options',
+                `${calleeName}() option "${key}" contains a non-literal entry.`,
+                `Use string literals only in "${key}"; do not use variables, spreads, or expressions.`,
+                sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1,
+              );
+            }
+          }
+        }
+      }
+
+      if (
+        node.kind !== 'shared' &&
+        (
+          ts.isVariableStatement(stmt) ||
+          ts.isFunctionDeclaration(stmt) ||
+          ts.isClassDeclaration(stmt) ||
+          ts.isEnumDeclaration(stmt) ||
+          ts.isInterfaceDeclaration(stmt) ||
+          ts.isTypeAliasDeclaration(stmt)
+        )
+      ) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+        push(
+          'index-business-logic',
+          `The index of module "${node.name}" contains declarations or logic instead of only declaring and reexporting.`,
+          'Move implementation to a source file and keep the index limited to Module() and named re-exports.',
+          line,
+        );
+      }
+
+      if (
+        node.kind !== 'shared' &&
+        ts.isExpressionStatement(stmt) &&
+        !(
+          ts.isCallExpression(stmt.expression) &&
+          ts.isIdentifier(stmt.expression.expression) &&
+          (
+            (node.kind === 'module' && stmt.expression.expression.text === 'Module') ||
+            (node.kind === 'submodule' && stmt.expression.expression.text === 'SubModule') ||
+            (node.kind === 'domain' && stmt.expression.expression.text === 'Domain')
+          )
+        )
+      ) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+        push(
+          'index-business-logic',
+          `The index of module "${node.name}" contains executable logic.`,
+          'Move implementation to a source file and keep the index limited to Module() and named re-exports.',
+          line,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function detectViolations(
   graph: ModuleGraph,
   cwd: string = process.cwd(),
+  configAliases?: Record<string, string>,
 ): Violation[] {
   const violations: Violation[] = [
     ...detectRelativeBoundaryViolations(graph, cwd),
+    ...detectIndexHygieneViolations(graph, cwd),
   ];
+
+  // R445 / R446 / R449: Validate domain facade exports[] against own-domain modules and facade index
+  for (const domain of graph.domains ?? []) {
+    const facadeExports = domain.declaredExports ?? [];
+    if (facadeExports.length === 0) continue;
+
+    const ownDomainModuleExports = new Set<string>();
+    for (const mod of graph.modules) {
+      if (mod.domain !== domain.name) continue;
+      for (const exp of mod.declaredExports ?? []) {
+        ownDomainModuleExports.add(exp);
+      }
+    }
+
+    const actualDomainExports = fs.existsSync(domain.indexPath)
+      ? readIndexExports(domain.indexPath).namedExports
+      : undefined;
+
+    for (const symbol of facadeExports) {
+      if (!ownDomainModuleExports.has(symbol)) {
+        violations.push({
+          type: ViolationType.FACADE_EXPORT_MISMATCH,
+          severity: getCheckSeverity(ViolationType.FACADE_EXPORT_MISMATCH),
+          module: domain.name,
+          domain: domain.name,
+          message: `Domain "${domain.name}" facade declares "${symbol}" in exports[] but no module in "${domain.name}" exports it.`,
+          suggestion: `Ensure a module inside "${domain.name}" declares "${symbol}" in exports[] or remove "${symbol}" from Domain("${domain.name}") exports[].`,
+        });
+      } else if (actualDomainExports && !actualDomainExports.includes(symbol)) {
+        violations.push({
+          type: ViolationType.FACADE_EXPORT_MISMATCH,
+          severity: getCheckSeverity(ViolationType.FACADE_EXPORT_MISMATCH),
+          module: domain.name,
+          domain: domain.name,
+          message: `Domain "${domain.name}" declares "${symbol}" in exports[] but does not export it from its facade index.`,
+          suggestion: `Re-export "${symbol}" from Domain("${domain.name}") index.ts or remove it from exports[].`,
+        });
+      }
+    }
+  }
   const nodes = graph.modules;
   const subNodes = graph.submodules || [];
   const allNodes = [...nodes, ...subNodes];
   const moduleKeys = new Set(nodes.map(n => buildModuleKey(n.name, n.domain)));
 
   const classifierIndex = buildClassifierIndexFromGraph(graph);
+  const resolvedConfigAliases = new Map<string, string>();
+  if (configAliases) {
+    for (const [aliasKey, targetPath] of Object.entries(configAliases)) {
+      resolvedConfigAliases.set(aliasKey, path.resolve(cwd, targetPath));
+    }
+  }
 
   for (const node of allNodes) {
+    if (
+      node.domain &&
+      node.declaredImports?.includes(`@${node.domain}`) &&
+      !node.actualImports.some(imp => imp.specifier === `@${node.domain}`)
+    ) {
+      violations.push({
+        type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
+        severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
+        module: node.name,
+        domain: node.domain,
+        message: `Module "${node.name}" declares its own domain facade "@${node.domain}" in imports[].`,
+        suggestion: 'Remove the own-domain facade and declare the specific module dependency instead.',
+      });
+    }
+
     for (const imp of node.actualImports) {
       if (imp.specifier.startsWith('./') || imp.specifier.startsWith('../')) {
         continue;
@@ -198,7 +742,31 @@ export function detectViolations(
       }
 
       const classified = classifyImportTarget(imp.specifier, classifierIndex);
-      const isCrossDomain = isCrossDomainImport(node.domain, classified);
+      const isDeclaredFacade =
+        classified.kind === 'domain-root' &&
+        node.declaredImports.includes(`@${classified.domain}`);
+      const isCrossDomain = !isDeclaredFacade && isCrossDomainImport(node.domain, classified);
+
+      if (isDeclaredFacade && classified.kind === 'domain-root') {
+        const targetDomainNode = (graph.domains ?? []).find((d) => d.name === classified.domain);
+        const facadeExports = targetDomainNode?.declaredExports ?? [];
+        if (targetDomainNode) {
+          for (const importedSymbol of imp.symbols ?? []) {
+            if (importedSymbol.name === '*' || importedSymbol.name === 'default') continue;
+            if (!facadeExports.includes(importedSymbol.name)) {
+              violations.push({
+                type: ViolationType.UNDECLARED_IMPORT,
+                severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
+                module: node.name,
+                domain: node.domain,
+                message: `Undeclared symbol: module "${node.name}" imports "${importedSymbol.name}" from domain facade "@${classified.domain}", but it is not declared in Domain("${classified.domain}") exports[].`,
+                suggestion: `Declare "${importedSymbol.name}" in exports[] of Domain("${classified.domain}") or remove the import.`,
+                location: { file: imp.file, line: imp.line },
+              });
+            }
+          }
+        }
+      }
 
       if (isCrossDomain) {
         const targetDomain =
@@ -217,13 +785,37 @@ export function detectViolations(
 
         violations.push({
           type: ViolationType.DOMAIN_BOUNDARY_VIOLATION,
-          severity: 'error',
+          severity: getCheckSeverity(ViolationType.DOMAIN_BOUNDARY_VIOLATION),
           module: node.name,
           domain: node.domain,
           message,
           suggestion: details,
           location: { file: imp.file, line: imp.line },
         });
+      } else {
+        const configAliasDomain = findConfigAliasDomainBypass(
+          imp.specifier,
+          node.domain,
+          resolvedConfigAliases,
+          graph.domains ?? [],
+        );
+        if (configAliasDomain) {
+          const { message, details } = describeDomainBoundaryViolation(
+            node.name,
+            node.domain,
+            imp.specifier,
+            configAliasDomain,
+          );
+          violations.push({
+            type: ViolationType.DOMAIN_BOUNDARY_VIOLATION,
+            severity: getCheckSeverity(ViolationType.DOMAIN_BOUNDARY_VIOLATION),
+            module: node.name,
+            domain: node.domain,
+            message,
+            suggestion: details,
+            location: { file: imp.file, line: imp.line },
+          });
+        }
       }
 
       // 2. SUBMODULE_DIRECT_SIBLING
@@ -234,7 +826,7 @@ export function detectViolations(
           const parentAlias = parts[0];
           violations.push({
             type: ViolationType.SUBMODULE_DIRECT_SIBLING,
-            severity: 'warn',
+            severity: getCheckSeverity(ViolationType.SUBMODULE_DIRECT_SIBLING),
             module: node.name,
             domain: node.domain,
             message: `Direct sibling access: submodule "${node.name}" directly imports sibling submodule "${sibling}".`,
@@ -257,18 +849,22 @@ export function detectViolations(
       // The specific case this rule catches: a submodule importing the root domain
       // barrel (`@billing`) from *within* that domain, which bypasses the parent
       // module abstraction entirely.
-      if ('parentModule' in node && node.domain) {
-        if (imp.specifier === `@${node.domain}`) {
-          violations.push({
-            type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
-            severity: 'warn',
-            module: node.name,
-            domain: node.domain,
-            message: `Domain bypass: submodule "${node.name}" directly imports its own domain root "@${node.domain}".`,
-            suggestion: `Access domain resources through the parent module "@modules/${node.parentModule}" instead of the domain root.`,
-            location: { file: imp.file, line: imp.line },
-          });
-        }
+      if (node.domain && imp.specifier === `@${node.domain}`) {
+        const nodeDescription = 'parentModule' in node
+          ? `submodule "${node.name}"`
+          : `module "${node.name}"`;
+        const suggestion = 'parentModule' in node
+          ? `Access domain resources through the parent module "@modules/${node.parentModule}" instead of the domain root.`
+          : 'Import the required sibling module directly and declare it in imports[].';
+        violations.push({
+          type: ViolationType.SUBMODULE_DOMAIN_BYPASS,
+          severity: getCheckSeverity(ViolationType.SUBMODULE_DOMAIN_BYPASS),
+          module: node.name,
+          domain: node.domain,
+          message: `Domain bypass: ${nodeDescription} imports its own domain root "@${node.domain}".`,
+          suggestion,
+          location: { file: imp.file, line: imp.line },
+        });
       }
 
       const { isPrivate, suggestion, target: fallbackTarget } = analyzeImport(imp.specifier);
@@ -276,7 +872,7 @@ export function detectViolations(
       if (isPrivate) {
         violations.push({
           type: ViolationType.PRIVATE_IMPORT,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
           module: node.name,
           domain: node.domain,
           message: `Private import detected: module "${node.name}" directly imports internal path from "${imp.specifier}".`,
@@ -285,30 +881,59 @@ export function detectViolations(
         });
       } else if (!isCrossDomain) {
         let target: string | undefined;
+        let targetDomain: string | undefined = node.domain;
         if (classified.kind === 'domain-module' && classified.domain === node.domain) {
           target = classified.name;
         } else if (classified.kind === 'modules-alias') {
           const sameDomainCand = classified.candidates.find(c => c.domain === node.domain);
-          if (sameDomainCand) {
-            target = sameDomainCand.name;
+          const flatCand = classified.candidates.find(c => c.domain === undefined);
+          const resolvedCand = sameDomainCand ?? flatCand;
+          if (resolvedCand) {
+            target = resolvedCand.name;
+            targetDomain = resolvedCand.domain;
           }
         } else if (classified.kind === 'other') {
           target = fallbackTarget;
         }
 
         if (target && target !== node.name) {
-          const targetKey = buildModuleKey(target, node.domain);
+          const targetKey = buildModuleKey(target, targetDomain);
           if (moduleKeys.has(targetKey)) {
             if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
               violations.push({
                 type: ViolationType.UNDECLARED_IMPORT,
-                severity: 'warn',
+                severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
                 module: node.name,
                 domain: node.domain,
                 message: `Undeclared import: module "${node.name}" imports from "${target}" but it is not declared.`,
                 suggestion: `Add "${target}" to the imports array in the Module() declaration of "${node.name}".`,
                 location: { file: imp.file, line: imp.line },
               });
+            }
+
+            if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
+              continue;
+            }
+
+            const targetNode = graph.modules.find(candidate =>
+              candidate.name === target &&
+              (candidate.domain === node.domain || candidate.domain === undefined)
+            );
+            if (targetNode) {
+              for (const importedSymbol of imp.symbols ?? []) {
+                if (importedSymbol.name === '*') continue;
+                if (!targetNode.declaredExports.includes(importedSymbol.name)) {
+                  violations.push({
+                    type: ViolationType.UNDECLARED_IMPORT,
+                    severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
+                    module: node.name,
+                    domain: node.domain,
+                    message: `Undeclared symbol: module "${node.name}" imports "${importedSymbol.name}" from module "${target}", but it is not declared in exports[].`,
+                    suggestion: `Declare "${importedSymbol.name}" in exports[] of Module("${target}") or remove the import.`,
+                    location: { file: imp.file, line: imp.line },
+                  });
+                }
+              }
             }
           }
         }
@@ -329,7 +954,7 @@ export function detectViolations(
     if (domainSet.has(undefined) && domainSet.size > 1) {
       violations.push({
         type: ViolationType.MODULE_SPACE_CONFLICT,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.MODULE_SPACE_CONFLICT),
         module: name,
         message: `Module space conflict: "${name}" exists in both flat space and domain space.`,
         suggestion: `Rename one of the modules. Cannot exist in both flat space and domain space.`,
@@ -380,7 +1005,7 @@ export function detectCouplingWarnings(
     if (fanOutCount > fanOutThreshold) {
       warnings.push({
         type: ViolationType.FAN_OUT_HIGH,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.FAN_OUT_HIGH),
         module: node.name,
         domain: node.domain,
         message: `High fan-out coupling: "${nodeKey}" imports from ${fanOutCount} modules (threshold: ${fanOutThreshold}).`,
@@ -397,7 +1022,7 @@ export function detectCouplingWarnings(
       if (fanInCount > fanInThreshold) {
         warnings.push({
           type: ViolationType.FAN_IN_HIGH,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.FAN_IN_HIGH),
           module: node.name,
           domain: node.domain,
           message: `High fan-in coupling: "${nodeKey}" is consumed by ${fanInCount} modules (threshold: ${fanInThreshold}).`,
@@ -481,7 +1106,7 @@ export function detectAliasViolations(opts: AliasViolationOptions): StandardViol
 
         violations.push({
           type: ViolationType.UNDECLARED_ALIAS,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.UNDECLARED_ALIAS),
           module: node.name,
           domain: node.domain,
           message: `Undeclared alias import "@${key}" in module "${node.name}".`,
@@ -524,7 +1149,7 @@ export function detectAliasViolations(opts: AliasViolationOptions): StandardViol
       const chain = cycle.map((k) => `@${k}`).join(' → ');
       violations.push({
         type: ViolationType.ALIAS_CYCLE,
-        severity: 'error',
+        severity: getCheckSeverity(ViolationType.ALIAS_CYCLE),
         module: '', // cycle spans multiple files, no single module
         message: `Circular alias dependency: ${chain}.`,
         suggestion: `Break the cycle by restructuring the alias factories. Circular aliases cannot be resolved at bootstrap.`,

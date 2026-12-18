@@ -4,8 +4,15 @@ import fg from 'fast-glob';
 import type { ModuleGraph, ModuleNode, SubModuleNode } from './graph-builder.js';
 import type { Violation } from './violations.js';
 import { ViolationType } from './violations.js';
-import { extractModuleImports } from './import-scanner.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
+import { extractAstImports, extractModuleImports } from './import-scanner.js';
 import { type InternalRegistry, buildModuleKey } from '../../core/registry.js';
+import { normalizePath } from '../../core/utils/paths.js';
+import {
+  buildClassifierIndexFromGraph,
+  findSharedBusinessImportTarget,
+  type BusinessTargetDir,
+} from '../../core/utils/import-classifier.js';
 
 /**
  * Checks for shared access violations across the module graph.
@@ -14,6 +21,7 @@ export async function checkSharedAccess(
   graph: ModuleGraph,
   registry: InternalRegistry,
   cwd: string = process.cwd(),
+  configAliases?: Record<string, string>,
 ): Promise<Violation[]> {
   const violations: Violation[] = [];
 
@@ -43,22 +51,56 @@ export async function checkSharedAccess(
 
   // ─── Step A: Detect UNDECLARED_SHARED ───────────────────────────────────────
   for (const mod of graph.modules) {
+    const rawModule = registry.getRawModule(mod.name, mod.domain);
+    const moduleShared = rawModule?.shared || [];
+
+    // R267 / R269 / R270: Validate shared[] declarations (only exact '@shared', once)
+    let seenGlobalShared = false;
+    for (const sharedDecl of moduleShared) {
+      if (sharedDecl !== '@shared') {
+        violations.push({
+          type: ViolationType.UNDECLARED_SHARED,
+          severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares invalid shared entry "${sharedDecl}"; only exact "@shared" is allowed.`,
+          suggestion: `Replace "${sharedDecl}" with "@shared" or remove it from shared[] in Module("${mod.name}").`,
+        });
+      } else if (seenGlobalShared) {
+        violations.push({
+          type: ViolationType.UNDECLARED_SHARED,
+          severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares "@shared" multiple times in shared[].`,
+          suggestion: `Keep a single "@shared" entry in shared[] of Module("${mod.name}").`,
+        });
+      } else {
+        seenGlobalShared = true;
+      }
+    }
+
     const _declaredShared = mod.declaredImports.filter(imp => imp.startsWith('@shared'));
     const files = getModuleFiles(mod.dirPath);
 
     for (const file of files) {
       const imports = extractModuleImports(file, ['@shared']);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared')) {
-          // Check if @shared is declared in shared[] (which is stored in declaredImports for now)
-          // Note: shared[] is not yet in ModuleNode, we need to check the registry
-          const rawModule = registry.getRawModule(mod.name, mod.domain);
-          const moduleShared = rawModule?.shared || [];
-          
-          if (!moduleShared.some((s: string) => imp.specifier === s || imp.specifier.startsWith(s + '/'))) {
+        if (imp.specifier.startsWith('@shared/')) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: mod.name,
+            domain: mod.domain,
+            message: `Module "${mod.name}" imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier === '@shared') {
+          if (!moduleShared.includes('@shared')) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,
-              severity: 'warn',
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
               module: mod.name,
               domain: mod.domain,
               message: `Module "${mod.name}" imports from "${imp.specifier}" but does not declare it in shared[].`,
@@ -103,7 +145,7 @@ export async function checkSharedAccess(
       if (!usedShared.has(sharedDecl)) {
         violations.push({
           type: ViolationType.UNUSED_SHARED,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.UNUSED_SHARED),
           module: mod.name,
           domain: mod.domain,
           message: `Module "${mod.name}" declares "${sharedDecl}" in shared[] but never imports from it.`,
@@ -121,6 +163,10 @@ export async function checkSharedAccess(
     onlyFiles: true,
     ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/node_modules/**'],
   });
+
+  const globalSharedEntry = registry.getShared('@shared');
+  const globalSharedDir = globalSharedEntry?.path;
+  const normGlobalSharedDir = globalSharedDir ? normalizePath(path.resolve(globalSharedDir)) : null;
 
   for (const file of allSourceFiles) {
     const imports = extractModuleImports(file);
@@ -142,7 +188,7 @@ export async function checkSharedAccess(
           if (sourceDomain !== targetDomain) {
             violations.push({
               type: ViolationType.SHARED_SCOPE_VIOLATION,
-              severity: 'error',
+              severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
               module: sourceNode.name,
               domain: sourceNode.domain,
               message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
@@ -152,6 +198,101 @@ export async function checkSharedAccess(
           }
         }
       }
+    }
+
+    // R284 / R302: Files outside registered modules/submodules (e.g. domain facades, _shared, root entrypoints)
+    // still cannot import @shared/* or @<domain>/shared/* subpaths, or reach into shared internals via relative paths.
+    if (!fileToModule.has(file)) {
+      const astImports = extractAstImports(file);
+      const normFile = normalizePath(path.resolve(file));
+      const domainSharedEntries = registry.getAllShared().filter(e => e.type === 'domain-scoped');
+
+      for (const imp of astImports) {
+        if (imp.specifier.startsWith('@shared/')) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: '@shared',
+            message: `Import subpath "${imp.specifier}" from @shared is not allowed.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+          continue;
+        }
+
+        const domSubMatch = imp.specifier.match(/^@([^/]+)\/shared\/.+$/);
+        if (domSubMatch && domainNames.has(domSubMatch[1])) {
+          violations.push({
+            type: ViolationType.PRIVATE_IMPORT,
+            severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+            module: `@${domSubMatch[1]}/shared`,
+            domain: domSubMatch[1],
+            message: `Private import detected: subpath "${imp.specifier}" from "@${domSubMatch[1]}/shared" is not allowed.`,
+            suggestion: `Import only the public index: "@${domSubMatch[1]}/shared".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+          continue;
+        }
+
+        if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
+        const resolved = normalizePath(path.resolve(path.dirname(file), imp.specifier));
+
+        if (normGlobalSharedDir) {
+          const isInsideGlobalShared =
+            normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`);
+          if (
+            !isInsideGlobalShared &&
+            (resolved === normGlobalSharedDir || resolved.startsWith(`${normGlobalSharedDir}/`))
+          ) {
+            violations.push({
+              type: ViolationType.UNDECLARED_SHARED,
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+              module: '@shared',
+              message: `Relative import "${imp.specifier}" targets internal global shared path, which is not allowed.`,
+              suggestion: 'Import from "@shared" instead of using a relative path into global shared.',
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+            continue;
+          }
+        }
+
+        for (const ds of domainSharedEntries) {
+          const normDsDir = normalizePath(path.resolve(ds.path));
+          const isInsideDs = normFile === normDsDir || normFile.startsWith(`${normDsDir}/`);
+          if (!isInsideDs && (resolved === normDsDir || resolved.startsWith(`${normDsDir}/`))) {
+            violations.push({
+              type: ViolationType.PRIVATE_IMPORT,
+              severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+              module: ds.alias,
+              domain: ds.domain,
+              message: `Private import detected: relative import "${imp.specifier}" targets internal "${ds.alias}" path.`,
+              suggestion: `Import only the public index: "${ds.alias}".`,
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // ─── Step C2: Detect SHARED_MISSING_INDEX (DOM-074) ───────────────────────
+  for (const domain of graph.domains ?? []) {
+    if (!domain.dirPath) continue;
+    const sharedDir = path.join(domain.dirPath, '_shared');
+    if (!fs.existsSync(sharedDir) || !fs.statSync(sharedDir).isDirectory()) continue;
+    const hasIndex = ['index.ts', 'index.js', 'index.mts', 'index.mjs'].some((f) =>
+      fs.existsSync(path.join(sharedDir, f)),
+    );
+    if (!hasIndex) {
+      violations.push({
+        type: ViolationType.SHARED_MISSING_INDEX,
+        severity: getCheckSeverity(ViolationType.SHARED_MISSING_INDEX),
+        module: domain.name,
+        domain: domain.name,
+        message: `Domain "${domain.name}" _shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+        suggestion: `Create "${path.join(sharedDir, 'index.ts')}" or remove the empty _shared folder.`,
+      });
     }
   }
 
@@ -167,18 +308,84 @@ export async function checkSharedAccess(
     for (const file of files) {
       const imports = extractModuleImports(file, ['@shared']);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared')) {
-          // Check if parent has @shared declared
-          const isDeclared = parentShared.some((s: string) => imp.specifier === s || imp.specifier.startsWith(s + '/'));
-          
+        if (imp.specifier.startsWith('@shared/')) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: parentNode.name, // Report on parent, not submodule
+            domain: parentNode.domain,
+            message: `Module "${parentNode.name}" (parent of submodule "${sub.name}") imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier === '@shared') {
+          const isDeclared = parentShared.includes('@shared');
+
           if (!isDeclared) {
             violations.push({
               type: ViolationType.UNDECLARED_SHARED,
-              severity: 'warn',
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
               module: parentNode.name, // Report on parent, not submodule
               domain: parentNode.domain,
               message: `Module "${parentNode.name}" (parent of submodule "${sub.name}") imports from "${imp.specifier}" but does not declare it in shared[].`,
               suggestion: `Add "${imp.specifier}" to shared[] in Module("${parentNode.name}").`,
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // ─── Step E: Detect SHARED_IMPORTS_BUSINESS (R285 / R305) ───────────────────
+  const allSharedEntries = registry.getAllShared();
+  if (allSharedEntries.length > 0) {
+    const classifierIndex = buildClassifierIndexFromGraph(graph);
+    const resolvedConfigAliases = new Map<string, string>();
+    if (configAliases) {
+      for (const [aliasKey, targetPath] of Object.entries(configAliases)) {
+        resolvedConfigAliases.set(aliasKey, path.resolve(cwd, targetPath));
+      }
+    }
+    const businessDirs: BusinessTargetDir[] = [
+      ...(graph.submodules ?? [])
+        .filter(s => Boolean(s.dirPath))
+        .map(s => ({ label: `submodule "${s.name}"`, dirPath: s.dirPath })),
+      ...(graph.modules ?? [])
+        .filter(m => Boolean(m.dirPath))
+        .map(m => ({ label: `module "${m.name}"`, dirPath: m.dirPath })),
+      ...(graph.domains ?? [])
+        .filter(d => Boolean(d.dirPath))
+        .map(d => ({ label: `domain "${d.name}"`, dirPath: d.dirPath })),
+    ].sort((a, b) => b.dirPath.length - a.dirPath.length);
+
+    for (const sharedEntry of allSharedEntries) {
+      const sharedFiles = getModuleFiles(sharedEntry.path).filter(f => !fileToModule.has(f));
+      const scopeLabel =
+        sharedEntry.type === 'global'
+          ? 'Global shared'
+          : `Domain shared "${sharedEntry.alias}"`;
+
+      for (const file of sharedFiles) {
+        const astImports = extractAstImports(file);
+        for (const imp of astImports) {
+          const targetLabel = findSharedBusinessImportTarget({
+            filePath: file,
+            specifier: imp.specifier,
+            sharedDir: sharedEntry.path,
+            classifierIndex,
+            businessDirs,
+            configuredAliases: resolvedConfigAliases,
+            currentSharedAlias: sharedEntry.alias,
+          });
+          if (targetLabel) {
+            violations.push({
+              type: ViolationType.SHARED_IMPORTS_BUSINESS,
+              severity: getCheckSeverity(ViolationType.SHARED_IMPORTS_BUSINESS),
+              module: sharedEntry.alias,
+              domain: sharedEntry.domain,
+              message: `${scopeLabel} imports business target ${targetLabel} via "${imp.specifier}".`,
+              suggestion: `Shared cannot depend on business modules. Move shared contracts into "${sharedEntry.alias}" or invert the dependency.`,
               location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
             });
           }

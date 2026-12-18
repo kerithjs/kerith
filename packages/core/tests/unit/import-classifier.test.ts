@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyImportTarget,
   isCrossDomainImport,
-  buildClassifierIndexFromRegistry,
-  buildClassifierIndexFromGraph,
   type ClassifierIndex
 } from '../../src/core/utils/import-classifier.js';
 

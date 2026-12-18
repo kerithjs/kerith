@@ -216,7 +216,7 @@ export async function scanAliasDeclarations(opts: AliasScanOptions): Promise<Ali
 
   for (const absFile of files) {
     const normFile = path.resolve(absFile);
-    const canonicalUrl = pathToFileURL(absFile).href;
+    const canonicalUrl = pathToFileURL(normFile).href;
 
     // Check if we can reuse unchanged cache entries for this file
     if (!dirtyFiles.has(normFile) && unchangedByFile.has(normFile)) {
@@ -248,8 +248,8 @@ export async function scanAliasDeclarations(opts: AliasScanOptions): Promise<Ali
     let code: string;
     let fileStats: fs.Stats;
     try {
-      code = fs.readFileSync(absFile, 'utf-8');
-      fileStats = fs.statSync(absFile);
+      code = fs.readFileSync(normFile, 'utf-8');
+      fileStats = fs.statSync(normFile);
     } catch {
       continue;
     }
@@ -259,7 +259,7 @@ export async function scanAliasDeclarations(opts: AliasScanOptions): Promise<Ali
     if (!ALIAS_CALLEE_WORD_RE.test(code)) continue;
 
     // Use extractMultipleIdentifierCalls from ast-parser
-    const calls = await extractMultipleIdentifierCalls(absFile, ALIAS_CALLEE_NAMES, {
+    const calls = await extractMultipleIdentifierCalls(normFile, ALIAS_CALLEE_NAMES, {
       warn,
       strictLiteralName: true,
     });

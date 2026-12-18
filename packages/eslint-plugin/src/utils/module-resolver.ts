@@ -10,6 +10,7 @@ const moduleRootCache = new Map<string, string | null>();
 const activeAliasesCache = new Map<string, string[]>();
 const moduleSharedCache = new Map<string, string[]>();
 const moduleNameCache = new Map<string, string | null>();
+const moduleExportsCache = new Map<string, string[] | null>();
 
 const CONFIG_CANDIDATES = ['kerith.config.ts', 'kerith.config.js', 'kerith.config.mjs'] as const;
 const INDEX_EXTENSIONS = ['.ts', '.js', '.mts', '.mjs'] as const;
@@ -44,6 +45,11 @@ export function findModuleRoot(
 
   const absoluteFile = path.resolve(cwd, filePath);
   let result: string | null = null;
+  const resolvedCwd = path.resolve(cwd);
+  const relativeToCwd = path.relative(resolvedCwd, absoluteFile);
+  const isWithinCwd =
+    relativeToCwd === '' ||
+    (!relativeToCwd.startsWith('..') && !path.isAbsolute(relativeToCwd));
 
   if (modulesDir) {
     const modulesRoot = path.resolve(cwd, modulesDir);
@@ -63,13 +69,14 @@ export function findModuleRoot(
 
   if (!result) {
     let dir = path.dirname(absoluteFile);
-    const stopAt = path.resolve(cwd);
+    const stopAt = isWithinCwd ? resolvedCwd : path.parse(absoluteFile).root;
 
     while (dir.length >= stopAt.length) {
       if (hasModuleDeclaration(dir)) {
         result = dir;
         break;
       }
+      if (dir === stopAt) break;
       const parent = path.dirname(dir);
       if (parent === dir) break;
       dir = parent;
@@ -161,9 +168,21 @@ export function getDomainFromFilePath(filePath: string): string | null {
 
   const normalizedPath = filePath.replace(/\\/g, '/');
   let result: string | null = null;
+  let dir = path.dirname(path.resolve(filePath));
+  while (true) {
+    for (const ext of INDEX_EXTENSIONS) {
+      const call = extractIdentifierCall(path.join(dir, `index${ext}`), 'Domain');
+      if (call) {
+        result = call.name;
+        break;
+      }
+    }
+    if (result || path.dirname(dir) === dir) break;
+    dir = path.dirname(dir);
+  }
   
-  const match = normalizedPath.match(/\/domains\/([^/]+)\//);
-  if (match && match[1]) {
+  const match = result ? null : normalizedPath.match(/\/domains\/([^/]+)\//);
+  if (!result && match && match[1]) {
     result = match[1];
   }
 
@@ -330,6 +349,108 @@ export function getModuleShared(
   }
 }
 
+function findIndexForModuleName(
+  moduleName: string,
+  cwd: string,
+  modulesDir?: string,
+): string | null {
+  const roots: string[] = [];
+  if (modulesDir) {
+    roots.push(path.resolve(cwd, modulesDir.replace(/[*{}]/g, '').replace(/\/$/, '')));
+  }
+  roots.push(path.resolve(cwd, 'src/modules'), path.resolve(cwd, 'modules'));
+
+  for (const root of roots) {
+    const candidateDir = path.join(root, moduleName);
+    for (const ext of INDEX_EXTENSIONS) {
+      const candidate = path.join(candidateDir, `index${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+
+  function walk(dir: string, depth: number): string | null {
+    if (depth > 5) return null;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const child = path.join(dir, entry.name);
+      if (entry.name === moduleName) {
+        for (const ext of INDEX_EXTENSIONS) {
+          const candidate = path.join(child, `index${ext}`);
+          if (fs.existsSync(candidate)) return candidate;
+        }
+      }
+      const found = walk(child, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  return walk(cwd, 0);
+}
+
+export function getModuleExportsByName(
+  moduleName: string,
+  options?: { modulesDir?: string; cwd?: string },
+): string[] | null {
+  const cwd = options?.cwd ?? process.cwd();
+  const indexPath = findIndexForModuleName(moduleName, cwd, options?.modulesDir);
+  if (!indexPath) return null;
+  if (moduleExportsCache.has(indexPath)) return moduleExportsCache.get(indexPath)!;
+
+  try {
+    const call = extractIdentifierCall(indexPath, 'Module');
+    const result = call && Array.isArray(call.options.exports)
+      ? call.options.exports as string[]
+      : [];
+    moduleExportsCache.set(indexPath, result);
+    return result;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function getModuleExports(
+  filePath: string,
+  options?: { modulesDir?: string; cwd?: string },
+): string[] | null {
+  const cwd = options?.cwd ?? process.cwd();
+  const moduleRoot = findModuleRoot(filePath, cwd, options?.modulesDir);
+  if (!moduleRoot) return null;
+
+  let indexPath: string | null = null;
+  for (const ext of INDEX_EXTENSIONS) {
+    const candidate = path.join(moduleRoot, `index${ext}`);
+    if (fs.existsSync(candidate)) {
+      indexPath = candidate;
+      break;
+    }
+  }
+  if (!indexPath) return null;
+
+  if (moduleExportsCache.has(indexPath)) {
+    return moduleExportsCache.get(indexPath)!;
+  }
+
+  try {
+    const call = extractIdentifierCall(indexPath, 'Module');
+    if (!call || !Array.isArray(call.options.exports)) {
+      moduleExportsCache.set(indexPath, []);
+      return [];
+    }
+    const result = call.options.exports as string[];
+    moduleExportsCache.set(indexPath, result);
+    return result;
+  } catch (_e) {
+    return null;
+  }
+}
+
 export function getModuleName(
   filePath: string,
   options?: { modulesDir?: string; cwd?: string },
@@ -390,4 +511,5 @@ export function clearAllResolverCaches() {
   clearActiveAliasesCache();
   moduleSharedCache.clear();
   moduleNameCache.clear();
+  moduleExportsCache.clear();
 }

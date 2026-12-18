@@ -1,11 +1,13 @@
 export type HierarchyLevel = 'domain' | 'module' | 'submodule';
 
 export interface DomainOptions {
+  /** Public facade symbols exposed by this domain. */
+  exports?: string[];
   /** Documentation only — does not affect runtime behavior. */
   description?: string;
-  /** Documentation only — lists sub-module folders within this domain. Does not affect runtime behavior. */
+  /** @deprecated Documentation only — lists sub-module folders within this domain. */
   subModules?: string[];
-  /** Documentation only — lists module folders within this domain. Does not affect runtime behavior. */
+  /** @deprecated Documentation only — lists module folders within this domain. */
   modules?: string[];
 }
 

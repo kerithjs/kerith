@@ -111,10 +111,28 @@ function resolveModuleId(
   const key = buildModuleKey(name, domain);
   const byKey = modulesByName.get(key);
   if (byKey) return byKey;
-  if (domain === undefined) {
+  // R124: A module inside a domain can also resolve flat (non-domain) modules by simple name.
+  if (domain !== undefined) {
     return modulesByName.get(name);
   }
   return undefined;
+}
+
+function resolveDependencyTargets(
+  entry: ModuleEntry,
+  modulesByName: Map<string, string>,
+  modules: Map<string, ModuleEntry>,
+): string[] {
+  return entry.imports
+    .filter((name) => !entry.domain || name !== `@${entry.domain}`)
+    .map((imp) => {
+      if (imp.startsWith('@')) {
+        return imp;
+      }
+      const targetId = resolveModuleId(modulesByName, imp, entry.domain);
+      const target = targetId ? modules.get(targetId) : undefined;
+      return target ? buildModuleKey(target.name, target.domain) : buildModuleKey(imp, entry.domain);
+    });
 }
 
 /**
@@ -193,23 +211,46 @@ export function createRegistry(): InternalRegistry {
       const graph = new Map<string, string[]>();
       for (const entry of modules.values()) {
         const key = buildModuleKey(entry.name, entry.domain);
-        graph.set(
-          key,
-          entry.imports.map((n) => buildModuleKey(n, entry.domain)),
-        );
+        graph.set(key, resolveDependencyTargets(entry, modulesByName, modules));
       }
       return graph;
     },
 
     findCircularDependencies(): string[][] {
       const dependencyMap = new Map<string, string[]>();
+      const domainDepMap = new Map<string, Set<string>>();
+
       for (const entry of modules.values()) {
         dependencyMap.set(
           buildModuleKey(entry.name, entry.domain),
-          entry.imports.map((n) => buildModuleKey(n, entry.domain)),
+          resolveDependencyTargets(entry, modulesByName, modules),
         );
+
+        if (entry.domain) {
+          for (const imp of entry.imports) {
+            if (!imp.startsWith('@')) continue;
+            const targetDomain = imp.slice(1);
+            if (targetDomain !== entry.domain && domains.has(targetDomain)) {
+              let set = domainDepMap.get(entry.domain);
+              if (!set) {
+                set = new Set<string>();
+                domainDepMap.set(entry.domain, set);
+              }
+              set.add(targetDomain);
+            }
+          }
+        }
       }
-      return findCircularDependencies(dependencyMap);
+
+      const domainCyclesInput = new Map<string, string[]>();
+      for (const [domain, targets] of domainDepMap.entries()) {
+        domainCyclesInput.set(domain, [...targets]);
+      }
+
+      return [
+        ...findCircularDependencies(dependencyMap),
+        ...findCircularDependencies(domainCyclesInput),
+      ];
     },
 
     seedNitsIds(mapping: Map<string, string>): void {

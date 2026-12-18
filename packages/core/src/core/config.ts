@@ -34,7 +34,7 @@ export const loadConfig = async (
 ): Promise<BootConfig> => {
   const cwd = process.cwd();
   
-  const fileConfig = await loadKerithConfig(cwd, options.logger);
+  const fileConfig = await loadKerithConfig(cwd, options.logger ?? defaultLogHandler);
 
   let finalOrigin = fileConfig.origin;
   let finalModules = fileConfig.modules;

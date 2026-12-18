@@ -66,18 +66,47 @@ describe('no-undeclared-shared rule', () => {
 
     const validCases = [
       { code: "import { TaxCalculator } from '@shared';" },
-      { code: "import { calculate } from '@shared/utils';" },
       { code: "import { something } from './local.js';" },
+    ];
+    const invalidSubpathCases = [
+      {
+        code: "import { calculate } from '@shared/utils';",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'billing' } }],
+      },
+      {
+        code: "const mod = import('@shared/utils');",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'billing' } }],
+      },
+      {
+        code: "const util = require('@shared/utils');",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'billing' } }],
+      },
+      {
+        code: "export { calculate } from '@shared/utils';",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'billing' } }],
+      },
+      {
+        code: "Module('billing', { shared: ['@shared/utils'] });",
+        errors: [{ messageId: 'invalidSharedDeclaration', data: { entry: '@shared/utils', module: 'billing' } }],
+      },
+      {
+        code: "Module('billing', { shared: ['@billing/shared'] });",
+        errors: [{ messageId: 'invalidSharedDeclaration', data: { entry: '@billing/shared', module: 'billing' } }],
+      },
+      {
+        code: "Module('billing', { shared: ['@shared', '@shared'] });",
+        errors: [{ messageId: 'invalidSharedDeclaration', data: { entry: '@shared', module: 'billing' } }],
+      },
     ];
 
     testerJs.run('no-undeclared-shared (JS) valid', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidSubpathCases,
     });
 
     testerTs.run('no-undeclared-shared (TS) valid', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidSubpathCases,
     });
   });
 
@@ -89,15 +118,27 @@ describe('no-undeclared-shared rule', () => {
     const validCases = [
       { code: "import { TaxCalculator } from '@shared';" },
     ];
+    const invalidOutsideCases = [
+      {
+        code: "import { calculate } from '@shared/utils';",
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'unknown' } }],
+      },
+      {
+        code: "import { helper } from '../shared/utils.js';",
+        filename: '/project/src/billing/index.ts',
+        options: [{ projectRoot: '/project' }],
+        errors: [{ messageId: 'undeclaredShared', data: { module: 'unknown' } }],
+      },
+    ];
 
     testerJs.run('no-undeclared-shared (JS) outside module', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidOutsideCases,
     });
 
     testerTs.run('no-undeclared-shared (TS) outside module', rule, {
       valid: validCases,
-      invalid: [],
+      invalid: invalidOutsideCases,
     });
   });
 });

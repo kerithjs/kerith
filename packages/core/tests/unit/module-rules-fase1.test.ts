@@ -1,0 +1,1911 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRegistry, registryContext } from '../../src/core/registry.js';
+import { scanFromConfig } from '../../src/bootstrap/scanner.js';
+import { getRuntimeSeverity } from '../../src/core/severity-table.js';
+import { loadKerithConfig } from '../../src/config/kerith-config.js';
+import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
+import { runAliasActivation } from '../../src/bootstrap/steps/step-05-aliases.js';
+import { runDynamicImports } from '../../src/bootstrap/steps/step-06-imports.js';
+import { createAliasMatcher } from '../../src/aliases/matcher.js';
+import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
+import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
+import { detectViolations, detectIndexHygieneViolations } from '../../src/cli/lib/violations.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const moduleUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
+
+describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
+  const tmpDirs: string[] = [];
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    for (const d of tmpDirs) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+    tmpDirs.length = 0;
+  });
+
+  function makeTmpDir(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-fase1-mod-'));
+    tmpDirs.push(dir);
+    return dir;
+  }
+
+  async function runModuleIndex(folderName: string, body: string, registry = createRegistry()): Promise<void> {
+    const root = makeTmpDir();
+    const modDir = path.join(root, folderName);
+    fs.mkdirSync(modDir, { recursive: true });
+    const indexPath = path.join(modDir, 'index.ts');
+    fs.writeFileSync(indexPath, `import { Module } from '${moduleUrl}';\n${body}\n`);
+
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}-${Math.random()}`);
+    });
+  }
+
+  it('R049: warns on unknown options in Module() instead of silently ignoring them', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await runModuleIndex('users', "Module('users', { unknownFlag: true });");
+
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0][0]).toContain('[UNKNOWN_MODULE_OPTION]');
+    expect(warnSpy.mock.calls[0][0]).toContain('unknownFlag');
+  });
+
+  it('R051 & AIE-074: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['auth', 'auth'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_IMPORT' });
+  });
+
+  it('R052 & AIE-138: throws DUPLICATE_MODULE_EXPORT when exports[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { exports: ['UserService', 'UserService'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_EXPORT' });
+  });
+
+  it('R053: throws DUPLICATE_MODULE_SHARED when shared[] has duplicate entries', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { shared: ['@shared', '@shared'] });"),
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MODULE_SHARED' });
+  });
+
+  it('R054 & AIE-069: throws SELF_IMPORT when a module declares itself in imports[] (bare or alias)', async () => {
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['users'] });"),
+    ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
+
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['@modules/users'] });"),
+    ).rejects.toMatchObject({ code: 'SELF_IMPORT' });
+  });
+
+  it('R137: rejects module aliases and domain-module aliases in imports[]', async () => {
+    for (const invalidImport of ['@modules/payments', '@billing/payments', '@unknown/module']) {
+      await expect(
+        runModuleIndex('users', `Module('users', { imports: ['${invalidImport}'] });`),
+      ).rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    }
+
+    await expect(
+      runModuleIndex('users', "Module('users', { imports: ['payments'] });"),
+    ).resolves.toBeUndefined();
+  });
+
+  it('R137: accepts a domain facade but rejects facade subpaths', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'billing');
+    const usersDir = path.join(root, 'modules', 'users');
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['@billing'] });\n`,
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+
+    await registryContext.run(registry, async () => {
+      await expect(import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}-${Math.random()}`)).resolves.toBeDefined();
+    });
+
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['@billing/payments'] });\n`,
+    );
+    const subpathRegistry = createRegistry();
+    subpathRegistry.registerDomain({ name: 'billing', path: billingDir });
+    await registryContext.run(subpathRegistry, async () => {
+      await expect(import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}-${Math.random()}`))
+        .rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    });
+  });
+
+  it('R010: throws SUBMODULE_OUTSIDE_FOLDER at runtime when Module() is nested inside another Module()', async () => {
+    const root = makeTmpDir();
+    const parentMod = path.join(root, 'users');
+    const nestedMod = path.join(parentMod, 'billing');
+    fs.mkdirSync(nestedMod, { recursive: true });
+
+    const parentIdx = path.join(parentMod, 'index.ts');
+    const nestedIdx = path.join(nestedMod, 'index.ts');
+    fs.writeFileSync(parentIdx, `import { Module } from '${moduleUrl}';\nModule('users');\n`);
+    fs.writeFileSync(nestedIdx, `import { Module } from '${moduleUrl}';\nModule('billing');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(parentIdx).href}?t=${Date.now()}`);
+      await expect(
+        import(`${pathToFileURL(nestedIdx).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
+    });
+  });
+
+  it('R010: scanFromConfig throws SUBMODULE_OUTSIDE_FOLDER when a Module() is inside another Module() folder', async () => {
+    const root = makeTmpDir();
+    const parentMod = path.join(root, 'src', 'modules', 'users');
+    const nestedMod = path.join(parentMod, 'billing');
+    fs.mkdirSync(nestedMod, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(parentMod, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('users');\n",
+    );
+    fs.writeFileSync(
+      path.join(nestedMod, 'index.ts'),
+      "import { Module } from '@kerith/core';\nModule('billing');\n",
+    );
+
+    await expect(
+      scanFromConfig(
+        { origin: './src/modules', modules: 'src/modules/*' } as any,
+        root,
+      ),
+    ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
+  });
+
+  it('has severity table entries for all Fase 1 module rules', () => {
+    expect(getRuntimeSeverity('SUBMODULE_OUTSIDE_FOLDER', false)).toBe('error');
+    expect(getRuntimeSeverity('UNKNOWN_MODULE_OPTION', false)).toBe('warn');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_EXPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_MODULE_SHARED', false)).toBe('error');
+    expect(getRuntimeSeverity('SELF_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_IMPORT', false)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_IMPORT', true)).toBe('error');
+    expect(getRuntimeSeverity('RESERVED_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', false)).toBe('warn');
+    expect(getRuntimeSeverity('MODULE_SHARED_FOLDER', true)).toBe('error');
+    expect(getRuntimeSeverity('INVALID_MODULE_NAME', false)).toBe('error');
+    expect(getRuntimeSeverity('DUPLICATE_ALIAS', false)).toBe('error');
+  });
+
+  it('R080 & R088: throws RESERVED_NAME for reserved module names and reserved aliases', async () => {
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-tmp']) {
+      await expect(
+        runModuleIndex(reserved, `Module('${reserved}');`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    }
+  });
+
+  it('R081: warns when a module has its own _shared folder', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const root = makeTmpDir();
+    const modDir = path.join(root, 'users');
+    fs.mkdirSync(path.join(modDir, '_shared'), { recursive: true });
+    const indexPath = path.join(modDir, 'index.ts');
+    fs.writeFileSync(indexPath, `import { Module } from '${moduleUrl}';\nModule('users');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}`);
+    });
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[MODULE_SHARED_FOLDER]'));
+  });
+
+  it('R085: throws INVALID_MODULE_NAME when Module() name does not match /^[a-z0-9-]+$/', async () => {
+    await expect(
+      runModuleIndex('UsersModule', "Module('UsersModule');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+
+    await expect(
+      runModuleIndex('user_profile', "Module('user_profile');"),
+    ).rejects.toMatchObject({ code: 'INVALID_MODULE_NAME' });
+  });
+
+  it('R087: throws RESERVED_NAME when module name matches an existing domain name', async () => {
+    const root = makeTmpDir();
+    const domainDir = path.join(root, 'billing');
+    const modDir = path.join(root, 'modules', 'billing');
+    fs.mkdirSync(domainDir, { recursive: true });
+    fs.mkdirSync(modDir, { recursive: true });
+    const modIndex = path.join(modDir, 'index.ts');
+    fs.writeFileSync(modIndex, `import { Module } from '${moduleUrl}';\nModule('billing');\n`);
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: domainDir });
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(modIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'RESERVED_NAME' });
+    });
+  });
+
+  it('R201 & AIE-028: loadKerithConfig throws DUPLICATE_ALIAS when kerith.config repeats an alias key', async () => {
+    const root = makeTmpDir();
+    fs.writeFileSync(
+      path.join(root, 'kerith.config.js'),
+      "export default {\n  aliases: {\n    '@utils': './src/a',\n    '@utils': './src/b',\n  },\n};\n",
+    );
+
+    await expect(loadKerithConfig(root)).rejects.toMatchObject({
+      code: 'DUPLICATE_ALIAS',
+    });
+  });
+
+  it('AIE-066: throws DOMAIN_IN_IMPORTS when Module() declares a bare domain name in imports[]', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'billing');
+    const usersDir = path.join(root, 'modules', 'users');
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(
+      usersIndex,
+      `import { Module } from '${moduleUrl}';\nModule('users', { imports: ['billing'] });\n`,
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+
+    await registryContext.run(registry, async () => {
+      await expect(
+        import(`${pathToFileURL(usersIndex).href}?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'DOMAIN_IN_IMPORTS' });
+    });
+  });
+
+  it('AIE-066: accepts @<domain> facade in imports[] in strict mode without MISSING_IMPORT', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(root, 'src', 'billing', 'orders');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const usersFile = path.join(usersDir, 'service.ts');
+    fs.writeFileSync(usersFile, "import { OrderService } from '@billing';\nexport class UsersService {}\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['OrderService'], registeredAt: new Date() });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule('orders', { exports: ['OrderService'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('users', { imports: ['@billing'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [usersFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+  });
+
+  it('R124: warns but does not fail or create a dependency for the own domain facade', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const sourceFile = path.join(ordersDir, 'orders.service.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sourceFile, "import '@billing';\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule(
+      'orders',
+      { imports: [] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0][0]).toContain('own domain facade "@billing"');
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual([]);
+    expect(registry.findCircularDependencies()).toEqual([]);
+  });
+
+  it('R124: warns when imports[] declares the module own-domain facade without using it', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    fs.mkdirSync(ordersDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerModule(
+      'orders',
+      { imports: ['@billing'] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0][0]).toContain('own domain facade "@billing"');
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual([]);
+  });
+
+  it('R123: rejects relative paths, file paths, subpaths, and symbol expressions in imports[]', async () => {
+    for (const invalidImport of ['./foo', '../bar', 'users/service', 'service.ts', '{ UserService }', 'users:service']) {
+      await expect(
+        runModuleIndex('users', `Module('users', { imports: ['${invalidImport}'] });`),
+      ).rejects.toMatchObject({ code: 'INVALID_MODULE_IMPORT' });
+    }
+  });
+
+  it('R124: domain module resolves flat modules and other-domain facades in strict mode and dependency graph', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const authDir = path.join(root, 'src', 'auth');
+    const ordersDir = path.join(billingDir, 'orders');
+    const loggerDir = path.join(root, 'src', 'modules', 'logger');
+    const sourceFile = path.join(ordersDir, 'orders.service.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.mkdirSync(loggerDir, { recursive: true });
+    fs.writeFileSync(
+      sourceFile,
+      "import { LoggerService } from '@modules/logger';\nimport { AuthService } from '@auth';\nexport class OrdersService {}\n",
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, registeredAt: new Date() });
+    registry.registerDomain({ name: 'auth', path: authDir, exports: ['AuthService'], registeredAt: new Date() });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerAlias('@auth', authDir);
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('auth-core', { exports: ['AuthService'] }, path.join(authDir, 'core'), path.join(authDir, 'core', 'index.ts'), 'id_auth_core', 'auth');
+    registry.registerModule('logger', { exports: ['LoggerService'] }, loggerDir, path.join(loggerDir, 'index.ts'), 'id_logger');
+    registry.registerModule(
+      'orders',
+      { imports: ['logger', '@auth'] },
+      ordersDir,
+      path.join(ordersDir, 'index.ts'),
+      'id_orders',
+      'billing',
+    );
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(registry.hasModule('logger', 'billing')).toBe(true);
+    expect(registry.getDependencyGraph().get('billing/orders')).toEqual(['logger', '@auth']);
+    expect(registry.findCircularDependencies()).toEqual([]);
+  });
+
+  it('R140 & R164: throws UNDECLARED_IMPORT in normal mode when a module uses another module without declaring it', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    const sourceFile = path.join(usersDir, 'users.service.ts');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(sourceFile, "import { AuthService } from '@modules/auth';\nexport class UsersService {}\n");
+
+    const registry = createRegistry();
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('auth', { exports: ['AuthService'] }, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: [] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [sourceFile],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+  });
+
+  it('R144: warns with UNUSED_IMPORT in normal mode when a declared import is not used', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerModule('auth', {}, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: ['auth'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('declares import "auth" but never uses it'),
+      expect.objectContaining({ code: 'UNUSED_IMPORT' }),
+    );
+  });
+
+  it('R146: counts module index.ts when deciding whether a declared import is used', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const authDir = path.join(root, 'src', 'modules', 'auth');
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(usersIndex, "import { AuthService } from '@modules/auth';\nexport const ref = AuthService;\n");
+
+    const registry = createRegistry();
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('auth', { exports: ['AuthService'] }, authDir, path.join(authDir, 'index.ts'), 'id_auth');
+    registry.registerModule('users', { imports: ['auth'] }, usersDir, usersIndex, 'id_users');
+
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const ctx: any = {
+      cwd: root,
+      config: { strict: true, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log,
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [usersIndex],
+    };
+
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+  });
+
+  it('R186: throws CIRCULAR_DEPENDENCY in normal mode when two modules have a cycle', async () => {
+    const root = makeTmpDir();
+    const aDir = path.join(root, 'src', 'modules', 'alpha');
+    const bDir = path.join(root, 'src', 'modules', 'beta');
+    fs.mkdirSync(aDir, { recursive: true });
+    fs.mkdirSync(bDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerModule('alpha', { imports: ['beta'] }, aDir, path.join(aDir, 'index.ts'), 'id_a');
+    registry.registerModule('beta', { imports: ['alpha'] }, bDir, path.join(bDir, 'index.ts'), 'id_b');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CIRCULAR_DEPENDENCY' });
+  });
+
+  it('R451: detects domain facade cycles in both runtime (normal/strict) and check rules engine', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const ordersDir = path.join(billingDir, 'orders');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerModule('orders', { imports: ['@shipping'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('dispatch', { imports: ['@billing'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CIRCULAR_DEPENDENCY' });
+
+    const qualityViolations = runQualityRules(
+      {
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] },
+          { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+        ],
+        modules: [
+          { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: ['@shipping'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+          { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports: ['@billing'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+        ],
+        submodules: [],
+      } as any,
+      DEFAULT_QUALITY_RULES,
+    );
+    expect(qualityViolations.some((v) => v.type === 'circular-dependency' && v.severity === 'error')).toBe(true);
+  });
+
+  it('R225 & R229: allows submodule relative imports to parent files (excluding parent index) and rejects escaping via import or require', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const subDir = path.join(usersDir, 'submodules', 'profile');
+    const otherDir = path.join(root, 'src', 'modules', 'auth');
+    const parentHelper = path.join(usersDir, 'users.helper.ts');
+    const subValidFile = path.join(subDir, 'profile.service.ts');
+    const subIndexEscape = path.join(subDir, 'profile.bad-index.ts');
+    const subRequireEscape = path.join(subDir, 'profile.bad-require.ts');
+
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.mkdirSync(otherDir, { recursive: true });
+    fs.writeFileSync(parentHelper, 'export const helper = 1;\n');
+    fs.writeFileSync(subValidFile, "import { helper } from '../../users.helper.js';\nexport const x = helper;\n");
+    fs.writeFileSync(subIndexEscape, "import '../../index.js';\n");
+    fs.writeFileSync(subRequireEscape, "const auth = require('../../../auth/service.js');\n");
+
+    const buildCtx = (files: string[]) => {
+      const registry = createRegistry();
+      registry.registerModule('users', {}, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+      registry.registerModule('auth', {}, otherDir, path.join(otherDir, 'index.ts'), 'id_auth');
+      registry.registerSubModule({ name: 'profile', path: subDir, parentModule: 'users' });
+      return {
+        cwd: root,
+        config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: files,
+      } as any;
+    };
+
+    await expect(runValidations(buildCtx([parentHelper, subValidFile]))).resolves.toBeUndefined();
+    await expect(runValidations(buildCtx([subIndexEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
+    await expect(runValidations(buildCtx([subRequireEscape]))).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
+  });
+
+  it('R252 & R388: rejects config alias targeting another domain in non-strict runtime and check', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(dispatchFile, "import { OrderService } from '@billing-secret';\nexport class DispatchService {}\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerAlias('@billing-secret', ordersDir);
+    registry.registerModule('orders', {}, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+    registry.registerModule('dispatch', {}, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    const ctx: any = {
+      cwd: root,
+      config: {
+        strict: false,
+        origin: 'src',
+        resolvedAliases: new Map([['@billing-secret', ordersDir]]),
+        resolvedRules: {},
+      },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [dispatchFile],
+    };
+
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'DOMAIN_BOUNDARY_VIOLATION' });
+
+    const checkViolations = detectViolations(
+      {
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] },
+          { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+        ],
+        modules: [
+          {
+            name: 'orders',
+            domain: 'billing',
+            dirPath: ordersDir,
+            indexPath: path.join(ordersDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [],
+            internalIdentifiers: [],
+          },
+          {
+            name: 'dispatch',
+            domain: 'shipping',
+            dirPath: dispatchDir,
+            indexPath: path.join(dispatchDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing-secret', file: dispatchFile, line: 1, symbols: [] }],
+            internalIdentifiers: [],
+          },
+        ],
+        submodules: [],
+      } as any,
+      root,
+      { '@billing-secret': './src/billing/orders' },
+    );
+    expect(checkViolations.some((v) => v.type === 'domain-boundary-violation' && v.severity === 'error')).toBe(true);
+  });
+
+  it('R300: throws SHARED_SCOPE_VIOLATION at runtime in normal and strict mode when importing another domain shared', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(dispatchFile, "import { helper } from '@billing/shared';\nexport const x = helper;\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerDomain({ name: 'shipping', path: shippingDir });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerModule('dispatch', {}, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+
+    for (const strict of [false, true]) {
+      const ctx: any = {
+        cwd: root,
+        config: { strict, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: [dispatchFile],
+      };
+
+      await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'SHARED_SCOPE_VIOLATION' });
+    }
+  });
+
+  it('R443, R444 & R447: domain facade selects subset of module exports without affecting internal module consumers', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const invoicesFile = path.join(invoicesDir, 'invoices.service.ts');
+    const dispatchGoodFile = path.join(dispatchDir, 'dispatch.service.ts');
+    const dispatchBadFile = path.join(dispatchDir, 'dispatch.bad.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(invoicesFile, "import { InternalOrderHelper } from '@modules/orders';\nexport const h = InternalOrderHelper;\n");
+    fs.writeFileSync(dispatchGoodFile, "import { OrderService } from '@billing';\nexport const s = OrderService;\n");
+    fs.writeFileSync(dispatchBadFile, "import { InternalOrderHelper } from '@billing';\nexport const s = InternalOrderHelper;\n");
+
+    const buildCtx = (files: string[]) => {
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir, exports: ['OrderService'] });
+      registry.registerDomain({ name: 'shipping', path: shippingDir });
+      registry.registerAlias('@billing', billingDir);
+      registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+      registry.registerModule('orders', { exports: ['OrderService', 'InternalOrderHelper'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+      registry.registerModule('invoices', { imports: ['orders'] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
+      registry.registerModule('dispatch', { imports: ['@billing'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+      return {
+        cwd: root,
+        config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        allModules: registry.getAllModules(),
+        allProjectFiles: files,
+      } as any;
+    };
+
+    // R443 & R447: OrderService via @billing and InternalOrderHelper via sibling module both pass
+    await expect(runValidations(buildCtx([invoicesFile, dispatchGoodFile]))).resolves.toBeUndefined();
+    // R444: InternalOrderHelper is in orders.exports[] but NOT in billing facade exports[]
+    await expect(runValidations(buildCtx([dispatchBadFile]))).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+  });
+
+  it('R445, R446 & R449: throws FACADE_EXPORT_MISMATCH in runtime (normal/strict) and check when facade symbol is missing, renamed, or from another domain/flat module', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const flatLoggerDir = path.join(root, 'src', 'modules', 'logger');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.mkdirSync(flatLoggerDir, { recursive: true });
+
+    for (const badExport of ['MissingSymbol', 'DispatchService', 'LoggerService']) {
+      for (const strict of [false, true]) {
+        const registry = createRegistry();
+        registry.registerDomain({ name: 'billing', path: billingDir, exports: [badExport] });
+        registry.registerDomain({ name: 'shipping', path: shippingDir });
+        registry.registerModule('orders', { exports: ['OrderService'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+        registry.registerModule('dispatch', { exports: ['DispatchService'] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_dispatch', 'shipping');
+        registry.registerModule('logger', { exports: ['LoggerService'] }, flatLoggerDir, path.join(flatLoggerDir, 'index.ts'), 'id_logger');
+
+        const ctx: any = {
+          cwd: root,
+          config: { strict, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+          registry,
+          log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+          scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+          allModules: registry.getAllModules(),
+          allProjectFiles: [],
+        };
+
+        await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
+      }
+
+      const checkViolations = detectViolations(
+        {
+          domains: [
+            { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [badExport] },
+            { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+          ],
+          modules: [
+            { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: [], declaredExports: ['OrderService'], actualImports: [], internalIdentifiers: [] },
+            { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports: [], declaredExports: ['DispatchService'], actualImports: [], internalIdentifiers: [] },
+            { name: 'logger', dirPath: flatLoggerDir, indexPath: path.join(flatLoggerDir, 'index.ts'), declaredImports: [], declaredExports: ['LoggerService'], actualImports: [], internalIdentifiers: [] },
+          ],
+          submodules: [],
+        } as any,
+        root,
+      );
+      expect(checkViolations.some((v) => v.type === 'facade-export-mismatch' && v.severity === 'error')).toBe(true);
+    }
+  });
+
+  it('R246: does not register @<domain>/<module> as a module alias, only @<domain> facade and @modules/<module>', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const ordersIndex = path.join(ordersDir, 'index.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(ordersIndex, '');
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await runAliasActivation({
+      cwd: root,
+      config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      resolvedModules: [
+        { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: ordersIndex, relativePath: 'billing/orders' },
+      ],
+    } as any);
+
+    expect(registry.resolveAlias('@billing')).toBe(billingDir);
+    expect(registry.resolveAlias('@modules/orders')).toBe(ordersIndex);
+    expect(registry.resolveAlias('@billing/orders')).toBeUndefined();
+    expect(registry.resolveAlias('@billing/orders/*')).toBeUndefined();
+    expect(registry.resolveAlias('@billing/*')).toBeUndefined();
+  });
+
+  it('R260 & R261: domain module resolves @modules/<name> in own domain first, then flat modules (and rejects undeclared flat import in check)', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const billingLoggerDir = path.join(billingDir, 'logger');
+    const flatLoggerDir = path.join(root, 'src', 'modules', 'logger');
+    const ordersFile = path.join(ordersDir, 'orders.service.ts');
+
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(billingLoggerDir, { recursive: true });
+    fs.mkdirSync(flatLoggerDir, { recursive: true });
+    fs.writeFileSync(ordersFile, "import { BillingLogger } from '@modules/logger';\nexport const l = BillingLogger;\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+    registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
+    registry.registerModule('logger', { exports: ['BillingLogger'] }, billingLoggerDir, path.join(billingLoggerDir, 'index.ts'), 'id_blog', 'billing');
+    registry.registerModule('logger', { exports: ['FlatLogger'] }, flatLoggerDir, path.join(flatLoggerDir, 'index.ts'), 'id_flog');
+    registry.registerModule('orders', { imports: ['logger'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    const ctx: any = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map(), resolvedRules: {} },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [ordersFile],
+    };
+
+    // Own-domain logger wins over flat logger (BillingLogger is in billing/logger, not flat logger)
+    await expect(runValidations(ctx)).resolves.toBeUndefined();
+
+    // And in check, importing a flat module without declaring it in imports[] triggers UNDECLARED_IMPORT
+    const flatOnlyViolations = detectViolations(
+      {
+        domains: [{ name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] }],
+        modules: [
+          {
+            name: 'orders',
+            domain: 'billing',
+            dirPath: ordersDir,
+            indexPath: path.join(ordersDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [{ specifier: '@modules/logger', file: ordersFile, line: 1, symbols: [] }],
+            internalIdentifiers: [],
+          },
+          {
+            name: 'logger',
+            dirPath: flatLoggerDir,
+            indexPath: path.join(flatLoggerDir, 'index.ts'),
+            declaredImports: [],
+            declaredExports: ['FlatLogger'],
+            actualImports: [],
+            internalIdentifiers: [],
+          },
+        ],
+        submodules: [],
+      } as any,
+      root,
+    );
+    expect(flatOnlyViolations.some((v) => v.type === 'undeclared-import' && v.severity === 'error')).toBe(true);
+  });
+
+  it('DOM-006: resolves @<domain> alias to the domain index file across valid extensions (.ts, .js, .mts, .mjs)', async () => {
+    for (const ext of ['ts', 'js', 'mts', 'mjs'] as const) {
+      const root = makeTmpDir();
+      const billingDir = path.join(root, 'src', 'billing');
+      const billingIndex = path.join(billingDir, `index.${ext}`);
+      fs.mkdirSync(billingDir, { recursive: true });
+      fs.writeFileSync(billingIndex, '');
+
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir });
+
+      await runAliasActivation({
+        cwd: root,
+        config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any);
+
+      expect(registry.resolveAlias('@billing')).toBe(billingIndex);
+    }
+  });
+
+  it('DOM-027 & DOM-028: validates domain name format (/^[a-z0-9-]+$/) and reserved names (RESERVED_NAME)', async () => {
+    const runDomainIndex = async (folderName: string, body: string) => {
+      const root = makeTmpDir();
+      const domDir = path.join(root, folderName);
+      fs.mkdirSync(domDir, { recursive: true });
+      const indexPath = path.join(domDir, 'index.ts');
+      fs.writeFileSync(indexPath, `import { Domain } from '${moduleUrl}';\n${body}\n`);
+      const registry = createRegistry();
+      await registryContext.run(registry, async () => {
+        await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}-${Math.random()}`);
+      });
+    };
+
+    for (const invalid of ['BillingDomain', 'user_billing']) {
+      await expect(runDomainIndex(invalid, `Domain('${invalid}');`)).rejects.toMatchObject({
+        code: 'INVALID_DOMAIN_DECLARATION',
+      });
+    }
+
+    for (const reserved of ['shared', '_shared', 'modules', 'submodules', '.kerith-tmp']) {
+      await expect(runDomainIndex(reserved, `Domain('${reserved}');`)).rejects.toMatchObject({
+        code: 'RESERVED_NAME',
+      });
+    }
+  });
+
+  it('DOM-029: throws CONFLICTING_ALIAS_NAME when a domain name matches a configured alias', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'app', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await expect(
+      runAliasActivation({
+        cwd: root,
+        config: {
+          origin: 'app',
+          resolvedAliases: new Map([['@billing', path.join(root, 'app', 'other')]]),
+          resolvedRules: {},
+        } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'CONFLICTING_ALIAS_NAME' });
+
+    const ctx: any = {
+      cwd: root,
+      config: {
+        strict: false,
+        origin: 'app',
+        resolvedAliases: new Map([['@billing', path.join(root, 'app', 'other')]]),
+        resolvedRules: {},
+      },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      allModules: [],
+      allProjectFiles: [],
+    };
+    await expect(runValidations(ctx)).rejects.toMatchObject({ code: 'CONFLICTING_ALIAS_NAME' });
+  });
+
+  it('DOM-034: throws DOMAIN_NESTED when a domain is nested inside another domain folder (runtime & scanner)', async () => {
+    const root = makeTmpDir();
+    const outerDir = path.join(root, 'src', 'billing');
+    const innerDir = path.join(outerDir, 'nested');
+    fs.mkdirSync(innerDir, { recursive: true });
+    const outerIdx = path.join(outerDir, 'index.ts');
+    const innerIdx = path.join(innerDir, 'index.ts');
+    fs.writeFileSync(outerIdx, `import { Domain } from '${moduleUrl}';\nDomain('billing');\n`);
+    fs.writeFileSync(innerIdx, `import { Domain } from '${moduleUrl}';\nDomain('nested');\n`);
+
+    const registry = createRegistry();
+    await registryContext.run(registry, async () => {
+      await import(`${pathToFileURL(outerIdx).href}?t=${Date.now()}`);
+      await expect(import(`${pathToFileURL(innerIdx).href}?t=${Date.now()}`)).rejects.toMatchObject({
+        code: 'DOMAIN_NESTED',
+      });
+    });
+
+    await expect(
+      scanFromConfig({ origin: './src' } as any, root),
+    ).rejects.toMatchObject({ code: 'DOMAIN_NESTED' });
+  });
+
+  it('DOM-036b: resolves @modules/<name> contextually to the importer domain before other domains or flat map', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const billingOrdersIdx = path.join(billingDir, 'orders', 'index.ts');
+    const shippingOrdersIdx = path.join(shippingDir, 'orders', 'index.ts');
+    const flatOrdersIdx = path.join(root, 'src', 'modules', 'orders', 'index.ts');
+
+    const resolve = createAliasMatcher(
+      {
+        '@modules/orders': shippingOrdersIdx,
+      },
+      {
+        domains: [
+          { name: 'billing', path: billingDir },
+          { name: 'shipping', path: shippingDir },
+        ],
+        modules: [
+          { name: 'orders', domain: 'billing', indexPath: billingOrdersIdx, dirPath: path.dirname(billingOrdersIdx) },
+          { name: 'orders', domain: 'shipping', indexPath: shippingOrdersIdx, dirPath: path.dirname(shippingOrdersIdx) },
+          { name: 'orders', indexPath: flatOrdersIdx, dirPath: path.dirname(flatOrdersIdx) },
+        ],
+      },
+    );
+
+    const next = (url: string) => ({ shortCircuit: true, url });
+    const fromBilling = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(billingDir, 'invoices', 'service.ts')).href },
+      next,
+    );
+    const fromShipping = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(shippingDir, 'dispatch', 'service.ts')).href },
+      next,
+    );
+    const fromFlat = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(root, 'src', 'modules', 'users', 'service.ts')).href },
+      next,
+    );
+
+    expect(fromBilling.url).toBe(pathToFileURL(billingOrdersIdx).href);
+    expect(fromShipping.url).toBe(pathToFileURL(shippingOrdersIdx).href);
+    expect(fromFlat.url).toBe(pathToFileURL(flatOrdersIdx).href);
+  });
+
+  it('DOM-043: resolves @<domain>/shared to <domain>/_shared/index.{ts,js,mts,mjs} in runtime', async () => {
+    for (const ext of ['ts', 'js', 'mts', 'mjs'] as const) {
+      const root = makeTmpDir();
+      const billingDir = path.join(root, 'src', 'billing');
+      const sharedDir = path.join(billingDir, '_shared');
+      const sharedIndex = path.join(sharedDir, `index.${ext}`);
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.writeFileSync(sharedIndex, '');
+
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: billingDir });
+      registry.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing' });
+
+      await runAliasActivation({
+        cwd: root,
+        config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        resolvedModules: [],
+      } as any);
+
+      expect(registry.resolveAlias('@billing/shared')).toBe(sharedIndex);
+    }
+  });
+
+  it('DOM-051, DOM-052 & DOM-053: allows declared @<domain> facade in check and blocks direct @modules/<name> across domains', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchFile = path.join(dispatchDir, 'dispatch.service.ts');
+
+    const baseGraph = (actualImports: any[], declaredImports: string[]) => ({
+      domains: [
+        { name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: ['OrderService'] },
+        { name: 'shipping', dirPath: shippingDir, indexPath: path.join(shippingDir, 'index.ts'), declaredExports: [] },
+      ],
+      modules: [
+        { name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: [], declaredExports: ['OrderService'], actualImports: [], internalIdentifiers: [] },
+        { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, indexPath: path.join(dispatchDir, 'index.ts'), declaredImports, declaredExports: [], actualImports, internalIdentifiers: [] },
+      ],
+      submodules: [],
+    }) as any;
+
+    const facadeViolations = detectViolations(
+      baseGraph([{ specifier: '@billing', file: dispatchFile, line: 1, symbols: [{ name: 'OrderService' }] }], ['@billing']),
+      root,
+    );
+    expect(facadeViolations).toEqual([]);
+
+    const directViolations = detectViolations(
+      baseGraph([{ specifier: '@modules/orders', file: dispatchFile, line: 1, symbols: [{ name: 'OrderService' }] }], []),
+      root,
+    );
+    expect(directViolations.some((v) => v.type === 'domain-boundary-violation' && v.severity === 'error')).toBe(true);
+  });
+
+  it('DOM-061: throws DOMAIN_MISSING_FACADE at runtime when a registered domain has no index facade file', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { origin: 'src', strict: false, logLevel: 'silent', rules: { moduleLoadTimeout: 5000 } } as any,
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'DOMAIN_MISSING_FACADE' });
+  });
+
+  it('DOM-066: throws SHARED_CONTAINS_IDENTIFIER when Module(), Domain(), or SubModule() is inside _shared', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('sneaky');\n");
+
+    await expect(scanFromConfig({ origin: './src' } as any, root)).rejects.toMatchObject({
+      code: 'SHARED_CONTAINS_IDENTIFIER',
+    });
+  });
+
+  it('DOM-074: throws SHARED_MISSING_INDEX in strict mode and warns without registering alias in non-strict mode', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(sharedDir, 'helper.ts'), 'export const h = 1;\n');
+
+    await expect(scanFromConfig({ origin: './src', strict: true } as any, root)).rejects.toMatchObject({
+      code: 'SHARED_MISSING_INDEX',
+    });
+
+    const logSpy = vi.fn();
+    const scanResult = await scanFromConfig({ origin: './src', strict: false } as any, root, logSpy);
+    expect(scanResult.shared).toEqual([]);
+    expect(logSpy).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('[SHARED_MISSING_INDEX]'),
+      expect.objectContaining({ code: 'SHARED_MISSING_INDEX' }),
+    );
+  });
+
+  it('DOM-099: check enforces static literal exports[] and undeclared exports on Domain() index', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+    const domainIndexPath = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      domainIndexPath,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService, HiddenHelper } from '@modules/invoices';\n",
+    );
+
+    const violations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [
+          {
+            name: 'billing',
+            dirPath: billingDir,
+            indexPath: domainIndexPath,
+            declaredExports: ['InvoiceService'],
+          },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'undeclared-export',
+          module: 'billing',
+          domain: 'billing',
+          message: expect.stringContaining('HiddenHelper'),
+        }),
+      ]),
+    );
+
+    const dynRoot = makeTmpDir();
+    const dynBillingDir = path.join(dynRoot, 'src', 'billing');
+    fs.mkdirSync(dynBillingDir, { recursive: true });
+    const dynIndexPath = path.join(dynBillingDir, 'index.ts');
+    fs.writeFileSync(
+      dynIndexPath,
+      "import { Domain } from '@kerith/core';\nconst list = ['InvoiceService'];\nDomain('billing', { exports: list });\n",
+    );
+
+    const dynViolations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [
+          {
+            name: 'billing',
+            dirPath: dynBillingDir,
+            indexPath: dynIndexPath,
+            declaredExports: [],
+          },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      dynRoot,
+    );
+
+    expect(dynViolations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'module-non-literal-options',
+          module: 'billing',
+          domain: 'billing',
+        }),
+      ]),
+    );
+  });
+
+  it('DOM-102: rejects domain facade exposing symbol from foreign domain or flat module with FACADE_EXPORT_MISMATCH in runtime and check', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const billingModDir = path.join(billingDir, 'invoices');
+    const ordersModDir = path.join(ordersDir, 'cart');
+    const flatModDir = path.join(root, 'src', 'modules', 'auth');
+    fs.mkdirSync(billingModDir, { recursive: true });
+    fs.mkdirSync(ordersModDir, { recursive: true });
+    fs.mkdirSync(flatModDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['CartService', 'AuthService'] });\nexport { CartService } from '../orders/cart/index.js';\nexport { AuthService } from '@modules/auth';\n",
+    );
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "export {};\n");
+    fs.writeFileSync(path.join(billingModDir, 'index.ts'), "export const InvoiceService = {};\n");
+    fs.writeFileSync(path.join(ordersModDir, 'index.ts'), "export const CartService = {};\n");
+    fs.writeFileSync(path.join(flatModDir, 'index.ts'), "export const AuthService = {};\n");
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['CartService', 'AuthService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerModule('invoices', { imports: [], exports: ['InvoiceService'], shared: [] }, billingModDir, path.join(billingModDir, 'index.ts'), 'id_invoices', 'billing');
+    registry.registerModule('cart', { imports: [], exports: ['CartService'], shared: [] }, ordersModDir, path.join(ordersModDir, 'index.ts'), 'id_cart', 'orders');
+    registry.registerModule('auth', { imports: [], exports: ['AuthService'], shared: [] }, flatModDir, path.join(flatModDir, 'index.ts'), 'id_auth');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registry.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
+
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: billingModDir, indexPath: path.join(billingModDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService'], actualImports: [] },
+          { name: 'cart', domain: 'orders', dirPath: ordersModDir, indexPath: path.join(ordersModDir, 'index.ts'), declaredImports: [], declaredExports: ['CartService'], actualImports: [] },
+          { name: 'auth', dirPath: flatModDir, indexPath: path.join(flatModDir, 'index.ts'), declaredImports: [], declaredExports: ['AuthService'], actualImports: [] },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['CartService', 'AuthService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations.filter(v => v.type === 'facade-export-mismatch')).toHaveLength(2);
+  });
+
+  it('DOM-103 / DOM-104: domain facade combines symbols from multiple internal modules for external consumers via @<domain>', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const paymentsDir = path.join(billingDir, 'payments');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const checkoutDir = path.join(ordersDir, 'checkout');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(paymentsDir, { recursive: true });
+    fs.mkdirSync(checkoutDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService', 'PaymentService'] });\nexport { InvoiceService } from '@modules/invoices';\nexport { PaymentService } from '@modules/payments';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'invoices.service.ts'), "export const InvoiceService = {};\n");
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('invoices', { exports: ['InvoiceService'] });\nexport { InvoiceService } from './invoices.service.js';\n");
+    fs.writeFileSync(path.join(paymentsDir, 'payments.service.ts'), "export const PaymentService = {};\n");
+    fs.writeFileSync(path.join(paymentsDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('payments', { exports: ['PaymentService'] });\nexport { PaymentService } from './payments.service.js';\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('orders');\n");
+    const checkoutIndex = path.join(checkoutDir, 'index.ts');
+    const checkoutService = path.join(checkoutDir, 'checkout.service.ts');
+    fs.writeFileSync(
+      checkoutService,
+      "import { InvoiceService, PaymentService } from '@billing';\nexport const useBoth = () => [InvoiceService, PaymentService];\n",
+    );
+    fs.writeFileSync(
+      checkoutIndex,
+      "import { Module } from '@kerith/core';\nModule('checkout', { imports: ['@billing'] });\n",
+    );
+
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService'], actualImports: [] },
+          { name: 'payments', domain: 'billing', dirPath: paymentsDir, indexPath: path.join(paymentsDir, 'index.ts'), declaredImports: [], declaredExports: ['PaymentService'], actualImports: [] },
+          {
+            name: 'checkout',
+            domain: 'orders',
+            dirPath: checkoutDir,
+            indexPath: checkoutIndex,
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing', file: checkoutService, line: 1, symbols: [{ name: 'InvoiceService' }, { name: 'PaymentService' }] }],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['InvoiceService', 'PaymentService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toEqual([]);
+  });
+
+  it('DOM-105: blocks external consumption via @<domain> of symbols not selected in Domain() exports[] even when re-exported by index and even when Domain exports[] is empty', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const checkoutDir = path.join(ordersDir, 'checkout');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(checkoutDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing');\nexport { SecretHelper } from '@modules/invoices';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "export const SecretHelper = {};\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "export {};\n");
+    const checkoutIndex = path.join(checkoutDir, 'index.ts');
+    fs.writeFileSync(
+      checkoutIndex,
+      "import { SecretHelper } from '@billing';\nexport const useSecret = () => SecretHelper;\n",
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: [], registeredAt: new Date() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerAlias('@orders', ordersDir);
+    registry.registerModule('invoices', { imports: [], exports: ['SecretHelper'], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
+    registry.registerModule('checkout', { imports: ['@billing'], exports: [], shared: [] }, checkoutDir, checkoutIndex, 'id_checkout', 'orders');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registry.getAllModules(),
+        allProjectFiles: [checkoutIndex],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['SecretHelper'], actualImports: [] },
+          {
+            name: 'checkout',
+            domain: 'orders',
+            dirPath: checkoutDir,
+            indexPath: checkoutIndex,
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing', file: checkoutIndex, line: 1, symbols: [{ name: 'SecretHelper' }] }],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: [] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'undeclared-import',
+          module: 'checkout',
+          message: expect.stringContaining('SecretHelper'),
+        }),
+      ]),
+    );
+  });
+
+  it('DOM-106: exposing one symbol from a module does not expose other symbols from that module contract', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const checkoutDir = path.join(ordersDir, 'checkout');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(checkoutDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'invoices.service.ts'), 'export const InvoiceService = {};\nexport const InternalHelper = {};\n');
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('invoices', { exports: ['InvoiceService', 'InternalHelper'] });\nexport { InvoiceService, InternalHelper } from './invoices.service.js';\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('orders');\n");
+    const checkoutService = path.join(checkoutDir, 'checkout.service.ts');
+    fs.writeFileSync(checkoutService, "import { InternalHelper } from '@billing';\nexport const x = InternalHelper;\n");
+    fs.writeFileSync(path.join(checkoutDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('checkout', { imports: ['@billing'] });\n");
+
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService', 'InternalHelper'], actualImports: [] },
+          {
+            name: 'checkout',
+            domain: 'orders',
+            dirPath: checkoutDir,
+            indexPath: path.join(checkoutDir, 'index.ts'),
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [{ specifier: '@billing', file: checkoutService, line: 1, symbols: [{ name: 'InternalHelper' }] }],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['InvoiceService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'undeclared-import',
+          module: 'checkout',
+          message: expect.stringContaining('InternalHelper'),
+        }),
+      ]),
+    );
+  });
+
+  it('DOM-109b: check forbids export *, export * as ns, export default, and export { x as default } in Domain() facade index', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(billingDir, { recursive: true });
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      [
+        "import { Domain } from '@kerith/core';",
+        "Domain('billing');",
+        "export * from './invoices/index.js';",
+        "export * as ns from './payments/index.js';",
+        "export { Foo as default } from './invoices/index.js';",
+        'export default {};',
+      ].join('\n'),
+    );
+
+    const violations = detectIndexHygieneViolations(
+      {
+        modules: [],
+        submodules: [],
+        domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: [] }],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(violations.filter(v => v.type === 'export-star-forbidden')).toHaveLength(2);
+    expect(violations.filter(v => v.type === 'export-default-forbidden')).toHaveLength(2);
+  });
+
+  it('DOM-109c: runtime and check union runtime keys with static export type on Domain() facade index', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(invoicesDir, 'index.ts'),
+      "export interface InvoiceDTO { id: string; }\nexport const InvoiceService = {};\n",
+    );
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "export type { InvoiceDTO } from './invoices/index.js';\nexport { InvoiceService } from './invoices/index.js';\n",
+    );
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'InvoiceService'], registeredAt: new Date() });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry,
+        scanResult: {
+          domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex }],
+          modules: [],
+          submodules: [],
+          shared: [],
+        },
+        resolvedModules: [],
+      } as any),
+    ).resolves.toBeUndefined();
+
+    const registryMissing = createRegistry();
+    registryMissing.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'MissingType'], registeredAt: new Date() });
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry: registryMissing,
+        scanResult: {
+          domains: [{ name: 'billing', dirPath: billingDir, indexPath: billingIndex }],
+          modules: [],
+          submodules: [],
+          shared: [],
+        },
+        resolvedModules: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'FACADE_EXPORT_MISMATCH' });
+  });
+
+  it('DOM-112 to DOM-115: external domain consumption requires @<domain> in imports[] and remains scoped to facade exports[]', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    const ordersDir = path.join(root, 'src', 'orders');
+    const unauthorizedDir = path.join(ordersDir, 'unauthorized');
+    const authorizedDir = path.join(ordersDir, 'authorized');
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.mkdirSync(unauthorizedDir, { recursive: true });
+    fs.mkdirSync(authorizedDir, { recursive: true });
+
+    const billingIndex = path.join(billingDir, 'index.ts');
+    fs.writeFileSync(
+      billingIndex,
+      "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService } from '@modules/invoices';\n",
+    );
+    fs.writeFileSync(path.join(invoicesDir, 'invoices.service.ts'), 'export const InvoiceService = {};\nexport const SecretHelper = {};\n');
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('invoices', { exports: ['InvoiceService', 'SecretHelper'] });\nexport { InvoiceService, SecretHelper } from './invoices.service.js';\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('orders');\n");
+
+    const unauthorizedFile = path.join(unauthorizedDir, 'service.ts');
+    fs.writeFileSync(unauthorizedFile, "import { InvoiceService } from '@billing';\nexport const a = InvoiceService;\n");
+    fs.writeFileSync(path.join(unauthorizedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('unauthorized', { imports: [] });\n");
+
+    const authorizedFile = path.join(authorizedDir, 'service.ts');
+    fs.writeFileSync(authorizedFile, "import { InvoiceService } from '@billing';\nimport { SecretHelper } from '@modules/invoices';\nexport const b = [InvoiceService, SecretHelper];\n");
+    fs.writeFileSync(path.join(authorizedDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('authorized', { imports: ['@billing'] });\n");
+
+    // DOM-112 / DOM-115: unauthorized module importing @billing fails in runtime even in non-strict mode
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerAlias('@billing', billingDir);
+    registry.registerAlias('@orders', ordersDir);
+    registry.registerModule('invoices', { imports: [], exports: ['InvoiceService', 'SecretHelper'], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
+    registry.registerModule('unauthorized', { imports: [], exports: [], shared: [] }, unauthorizedDir, path.join(unauthorizedDir, 'index.ts'), 'id_unauthorized', 'orders');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registry.getAllModules(),
+        allProjectFiles: [unauthorizedFile],
+      } as any),
+    ).rejects.toMatchObject({ code: 'DOMAIN_BOUNDARY_VIOLATION' });
+
+    // DOM-113 / DOM-114: authorized module can consume InvoiceService via @billing, but not @modules/invoices
+    const checkViolations = detectViolations(
+      {
+        modules: [
+          { name: 'invoices', domain: 'billing', dirPath: invoicesDir, indexPath: path.join(invoicesDir, 'index.ts'), declaredImports: [], declaredExports: ['InvoiceService', 'SecretHelper'], actualImports: [] },
+          {
+            name: 'authorized',
+            domain: 'orders',
+            dirPath: authorizedDir,
+            indexPath: path.join(authorizedDir, 'index.ts'),
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [
+              { specifier: '@billing', file: authorizedFile, line: 1, symbols: [{ name: 'InvoiceService' }] },
+              { specifier: '@modules/invoices', file: authorizedFile, line: 2, symbols: [{ name: 'SecretHelper' }] },
+            ],
+          },
+        ],
+        submodules: [],
+        domains: [
+          { name: 'billing', dirPath: billingDir, indexPath: billingIndex, declaredExports: ['InvoiceService'] },
+          { name: 'orders', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredExports: [] },
+        ],
+        dependencies: [],
+        shared: [],
+      } as any,
+      root,
+    );
+
+    expect(checkViolations).toHaveLength(1);
+    expect(checkViolations[0]).toMatchObject({
+      type: 'domain-boundary-violation',
+      module: 'authorized',
+      message: expect.stringContaining('@modules/invoices'),
+    });
+  });
+
+  it('R267 / R269 / R270 / R271: shared[] only accepts single exact @shared; subpaths, wildcards, and duplicates fail with UNDECLARED_SHARED', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    fs.writeFileSync(sharedIndex, 'export const helper = 1;\n');
+    const usersFile = path.join(usersDir, 'service.ts');
+    fs.writeFileSync(usersFile, "import { helper } from '@shared/utils';\nexport const h = helper;\n");
+
+    const registrySubpathDecl = createRegistry();
+    registrySubpathDecl.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registrySubpathDecl.registerModule('users', { imports: [], shared: ['@shared/utils'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registrySubpathDecl,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registrySubpathDecl.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+
+    const registryDuplicateDecl = createRegistry();
+    registryDuplicateDecl.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registryDuplicateDecl.registerModule('users', { imports: [], shared: ['@shared', '@shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registryDuplicateDecl,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registryDuplicateDecl.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+
+    const registrySubpathImport = createRegistry();
+    registrySubpathImport.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    registrySubpathImport.registerAlias('@shared', sharedDir);
+    registrySubpathImport.registerModule('users', { imports: [], shared: ['@shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: registrySubpathImport,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: registrySubpathImport.getAllModules(),
+        allProjectFiles: [usersFile],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
+
+  it('R276: rejects non-@shared entries such as domain-shared or arbitrary names in shared[] with UNDECLARED_SHARED', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerModule('users', { imports: [], shared: ['@billing/shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
+
+  it('R285: throws SHARED_IMPORTS_BUSINESS in runtime when global shared imports from a business module', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const sharedHelper = path.join(sharedDir, 'helper.ts');
+    fs.writeFileSync(sharedIndex, "export { wrapUser } from './helper.js';\n");
+    fs.writeFileSync(sharedHelper, "import { UserService } from '@modules/users';\nexport const wrapUser = () => UserService;\n");
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), 'export class UserService {}\n');
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: sharedIndex });
+    r.registerModule('users', { imports: [], exports: ['UserService'], shared: [] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex, sharedHelper],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+
+    // Also catches relative bypass and dynamic import()
+    fs.writeFileSync(sharedHelper, "export async function sneaky() { return import('../modules/users/index.js'); }\n");
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex, sharedHelper],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+  });
+
+  it('R302: @<domain>/shared registers only exact index (no wildcard subpath) and rejects same-domain @<domain>/shared/<subpath>', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const ordersDir = path.join(billingDir, 'orders');
+    const ordersService = path.join(ordersDir, 'service.ts');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sharedIndex, "export { db } from './db.js';\n");
+    fs.writeFileSync(path.join(sharedDir, 'db.ts'), 'export const db = {};\n');
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), 'export const o = 1;\n');
+    fs.writeFileSync(ordersService, "import { db } from '@billing/shared/db';\nexport const x = db;\n");
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing', indexPath: sharedIndex });
+    r.registerModule('orders', { imports: [], exports: [], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    await runAliasActivation({
+      cwd: root,
+      config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+      registry: r,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      resolvedModules: [],
+    } as any);
+
+    expect(r.resolveAlias('@billing/shared')).toBe(sharedIndex);
+    expect(r.getAllAliases()['@billing/shared/*']).toBeUndefined();
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [ordersService],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
+
+  it('R305: throws SHARED_IMPORTS_BUSINESS in runtime when domain _shared imports from a business module of any domain', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const ordersDir = path.join(billingDir, 'orders');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sharedIndex, "import { Order } from '@billing/orders';\nexport const x = Order;\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), 'export const Order = 1;\n');
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing', indexPath: sharedIndex });
+    r.registerModule('orders', { imports: [], exports: ['Order'], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+  });
+});

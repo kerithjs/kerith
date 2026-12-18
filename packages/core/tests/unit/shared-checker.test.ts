@@ -5,6 +5,8 @@ import { ViolationType, isErrorViolation } from '../../src/cli/lib/violations.js
 import * as importScanner from '../../src/cli/lib/import-scanner.js';
 import fg from 'fast-glob';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 describe('Shared Checker', () => {
   const cwd = '/project';
@@ -48,7 +50,7 @@ describe('Shared Checker', () => {
       expect(violations[0].module).toBe('users');
     });
 
-    it('Module imports @shared/utils with shared: ["@shared"] -> no violation', async () => {
+    it('Module imports @shared with shared: ["@shared"] -> no violation', async () => {
       const r = setupRegistry();
       r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
       
@@ -58,13 +60,29 @@ describe('Shared Checker', () => {
         domains: []
       };
 
-      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared', line: 1 }] as any);
 
       const violations = await checkSharedAccess(graph, r, cwd);
       expect(violations).toHaveLength(0);
     });
 
-    it('SubModule imports @shared/utils and parent module has shared: ["@shared"] -> no violation', async () => {
+    it('Module imports @shared/utils even with shared: ["@shared"] -> UNDECLARED_SHARED (R269/R271)', async () => {
+      const r = setupRegistry();
+      r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
+
+      const graph: any = {
+        modules: [{ name: 'users', dirPath: '/project/src/modules/users', declaredImports: ['@shared'], imports: [], files: [] }],
+        submodules: [],
+        domains: []
+      };
+
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+
+      const violations = await checkSharedAccess(graph, r, cwd);
+      expect(violations.some(v => v.type === ViolationType.UNDECLARED_SHARED)).toBe(true);
+    });
+
+    it('SubModule imports @shared and parent module has shared: ["@shared"] -> no violation', async () => {
       const r = setupRegistry();
       r.registerModule('users', { imports: [], shared: ['@shared'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
       r.registerSubModule({ name: 'profile', parentModule: 'users', path: '/project/src/modules/users/profile' });
@@ -76,7 +94,7 @@ describe('Shared Checker', () => {
       };
 
       vi.spyOn(importScanner, 'extractModuleImports').mockImplementation((file: string) => {
-        if (file.includes('dummy-sub')) return [{ specifier: '@shared/utils', line: 1 }] as any;
+        if (file.includes('dummy-sub')) return [{ specifier: '@shared', line: 1 }] as any;
         return [];
       });
 
@@ -137,7 +155,7 @@ describe('Shared Checker', () => {
       };
 
       // At least one file imports from @shared
-      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared/utils', line: 1 }] as any);
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([{ specifier: '@shared', line: 1 }] as any);
 
       const violations = await checkSharedAccess(graph, r, cwd);
       const unused = violations.filter(v => v.type === ViolationType.UNUSED_SHARED);
@@ -157,7 +175,7 @@ describe('Shared Checker', () => {
 
       // Only the submodule imports @shared, not the parent module itself
       vi.spyOn(importScanner, 'extractModuleImports').mockImplementation((file: string) => {
-        if (file.includes('dummy-sub')) return [{ specifier: '@shared/utils', line: 1 }] as any;
+        if (file.includes('dummy-sub')) return [{ specifier: '@shared', line: 1 }] as any;
         return [];
       });
 
@@ -228,8 +246,207 @@ describe('Shared Checker', () => {
   describe('Severity', () => {
     it('isErrorViolation determines if it causes exit 1', () => {
       expect(isErrorViolation({ type: ViolationType.SHARED_SCOPE_VIOLATION, severity: 'error' } as any)).toBe(true);
+      expect(isErrorViolation({ type: ViolationType.SHARED_IMPORTS_BUSINESS, severity: 'error' } as any)).toBe(true);
       expect(isErrorViolation({ type: ViolationType.UNDECLARED_SHARED, severity: 'warn' } as any)).toBe(false);
       expect(isErrorViolation({ type: ViolationType.UNUSED_SHARED, severity: 'warn' } as any)).toBe(false);
     });
+  });
+});
+
+describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
+  const tmpDirs: string[] = [];
+
+  function makeTmpProject(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-shared-checker-'));
+    tmpDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    for (const dir of tmpDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('R276: reports UNDECLARED_SHARED when shared[] contains anything other than exact @shared', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const x = 1;\n');
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), "export const u = 1;\n");
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerModule('users', { imports: [], shared: ['@billing/shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_1');
+
+    const graph: any = {
+      modules: [{ name: 'users', dirPath: usersDir, declaredImports: [], imports: [], files: [] }],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: path.join(root, 'src', 'billing') }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    expect(violations.some(v => v.type === ViolationType.UNDECLARED_SHARED && v.module === 'users')).toBe(true);
+  });
+
+  it('R284: blocks @shared/* subpaths and relative imports into global shared from non-module files', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const billingDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(billingDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(sharedDir, 'utils.ts'), 'export const b = 2;\n');
+    fs.writeFileSync(
+      path.join(billingDir, 'index.ts'),
+      "import { b } from '@shared/utils';\nimport { a } from '../shared/utils.js';\nexport const out = a + b;\n",
+    );
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+
+    const graph: any = {
+      modules: [],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const undeclared = violations.filter(v => v.type === ViolationType.UNDECLARED_SHARED);
+    expect(undeclared).toHaveLength(2);
+  });
+
+  it('R285: reports SHARED_IMPORTS_BUSINESS for static, dynamic, require, alias, and relative imports from @shared to modules', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const billingDir = path.join(root, 'src', 'billing');
+    const invoicesDir = path.join(billingDir, 'invoices');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.mkdirSync(invoicesDir, { recursive: true });
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), 'export const User = 1;\n');
+    fs.writeFileSync(path.join(invoicesDir, 'index.ts'), 'export const Invoice = 1;\n');
+    fs.writeFileSync(
+      path.join(sharedDir, 'index.ts'),
+      [
+        "import { User } from '@modules/users';",
+        "import { Invoice } from '@billing/invoices';",
+        "import { BillingThing } from '@billing';",
+        "import { RelUser } from '../modules/users/index.js';",
+        "export async function loadDyn() { return import('@modules/users'); }",
+        "export const reqMod = require('@usersAlias');",
+        'export { User, Invoice, BillingThing, RelUser };',
+      ].join('\n'),
+    );
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerModule('users', { imports: [], shared: [] }, usersDir, path.join(usersDir, 'index.ts'), 'id_u');
+    r.registerModule('invoices', { imports: [], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_i', 'billing');
+
+    const graph: any = {
+      modules: [
+        { name: 'users', dirPath: usersDir, declaredImports: [], imports: [], files: [] },
+        { name: 'invoices', domain: 'billing', dirPath: invoicesDir, declaredImports: [], imports: [], files: [] },
+      ],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root, {
+      '@usersAlias': './src/modules/users',
+    });
+    const biz = violations.filter(v => v.type === ViolationType.SHARED_IMPORTS_BUSINESS);
+    expect(biz).toHaveLength(6);
+    expect(biz.every(v => v.severity === 'error')).toBe(true);
+  });
+
+  it('R302: reports PRIVATE_IMPORT when non-module files access @<domain>/shared/<subpath> or _shared internals via relative path', async () => {
+    const root = makeTmpProject();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), "export { db } from './db.js';\n");
+    fs.writeFileSync(path.join(sharedDir, 'db.ts'), 'export const db = {};\n');
+    fs.writeFileSync(
+      path.join(billingDir, 'index.ts'),
+      "import { db } from '@billing/shared/db';\nimport { db as relDb } from './_shared/db.js';\nexport { db, relDb };\n",
+    );
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing' });
+
+    const graph: any = {
+      modules: [],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const priv = violations.filter(v => v.type === ViolationType.PRIVATE_IMPORT);
+    expect(priv).toHaveLength(2);
+  });
+
+  it('R305: reports SHARED_IMPORTS_BUSINESS when domain _shared imports from any business module (own or foreign domain) while allowing @shared', async () => {
+    const root = makeTmpProject();
+    const globalSharedDir = path.join(root, 'src', 'shared');
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    const ordersDir = path.join(billingDir, 'orders');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const shippingSharedDir = path.join(shippingDir, '_shared');
+    fs.mkdirSync(globalSharedDir, { recursive: true });
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.mkdirSync(shippingSharedDir, { recursive: true });
+    fs.writeFileSync(path.join(globalSharedDir, 'index.ts'), 'export const ok = 1;\n');
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), 'export const Order = 1;\n');
+    fs.writeFileSync(path.join(dispatchDir, 'index.ts'), 'export const Dispatch = 1;\n');
+    fs.writeFileSync(path.join(shippingSharedDir, 'index.ts'), 'export const ShipShared = 1;\n');
+    fs.writeFileSync(
+      path.join(billingSharedDir, 'index.ts'),
+      [
+        "import { ok } from '@shared';",
+        "import { Order } from '@billing/orders';",
+        "import { BillingFacade } from '@billing';",
+        "import { Dispatch } from '@modules/dispatch';",
+        "import { ShipShared } from '@shipping/shared';",
+        "import { RelOrder } from '../orders/index.js';",
+        "export async function dyn() { return import('@shipping/dispatch'); }",
+        'export { ok, Order, BillingFacade, Dispatch, ShipShared, RelOrder };',
+      ].join('\n'),
+    );
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: globalSharedDir });
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerDomain({ name: 'shipping', path: shippingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+    r.registerShared({ type: 'domain-scoped', alias: '@shipping/shared', path: shippingSharedDir, domain: 'shipping' });
+    r.registerModule('orders', { imports: [], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_o', 'billing');
+    r.registerModule('dispatch', { imports: [], shared: [] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_d', 'shipping');
+
+    const graph: any = {
+      modules: [
+        { name: 'orders', domain: 'billing', dirPath: ordersDir, declaredImports: [], imports: [], files: [] },
+        { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, declaredImports: [], imports: [], files: [] },
+      ],
+      submodules: [],
+      domains: [
+        { name: 'billing', dirPath: billingDir },
+        { name: 'shipping', dirPath: shippingDir },
+      ],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const biz = violations.filter(v => v.type === ViolationType.SHARED_IMPORTS_BUSINESS);
+    expect(biz).toHaveLength(6);
+    expect(biz.every(v => v.module === '@billing/shared' && v.severity === 'error')).toBe(true);
   });
 });

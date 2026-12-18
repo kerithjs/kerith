@@ -2,7 +2,9 @@ import type { Rule } from 'eslint';
 import {
   getActiveKerithAliases,
   getModuleImports,
+  getModuleExportsByName,
   isKerithAlias,
+  getDomainFromFilePath,
 } from '../utils/module-resolver.js';
 
 interface RuleOptions {
@@ -23,6 +25,8 @@ const rule: Rule.RuleModule = {
         'Module "{{target}}" is not declared in the imports array of your module definition.',
       undeclaredDomainImport:
         'Domain/Alias dependency "{{target}}" is not declared. (Will be an error in v2.0)',
+      undeclaredSymbol:
+        'Symbol "{{symbol}}" is not declared in exports[] of module "{{target}}".',
     },
     schema: [
       {
@@ -55,6 +59,8 @@ const rule: Rule.RuleModule = {
     }
 
     const activeAliases = getActiveKerithAliases(cwd);
+    const domain = getDomainFromFilePath(filename);
+    const ownDomainFacade = domain ? `@${domain}` : undefined;
 
     return {
       ImportDeclaration(node: { source?: { value?: unknown } }) {
@@ -63,6 +69,10 @@ const rule: Rule.RuleModule = {
         }
 
         const specifier = node.source.value;
+
+        if (ownDomainFacade && specifier === ownDomainFacade) {
+          return;
+        }
 
         if (!isKerithAlias(specifier, activeAliases)) {
           return;
@@ -92,6 +102,28 @@ const rule: Rule.RuleModule = {
             messageId,
             data: { target: targetModule },
           });
+          return;
+        }
+
+        if (scope === '@modules' && (node as any).specifiers) {
+          const targetExports = getModuleExportsByName(targetModule, { modulesDir, cwd });
+          if (targetExports === null) return;
+
+          for (const specifierNode of (node as any).specifiers) {
+            const importedName = specifierNode.type === 'ImportDefaultSpecifier'
+              ? 'default'
+              : specifierNode.type === 'ImportSpecifier'
+                ? (specifierNode.imported?.name ?? specifierNode.imported?.value)
+                : null;
+            if (typeof importedName !== 'string') continue;
+            if (!targetExports.includes(importedName)) {
+              context.report({
+                node: specifierNode as unknown as Rule.Node,
+                messageId: 'undeclaredSymbol',
+                data: { symbol: importedName, target: targetModule },
+              });
+            }
+          }
         }
       },
     };

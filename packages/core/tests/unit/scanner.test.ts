@@ -86,6 +86,7 @@ describe('scanner', () => {
   it('scanOrigin detects domain-scoped and global shared folders', async () => {
     const root = setupTree({
       'billing/index.ts': `import { Domain } from '@kerith/core'; Domain('billing');`,
+      'billing/_shared/index.ts': `export {};`,
       'billing/_shared/permissions/index.ts': `export {};`,
       'shared/utils.ts': `export {};`,
     });

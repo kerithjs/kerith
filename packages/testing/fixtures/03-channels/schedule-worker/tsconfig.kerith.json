@@ -4,6 +4,12 @@
     "paths": {
       "@modules/*": [
         "./src/modules/*"
+      ],
+      "@infra": [
+        "./src/infrastructure"
+      ],
+      "@infra/*": [
+        "./src/infrastructure/*"
       ]
     }
   }

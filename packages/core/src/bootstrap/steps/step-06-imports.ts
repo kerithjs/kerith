@@ -10,12 +10,16 @@
  * Order is strictly preserved: Domains first, then Modules, then Submodules.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { BootLogGate } from "../../core/utils/boot-log-limit.js";
 import pc from "picocolors";
 import { importIndexEntry } from "../import-index.js";
 import { normalizePath } from "../../core/utils/paths.js";
 import { KerithError } from "../../core/errors.js";
+import { getRuntimeSeverity } from "../../core/severity-table.js";
+import { readIndexExports } from "../../cli/lib/index-exports-reader.js";
 
 import type { BootstrapContext } from "../context.js";
 
@@ -39,11 +43,50 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
   const isOriginMode = !!config.origin;
   const startTime = performance.now(); // local measurement
 
-  // 6a — Domains in parallel
+  // 6a — Domains in parallel (DOM-061: validate every registered domain has an index facade)
+  const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
+  if (getRuntimeSeverity("DOMAIN_MISSING_FACADE", Boolean(config.strict)) !== 'off') {
+    for (const registeredDomain of registry.getAllDomains()) {
+      const hasFacadeIndex = DOMAIN_INDEX_CANDIDATES.some((file) =>
+        fs.existsSync(path.join(registeredDomain.path, file)),
+      );
+      if (!hasFacadeIndex) {
+        throw new KerithError(
+          "DOMAIN_MISSING_FACADE",
+          `Domain "${registeredDomain.name}" does not have a facade index file (index.ts, index.js, index.mts, or index.mjs).`,
+          `Create an index.ts calling Domain("${registeredDomain.name}") inside "${registeredDomain.path}".`,
+        );
+      }
+    }
+  }
+
   const domainLogGate = new BootLogGate(config.logLevel);
+  const facadeExportSev = getRuntimeSeverity("FACADE_EXPORT_MISMATCH", Boolean(config.strict));
   await Promise.all(
     scanResult.domains.map(async (domain) => {
-      await importIndexEntry(domain.indexPath, config.rules.moduleLoadTimeout);
+      const importedDomain = await importIndexEntry(domain.indexPath, config.rules.moduleLoadTimeout);
+      const registeredDomain = registry.getDomain(domain.name);
+      const declaredFacadeExports = registeredDomain?.exports ?? [];
+      if (declaredFacadeExports.length > 0 && facadeExportSev !== 'off') {
+        const runtimeDomainExports = Object.keys(importedDomain).filter((k) => k !== "default");
+        const staticTypeExports = readIndexExports(domain.indexPath).typeOnlyNames;
+        const actualDomainExports = new Set([...runtimeDomainExports, ...staticTypeExports]);
+        for (const declared of declaredFacadeExports) {
+          if (!actualDomainExports.has(declared)) {
+            if (facadeExportSev === 'error') {
+              throw new KerithError(
+                "FACADE_EXPORT_MISMATCH",
+                `Domain "${domain.name}" declares "${declared}" in exports[] but does not export it from its facade index.`,
+                `Re-export "${declared}" from Domain("${domain.name}") index.ts or remove it from exports[].`,
+              );
+            }
+            log.warn(
+              `Domain "${domain.name}" declares "${declared}" in exports[] but does not export it from its facade index.`,
+              { _module: "domain", domain: domain.name, missingExport: declared },
+            );
+          }
+        }
+      }
       if (domainLogGate.next()) {
         log.info(`Domain loaded: ${pc.cyan(domain.name)}`, {
           _module: "domain",
@@ -127,19 +170,35 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
     );
     const declaredExports = registeredMod.exports || [];
 
+    const exportMismatchSev = getRuntimeSeverity("EXPORT_MISMATCH", Boolean(config.strict));
     for (const declared of declaredExports) {
       if (!actualExports.includes(declared)) {
-        throw new KerithError(
-          "EXPORT_MISMATCH",
-          `A name declared in exports does not exist as a real export of index.ts.`,
-          `Module: ${registeredMod.name}, Missing Export: ${declared}`,
-        );
+        if (exportMismatchSev === 'error') {
+          throw new KerithError(
+            "EXPORT_MISMATCH",
+            `A name declared in exports does not exist as a real export of index.ts.`,
+            `Module: ${registeredMod.name}, Missing Export: ${declared}`,
+          );
+        } else if (exportMismatchSev === 'warn') {
+          log.warn(
+            `A name declared in exports does not exist as a real export of index.ts.`,
+            { name: registeredMod.name, missingExport: declared, _module: "module" },
+          );
+        }
       }
     }
 
-    if (config.strict) {
+    const undeclaredExportSev = getRuntimeSeverity("UNDECLARED_EXPORT", Boolean(config.strict));
+    if (undeclaredExportSev !== 'off') {
       for (const actual of actualExports) {
         if (!declaredExports.includes(actual)) {
+          if (undeclaredExportSev === 'error') {
+            throw new KerithError(
+              "EXPORT_MISMATCH",
+              `Module "${registeredMod.name}" exports "${actual}" but it is not declared in Module() options "exports" array.`,
+              `Module: ${registeredMod.name}, Undeclared Export: ${actual}`,
+            );
+          }
           log.warn(
             `Module "${registeredMod.name}" exports "${actual}" but it is not declared in Module() options "exports" array.`,
             {

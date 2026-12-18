@@ -42,7 +42,7 @@ export function Controller(prefix: string, options?: AppControllerOptions) {
     }
   }
 
-  return function <T extends { new (...args: any[]): {} }>(target: T): void {
+  return function <T extends { new (...args: any[]): object }>(target: T): void {
     const routes = (target.prototype as any)[KERITH_ROUTES] || [];
     const paramsByHandler = (target.prototype as any)[KERITH_PARAMS] || {};
 

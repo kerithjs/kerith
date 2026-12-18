@@ -2,8 +2,25 @@ export type KerithErrorCode =
   | "MODULE_NOT_FOUND"
   | "DUPLICATE_MODULE"
   | "DUPLICATE_DOMAIN"
+  | "DOMAIN_NESTED"
+  | "DOMAIN_MISSING_FACADE"
   | "DUPLICATE_SUBMODULE"
   | "SUBMODULE_NESTED"
+  | "SUBMODULE_OUTSIDE_FOLDER"
+  | "UNKNOWN_MODULE_OPTION"
+  | "DUPLICATE_MODULE_IMPORT"
+  | "DUPLICATE_MODULE_EXPORT"
+  | "DUPLICATE_MODULE_SHARED"
+  | "SELF_IMPORT"
+  | "RESERVED_NAME"
+  | "MODULE_SHARED_FOLDER"
+  | "INVALID_MODULE_NAME"
+  | "UNKNOWN_OPTION"
+  | "DOMAIN_IN_IMPORTS"
+  | "INVALID_MODULE_IMPORT"
+  | "SUBMODULE_DOMAIN_BYPASS"
+  | "NON_STATIC_CONFIG"
+  | "UNKNOWN_CONFIG_OPTION"
   | "ORIGIN_NOT_FOUND"
   | "PARENT_MODULE_NOT_FOUND"
   | "INVALID_DOMAIN_DECLARATION"
@@ -12,10 +29,21 @@ export type KerithErrorCode =
   | "UNDECLARED_IMPORT"
   | "CIRCULAR_DEPENDENCY"
   | "EXPORT_MISMATCH"
+  | "FACADE_EXPORT_MISMATCH"
+  | "MODULE_NON_LITERAL_OPTIONS"
+  | "EXPORT_DEFAULT_FORBIDDEN"
+  | "INDEX_BUSINESS_LOGIC"
+  | "CROSS_MODULE_REEXPORT"
+  | "GLOBAL_SHARED_REEXPORT"
+  | "EXPORT_STAR_FORBIDDEN"
+  | "DOMAIN_SHARED_REEXPORT"
+  | "SHARED_CONTAINS_IDENTIFIER"
+  | "SHARED_MISSING_INDEX"
   | "INVALID_CONTROLLER"
   | "ALIAS_NOT_FOUND"
   | "ALIAS_INVALID"
   | "ALIAS_CONFLICT"
+  | "CONFLICTING_ALIAS_NAME"
   | "ALIAS_RESERVED"
   | "INVALID_ALIAS_KEY"
   | "DUPLICATE_ALIAS"
@@ -68,6 +96,11 @@ export type KerithErrorCode =
    * @since v2.0.0-alpha.1
    */
   | "MODULE_IN_SHARED"
+  /**
+   * Shared code imports from a business module or domain facade.
+   * @since v2.0.0-alpha.1
+   */
+  | "SHARED_IMPORTS_BUSINESS"
   // ─── Extension API — identifier registration codes ────────────────────────
   /**
    * An identifier registered via `@kerith/identifiers` (or any third-party
@@ -217,4 +250,3 @@ export class KerithError extends Error {
     }
   }
 }
-

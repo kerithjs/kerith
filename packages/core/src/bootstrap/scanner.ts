@@ -6,6 +6,8 @@ import type { LogHandler, SharedEntry } from '../types/index.js';
 import { extractMultipleIdentifierCalls, extractTopLevelIdentifier } from '../cli/lib/ast-parser.js';
 import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
+import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
+import { getRuntimeSeverity } from '../core/severity-table.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -55,6 +57,7 @@ export interface ScanOptions {
   ignore?: string[];
   log?: LogHandler;
   domainsToScan?: string[];
+  strict?: boolean;
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
@@ -130,6 +133,7 @@ async function detectSharedEntries(
   scanRoot: string,
   domains: DomainScanEntry[],
   log?: LogHandler,
+  isStrict = false,
 ): Promise<SharedEntry[]> {
   const shared: SharedEntry[] = [];
 
@@ -149,19 +153,43 @@ async function detectSharedEntries(
   for (const domain of domains) {
     const sharedPath = path.join(domain.dirPath, '_shared');
     if (fs.existsSync(sharedPath) && fs.statSync(sharedPath).isDirectory()) {
-      // Guard: warn if developer accidentally put a Kerith identifier inside _shared.
-      // _shared is excluded from the module scan glob, so Module() / Domain() / SubModule()
-      // declarations there will be silently ignored — emit an actionable warning instead.
-      const sharedIndex = resolveIndexFile(sharedPath);
-      if (sharedIndex) {
-        const ident = await extractTopLevelIdentifier(sharedIndex);
+      // DOM-066: Module(), Domain(), or SubModule() inside _shared is an error (SHARED_CONTAINS_IDENTIFIER).
+      const sharedFiles = await fg('**/*.{ts,js,mts,mjs}', {
+        cwd: sharedPath,
+        absolute: true,
+        onlyFiles: true,
+        ignore: ['**/*.d.ts', '**/node_modules/**'],
+      });
+      for (const sharedFile of sharedFiles) {
+        const ident = await extractTopLevelIdentifier(sharedFile);
         if (ident && ['Domain', 'Module', 'SubModule'].includes(ident.type)) {
-          log?.(
-            'warn',
-            `[Kerith] _shared directory for domain "${domain.name}" contains a Kerith identifier (${ident.type}("${ident.name}")) in its index file. _shared is excluded from module scanning — this identifier will be silently ignored. Remove the identifier or move the file outside _shared.`,
-            { _module: 'scanner', domain: domain.name, identifierType: ident.type, path: sharedIndex },
+          throw new KerithError(
+            'SHARED_CONTAINS_IDENTIFIER',
+            `_shared directory for domain "${domain.name}" cannot contain Kerith identifier ${ident.type}("${ident.name}").`,
+            `File: ${sharedFile} — Remove ${ident.type}() from _shared or move the file outside _shared.`,
           );
         }
+      }
+
+      // DOM-074: Domain _shared must have an index file (index.ts, index.js, index.mts, index.mjs).
+      const sharedIndex = resolveIndexFile(sharedPath);
+      if (!sharedIndex) {
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        if (sev === 'error') {
+          throw new KerithError(
+            'SHARED_MISSING_INDEX',
+            `Domain "${domain.name}" _shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+            `Create "${path.join(sharedPath, 'index.ts')}" or remove the empty _shared folder.`,
+          );
+        }
+        if (sev === 'warn') {
+          log?.(
+            'warn',
+            `[SHARED_MISSING_INDEX] Domain "${domain.name}" _shared directory has no index file. Alias "@${domain.name}/shared" will not be registered.`,
+            { _module: 'scanner', code: 'SHARED_MISSING_INDEX', domain: domain.name, path: sharedPath },
+          );
+        }
+        continue;
       }
 
       shared.push({
@@ -234,6 +262,7 @@ export async function scanOrigin(
 
     switch (identifier.type) {
       case 'Domain':
+        assertNotReservedName(identifier.name, 'Domain');
         domains.push({
           name: identifier.name,
           dirPath,
@@ -282,8 +311,67 @@ export async function scanOrigin(
     }
   }
 
+  // DOM-034: A domain cannot be nested inside another domain's folder.
+  for (let i = 0; i < domains.length; i++) {
+    const normA = normalizePath(domains[i].dirPath);
+    for (let j = i + 1; j < domains.length; j++) {
+      const normB = normalizePath(domains[j].dirPath);
+      if (normA === normB) continue;
+      if (normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`)) {
+        throw new KerithError(
+          'DOMAIN_NESTED',
+          `Domain "${domains[i].name}" cannot be nested inside another domain ("${domains[j].name}").`,
+          `Path "${domains[i].dirPath}" overlaps with "${domains[j].dirPath}". Move the domain outside.`,
+        );
+      }
+    }
+  }
+
   for (const mod of modules) {
+    assertValidModuleName(mod.name);
+    if (domains.some((d) => d.name === mod.name)) {
+      throw new KerithError(
+        'RESERVED_NAME',
+        `Module name "${mod.name}" conflicts with an existing domain of the same name.`,
+        `Rename module "${mod.name}" or the domain "${mod.name}".`,
+      );
+    }
     mod.domain = inferDomain(mod.indexPath, domains);
+  }
+
+  // R010: A module cannot be placed inside another module's folder, except under `submodules/`.
+  // DOM-034: A domain cannot be nested inside another domain's folder.
+  for (let i = 0; i < domains.length; i++) {
+    const normA = normalizePath(domains[i].dirPath);
+    for (let j = i + 1; j < domains.length; j++) {
+      const normB = normalizePath(domains[j].dirPath);
+      if (normA === normB) continue;
+      if (normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`)) {
+        throw new KerithError(
+          'DOMAIN_NESTED',
+          `Domain "${domains[i].name}" cannot be nested inside another domain ("${domains[j].name}").`,
+          `Path "${domains[i].dirPath}" overlaps with "${domains[j].dirPath}". Move the domain outside.`,
+        );
+      }
+    }
+  }
+
+  for (const mod of modules) {
+    const modDir = normalizePath(mod.dirPath);
+    for (const other of modules) {
+      if (mod === other) continue;
+      const otherDir = normalizePath(other.dirPath);
+      if (modDir.startsWith(`${otherDir}/`)) {
+        const rel = modDir.slice(otherDir.length + 1);
+        if (!rel.startsWith('submodules/')) {
+          throw new KerithError(
+            'SUBMODULE_OUTSIDE_FOLDER',
+            `Module "${mod.name}" cannot be nested inside module "${other.name}" outside "submodules/".`,
+            `Path "${mod.dirPath}" is inside "${other.dirPath}". Move it under "submodules/" or outside "${other.name}".`,
+          );
+        }
+      }
+    }
   }
 
   const plainModules = modules.filter(m => !m.domain);
@@ -316,7 +404,7 @@ export async function scanOrigin(
     resolvedSubmodules.push(sub);
   }
 
-  const shared = await detectSharedEntries(absoluteOrigin, domains, log);
+  const shared = await detectSharedEntries(absoluteOrigin, domains, log, Boolean(options.strict));
 
   return {
     domains,
@@ -406,7 +494,7 @@ export async function scanFromConfig(
   log?: LogHandler,
   domainsToScan?: string[]
 ): Promise<ScanResult> {
-  const options: ScanOptions = { cwd, log, domainsToScan };
+  const options: ScanOptions = { cwd, log, domainsToScan, strict: Boolean(config.strict) };
 
   if (config.origin) {
     const originPath = path.resolve(cwd, config.origin);

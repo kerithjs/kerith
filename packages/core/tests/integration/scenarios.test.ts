@@ -203,7 +203,7 @@ describe("Integration Tests", () => {
       );
     });
 
-    it("does NOT throw in non-strict mode even with circular dependencies", async () => {
+    it("throws CIRCULAR_DEPENDENCY in non-strict mode when A → B → A (R186)", async () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
@@ -225,8 +225,9 @@ describe("Integration Tests", () => {
         `,
         },
         async (_, app) => {
-          const result = await createApp(app as any);
-          expect(result.modules).toHaveLength(2);
+          await expect(createApp(app as any)).rejects.toMatchObject({
+            code: "CIRCULAR_DEPENDENCY",
+          });
         },
       );
     });
@@ -384,7 +385,7 @@ describe("Integration Tests", () => {
       );
     });
 
-    it("skips import scanner in non-strict mode — no UNUSED_IMPORT warn", async () => {
+    it("warns with UNUSED_IMPORT in non-strict mode when a declared import is not used (R144)", async () => {
       const loggerHandler = vi.fn();
       await runInTmpApp(
         {
@@ -404,12 +405,12 @@ describe("Integration Tests", () => {
           const result = await createApp(app as any, { logger: loggerHandler });
           expect(result.modules).toHaveLength(2);
 
-          expect(loggerHandler).not.toHaveBeenCalledWith(
+          expect(loggerHandler).toHaveBeenCalledWith(
             "warn",
             expect.stringContaining(
               'declares import "mod-x" but never uses it',
             ),
-            expect.anything(),
+            expect.objectContaining({ code: "UNUSED_IMPORT" }),
           );
         },
       );
@@ -510,16 +511,16 @@ describe("Integration Tests", () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
-          "src/modules/shared/index.ts": `
+          "src/modules/common/index.ts": `
           import { Module } from '{{SOURCE}}';
-          Module('shared', { exports: ['SharedService'] });
-          export class SharedService {
+          Module('common', { exports: ['CommonService'] });
+          export class CommonService {
             getData() { return 'data'; }
           }
         `,
           "src/modules/users/index.ts": `
           import { Module } from '{{SOURCE}}';
-          Module('users', { imports: ['shared'], exports: ['UsersService'] });
+          Module('users', { imports: ['common'], exports: ['UsersService'] });
           export class UsersService {
             getData() { return 'users data'; }
           }
@@ -530,11 +531,11 @@ describe("Integration Tests", () => {
           expect(result.modules).toHaveLength(2);
 
           const users = result.modules.find((m) => m.name === "users");
-          expect(users?.imports).toContain("shared");
+          expect(users?.imports).toContain("common");
           expect(users?.exports).toContain("UsersService");
 
-          const shared = result.modules.find((m) => m.name === "shared");
-          expect(shared?.exports).toContain("SharedService");
+          const common = result.modules.find((m) => m.name === "common");
+          expect(common?.exports).toContain("CommonService");
         },
       );
     });
@@ -844,9 +845,7 @@ describe("Integration Tests", () => {
   // behaviour of Step 5.5 (undeclared cross-module import detection).
   // -----------------------------------------------------------------------
   describe("Consolidated Glob Regression — Step 5.5 behaviour", () => {
-    it("skips import scanner in non-strict mode — no UNDECLARED_IMPORT warn", async () => {
-      const loggerHandler = vi.fn();
-
+    it("throws UNDECLARED_IMPORT in non-strict mode (R140/R164)", async () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
@@ -864,17 +863,9 @@ describe("Integration Tests", () => {
         `,
         },
         async (_, app) => {
-          const result = await createApp(app as any, { logger: loggerHandler });
-
-          expect(result.modules).toHaveLength(2);
-
-          expect(loggerHandler).not.toHaveBeenCalledWith(
-            "warn",
-            expect.stringContaining(
-              'Module "payments" imports from "users" but it is not declared in imports[].',
-            ),
-            expect.anything(),
-          );
+          await expect(createApp(app as any)).rejects.toMatchObject({
+            code: "UNDECLARED_IMPORT",
+          });
         },
       );
     });

@@ -436,11 +436,11 @@ console.log(JSON.stringify(imported.default));
       const configFilePath = path.join(srcConfigDir, 'app.config.js');
       fs.writeFileSync(
         configFilePath,
-        `import { getAliasRuntime } from '${coreDistIndex}';
+        `import { getAliasRuntime } from '${pathToFileURL(coreDistIndex).href}';
 getAliasRuntime().declare({
   prefix: 'config',
   name: 'app',
-  filePath: '${configFilePath}',
+  filePath: ${JSON.stringify(configFilePath)},
   factory: () => ({ port: 3000, ok: true }),
 });
 `,
@@ -459,10 +459,10 @@ getAliasRuntime().declare({
 
       const preloadMjsContent = `
 import { registerHooks } from 'node:module';
-import { createResolveHook, initPreloadVirtualAliases } from '${preloadHookDist}';
+import { createResolveHook, initPreloadVirtualAliases } from '${pathToFileURL(preloadHookDist).href}';
 
 const KERITH_PRELOAD_CONFIG = {
-  modulesDir: '${tmpDir}',
+  modulesDir: ${JSON.stringify(tmpDir)},
   aliases: {},
   aliasTable: ${JSON.stringify(aliasTableJson)},
   preloaded: true,
@@ -475,7 +475,7 @@ registerHooks({
   resolve: createResolveHook(KERITH_PRELOAD_CONFIG.aliases),
 });
 
-initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, '${tmpDir}', KERITH_PRELOAD_CONFIG._version);
+initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, ${JSON.stringify(tmpDir)}, KERITH_PRELOAD_CONFIG._version);
 `;
       const preloadMjsPath = path.join(kerithDir, 'preload.mjs');
       fs.writeFileSync(preloadMjsPath, preloadMjsContent, 'utf8');
@@ -484,7 +484,7 @@ initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, '${tmpDir}', KERITH_
       const execScript = `import cfg from '@config/app'; console.log('REAL_TOP_LEVEL:' + JSON.stringify(cfg));`;
 
       const stdout = execSync(
-        `"${process.execPath}" --import "${preloadMjsPath}" -e "${execScript}"`,
+        `"${process.execPath}" --import "${pathToFileURL(preloadMjsPath).href}" -e "${execScript}"`,
         {
           cwd: tmpDir,
           encoding: 'utf8',
@@ -542,7 +542,7 @@ initPreloadVirtualAliases(${JSON.stringify(aliasTable)}, ${JSON.stringify(tmpDir
         process.execPath,
         [
           '--import',
-          preloadPath,
+          pathToFileURL(preloadPath).href,
           '--input-type=module',
           '-e',
           `import db from '@client/db'; console.log('CLIENT_DB:' + db.url);`,
@@ -622,7 +622,7 @@ initPreloadVirtualAliases(table.entries, ${JSON.stringify(tmpDir)}, table.versio
       expect(fs.existsSync(path.join(tmpDir, 'src'))).toBe(false);
       const stdout = execFileSync(
         process.execPath,
-        ['--import', preloadPath, distServerPath],
+        ['--import', pathToFileURL(preloadPath).href, distServerPath],
         { cwd: tmpDir, encoding: 'utf8', timeout: 5000 },
       );
 

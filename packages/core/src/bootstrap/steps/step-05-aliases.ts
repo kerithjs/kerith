@@ -13,10 +13,24 @@
  * dynamic imports (step 06).
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { activateAliasResolver } from "../../aliases/resolver.js";
 import { updateAliasCache } from "../../aliases/cache.js";
+import { KerithError } from "../../core/errors.js";
 import type { BootstrapContext } from "../context.js";
+
+const INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
+
+function resolveIndexTarget(dirPath: string): string {
+  for (const fileName of INDEX_CANDIDATES) {
+    const candidate = path.join(dirPath, fileName);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return dirPath;
+}
 
 /**
  * Executes the alias activation phase of the bootstrap pipeline.
@@ -39,21 +53,19 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
 
   for (const domain of registry.getAllDomains()) {
     const domainAlias = `@${domain.name}`;
-    pureModuleAliases[domainAlias] = domain.path;
-    pureModuleAliases[`${domainAlias}/*`] = `${domain.path}/*`;
-    registry.registerAlias(domainAlias, domain.path);
-    registry.registerAlias(`${domainAlias}/*`, `${domain.path}/*`);
+    if (config.resolvedAliases.has(domainAlias) || config.resolvedAliases.has(domain.name)) {
+      throw new KerithError(
+        "CONFLICTING_ALIAS_NAME",
+        `Domain "${domain.name}" conflicts with configured alias "${domainAlias}".`,
+        `Rename domain "${domain.name}" or the configured alias in kerith.config.`,
+      );
+    }
+    const domainTarget = resolveIndexTarget(domain.path);
+    pureModuleAliases[domainAlias] = domainTarget;
+    registry.registerAlias(domainAlias, domainTarget);
   }
 
   for (const mod of resolvedModules) {
-    if (mod.domain) {
-      const domainAlias = `@${mod.domain}/${mod.name}`;
-      pureModuleAliases[domainAlias] = mod.indexPath;
-      pureModuleAliases[`${domainAlias}/*`] = `${mod.dirPath}/*`;
-      registry.registerAlias(domainAlias, mod.indexPath);
-      registry.registerAlias(`${domainAlias}/*`, `${mod.dirPath}/*`);
-    }
-
     const aliasKey = `@modules/${mod.name}`;
     pureModuleAliases[aliasKey] = mod.indexPath;
     pureModuleAliases[`${aliasKey}/*`] = `${mod.dirPath}/*`;
@@ -65,16 +77,18 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   // @shared global
   const globalShared = registry.getShared("@shared");
   if (globalShared) {
-    pureModuleAliases["@shared"] = globalShared.path;
-    pureModuleAliases["@shared/*"] = `${globalShared.path}/*`;
+    const sharedTarget = resolveIndexTarget(globalShared.path);
+    pureModuleAliases["@shared"] = sharedTarget;
+    registry.registerAlias("@shared", sharedTarget);
   }
 
-  // Domain-scoped shared
+  // Domain-scoped shared (DOM-043 / R302) — exact @<domain>/shared only, no subpaths
   for (const entry of registry
     .getAllShared()
     .filter((e) => e.type === "domain-scoped")) {
-    pureModuleAliases[entry.alias] = entry.path;
-    pureModuleAliases[`${entry.alias}/*`] = `${entry.path}/*`;
+    const sharedTarget = resolveIndexTarget(entry.path);
+    pureModuleAliases[entry.alias] = sharedTarget;
+    registry.registerAlias(entry.alias, sharedTarget);
   }
 
   const normalizedConfigAliases: Record<string, string> = {};
@@ -99,6 +113,14 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
     registry.registerAlias("@modules", path.resolve(cwd, config.origin));
   }
 
-  await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log);
+  await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log, {
+    domains: registry.getAllDomains().map((d) => ({ name: d.name, path: d.path })),
+    modules: resolvedModules.map((m) => ({
+      name: m.name,
+      domain: m.domain,
+      indexPath: m.indexPath,
+      dirPath: m.dirPath,
+    })),
+  });
   updateAliasCache(registry.getAllAliases());
 }
