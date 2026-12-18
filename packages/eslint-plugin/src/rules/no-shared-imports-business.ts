@@ -150,8 +150,20 @@ const rule: Rule.RuleModule = {
 
         const relToCwd = normalizePath(path.relative(path.resolve(cwd), resolved));
         const targetsModulesSegment = /(?:^|\/)modules(?:\/|$)/.test(relToCwd);
+        const targetsOwnDomainDir =
+          sharedRoot.kind === 'domain' &&
+          isInsideDir(resolved, path.dirname(sharedRoot.dirPath));
+        const targetsConfiguredDomain = [...configuredDomains].some(
+          (d) =>
+            relToCwd === d ||
+            relToCwd.startsWith(`${d}/`) ||
+            relToCwd.startsWith(`src/${d}/`) ||
+            relToCwd === `src/${d}`,
+        );
         if (
           targetsModulesSegment ||
+          targetsOwnDomainDir ||
+          targetsConfiguredDomain ||
           findModuleRoot(resolved, cwd, options.modulesDir) !== null ||
           getDomainFromFilePath(resolved) !== null
         ) {

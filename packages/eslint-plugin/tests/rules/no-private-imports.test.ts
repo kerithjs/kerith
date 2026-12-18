@@ -139,6 +139,7 @@ const testerTs = new RuleTester({
 
 const validCases = [
   { code: "import { UserService } from '@modules/users';" },
+  { code: "import { db } from '@billing/shared';" },
   { code: "import express from 'express';" },
   { code: "import { something } from './local-file.js';", filename: 'src/modules/users/service.ts' },
 ];
@@ -155,6 +156,18 @@ const invalidCases = [
   {
     code: "import helper from '@modules/payments/internal/utils/helper.js';",
     errors: [{ messageId: 'noPrivateImport', data: { path: '@modules/payments/internal/utils/helper.js' } }],
+  },
+  {
+    code: "import { db } from '@billing/shared/db';",
+    errors: [{ messageId: 'noPrivateImport', data: { path: '@billing/shared/db' } }],
+  },
+  {
+    code: "const load = () => import('@billing/shared/db');",
+    errors: [{ messageId: 'noPrivateImport', data: { path: '@billing/shared/db' } }],
+  },
+  {
+    code: "const db = require('@billing/shared/db');",
+    errors: [{ messageId: 'noPrivateImport', data: { path: '@billing/shared/db' } }],
   },
 ];
 

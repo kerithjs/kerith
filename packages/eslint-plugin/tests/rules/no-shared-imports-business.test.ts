@@ -112,3 +112,64 @@ describe('no-shared-imports-business rule (R285)', () => {
     ],
   });
 });
+
+describe('no-shared-imports-business rule — domain _shared (R305)', () => {
+  const domainSharedFile = '/project/src/billing/_shared/db.ts';
+  const ruleOptions = [{ projectRoot: '/project', domains: ['billing', 'shipping'] }];
+
+  const valid = [
+    {
+      code: "import { ok } from '@shared';\nimport { helper } from './helper.js';\nimport cfg from '@config/db';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+    },
+  ];
+
+  const invalid = [
+    {
+      code: "import { Order } from '@billing/orders';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@billing/orders' } }],
+    },
+    {
+      code: "import { BillingFacade } from '@billing';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@billing' } }],
+    },
+    {
+      code: "import { Dispatch } from '@modules/dispatch';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@modules/dispatch' } }],
+    },
+    {
+      code: "import { ShipShared } from '@shipping/shared';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@shipping/shared' } }],
+    },
+    {
+      code: "import { Order } from '../orders/index.js';",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '../orders/index.js' } }],
+    },
+    {
+      code: "const mod = import('@shipping/dispatch');",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@shipping/dispatch' } }],
+    },
+    {
+      code: "const mod = require('@billing/orders');",
+      filename: domainSharedFile,
+      options: ruleOptions,
+      errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@billing/orders' } }],
+    },
+  ];
+
+  testerJs.run('no-shared-imports-business domain _shared (JS)', rule, { valid, invalid });
+  testerTs.run('no-shared-imports-business domain _shared (TS)', rule, { valid, invalid });
+});

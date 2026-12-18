@@ -50,43 +50,69 @@ const rule: Rule.RuleModule = {
       return typeof filepath === 'string' ? filepath : null;
     }
 
-    return {
-      ImportDeclaration(node: { source?: { value?: unknown } }) {
-        if (!node.source || typeof node.source.value !== 'string') {
-          return;
+    const checkSpecifier = (node: Rule.Node, specifier: string) => {
+      const filePath = getFilePath();
+      if (!filePath) return;
+
+      if (specifier.startsWith('./') || specifier.startsWith('../')) {
+        const moduleRoot = findModuleRoot(filePath, cwd, modulesDir);
+        if (!moduleRoot) return;
+
+        if (isRelativeBoundaryCrossing(specifier, filePath, moduleRoot)) {
+          const resolved = path.resolve(path.dirname(path.resolve(filePath)), specifier);
+          const target = inferCrossModuleTarget(resolved, moduleRoot, modulesDir, cwd);
+          context.report({
+            node,
+            messageId: 'relativeBoundary',
+            data: { path: specifier, target },
+          });
         }
+        return;
+      }
 
-        const specifier = node.source.value;
-        const filePath = getFilePath();
-        if (!filePath) return;
-
-        if (specifier.startsWith('./') || specifier.startsWith('../')) {
-          const moduleRoot = findModuleRoot(filePath, cwd, modulesDir);
-          if (!moduleRoot) return;
-
-          if (isRelativeBoundaryCrossing(specifier, filePath, moduleRoot)) {
-            const resolved = path.resolve(path.dirname(path.resolve(filePath)), specifier);
-            const target = inferCrossModuleTarget(resolved, moduleRoot, modulesDir, cwd);
-            context.report({
-              node: node as Rule.Node,
-              messageId: 'relativeBoundary',
-              data: { path: specifier, target },
-            });
-          }
-          return;
-        }
-
-        if (!specifier.startsWith('@modules/')) {
-          return;
-        }
-
+      if (specifier.startsWith('@modules/')) {
         const parts = specifier.split('/');
         if (parts.length > 2) {
           context.report({
-            node: node as Rule.Node,
+            node,
             messageId: 'noPrivateImport',
             data: { path: specifier },
           });
+        }
+        return;
+      }
+
+      // R302: @<domain>/shared/<subpath> is a private subpath import into domain shared
+      if (/^@[^/]+\/shared\/.+/.test(specifier)) {
+        context.report({
+          node,
+          messageId: 'noPrivateImport',
+          data: { path: specifier },
+        });
+      }
+    };
+
+    return {
+      ImportDeclaration(node: { source?: { value?: unknown } }) {
+        if (node.source && typeof node.source.value === 'string') {
+          checkSpecifier(node as Rule.Node, node.source.value);
+        }
+      },
+      ImportExpression(node) {
+        const src = node.source as { type?: string; value?: unknown } | undefined;
+        if (src?.type === 'Literal' && typeof src.value === 'string') {
+          checkSpecifier(node as unknown as Rule.Node, src.value);
+        }
+      },
+      CallExpression(node) {
+        if (
+          node.callee.type === 'Identifier' &&
+          node.callee.name === 'require' &&
+          node.arguments.length === 1 &&
+          node.arguments[0]?.type === 'Literal' &&
+          typeof node.arguments[0].value === 'string'
+        ) {
+          checkSpecifier(node as unknown as Rule.Node, node.arguments[0].value);
         }
       },
     };

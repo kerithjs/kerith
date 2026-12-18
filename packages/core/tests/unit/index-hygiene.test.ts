@@ -140,4 +140,28 @@ describe('Fase 2 — index hygiene', () => {
 
     expect(detectIndexHygieneViolations(graph, root)).toEqual([]);
   });
+
+  it('R303: allows domain _shared/index.ts to export values and types without SHARED_INDEX_NOT_TYPES or index-business-logic', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-index-domain-shared-r303-'));
+    tmpDirs.push(root);
+    const domainSharedDir = path.join(root, 'src', 'billing', '_shared');
+    fs.mkdirSync(domainSharedDir, { recursive: true });
+    const domainSharedIndex = path.join(domainSharedDir, 'index.ts');
+    fs.writeFileSync(domainSharedIndex, [
+      'export type BillingSharedId = string;',
+      'export interface BillingConfig { currency: string }',
+      'export const BILLING_TAX_RATE = 0.21;',
+      'export function calcTax(amount: number): number { return amount * BILLING_TAX_RATE; }',
+      'export class BillingClock {}',
+      "export { helperFn } from './internal.js';",
+    ].join('\n'));
+
+    const graph: ModuleGraph = {
+      domains: [],
+      modules: [],
+      submodules: [],
+    };
+
+    expect(detectIndexHygieneViolations(graph, root)).toEqual([]);
+  });
 });

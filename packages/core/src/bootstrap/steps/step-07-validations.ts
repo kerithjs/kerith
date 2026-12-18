@@ -441,14 +441,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
           if (
             classified.kind === 'domain-shared' &&
-            registry.hasDomain(classified.domain) &&
-            registeredMod.domain !== classified.domain
+            registry.hasDomain(classified.domain)
           ) {
-            reportBySeverity(
-              "SHARED_SCOPE_VIOLATION",
-              `'@${classified.domain}/shared' is only available within the '${classified.domain}' domain.`,
-              `File: ${path.normalize(file)}:${imp.line} — Move this resource to '@shared' global if it needs to be cross-domain.`,
-            );
+            if (registeredMod.domain !== classified.domain) {
+              reportBySeverity(
+                "SHARED_SCOPE_VIOLATION",
+                `'@${classified.domain}/shared' is only available within the '${classified.domain}' domain.`,
+                `File: ${path.normalize(file)}:${imp.line} — Move this resource to '@shared' global if it needs to be cross-domain.`,
+              );
+            } else if (imp.specifier !== `@${classified.domain}/shared`) {
+              reportBySeverity(
+                "UNDECLARED_SHARED",
+                `Module "${registeredMod.name}" imports subpath "${imp.specifier}" from "@${classified.domain}/shared", which is not allowed.`,
+                `File: ${path.normalize(file)}:${imp.line} — Domain shared has no public subpaths; import from "@${classified.domain}/shared" instead.`,
+              );
+            }
           }
 
           let targetModuleName: string | undefined;
@@ -535,48 +542,50 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   }
 
   if (getRuntimeSeverity("SHARED_IMPORTS_BUSINESS", isStrict) !== 'off') {
-    const globalShared = registry.getShared("@shared");
-    if (globalShared) {
-      const normSharedDir = normalizePath(path.resolve(globalShared.path));
-      let sharedFiles = allProjectFiles.filter((f) => {
-        if (f.endsWith(".cjs")) return false;
-        const normF = normalizePath(path.resolve(f));
-        return normF === normSharedDir || normF.startsWith(`${normSharedDir}/`);
-      });
+    const sharedEntries = registry.getAllShared();
+    if (sharedEntries.length > 0) {
+      const classifierIndex = buildClassifierIndexFromRegistry(registry);
+      const businessDirs: BusinessTargetDir[] = [
+        ...registry.getAllSubModules().filter((s) => Boolean(s.path)).map((s) => ({ label: `submodule "${s.name}"`, dirPath: s.path })),
+        ...registry.getAllModules().filter((m) => Boolean(m.path)).map((m) => ({ label: `module "${m.name}"`, dirPath: m.path })),
+        ...registry.getAllDomains().filter((d) => Boolean(d.path)).map((d) => ({ label: `domain "${d.name}"`, dirPath: d.path })),
+      ].sort((a, b) => b.dirPath.length - a.dirPath.length);
 
-      if (sharedFiles.length === 0 && fs.existsSync(globalShared.path)) {
-        sharedFiles = fg.sync("**/*.{ts,js,mts,mjs}", {
-          cwd: globalShared.path,
-          absolute: true,
-          onlyFiles: true,
-          ignore: ["**/*.test.*", "**/*.spec.*", "**/*.d.ts", "**/node_modules/**"],
+      for (const sharedEntry of sharedEntries) {
+        const normSharedDir = normalizePath(path.resolve(sharedEntry.path));
+        let sharedFiles = allProjectFiles.filter((f) => {
+          if (f.endsWith(".cjs")) return false;
+          const normF = normalizePath(path.resolve(f));
+          return normF === normSharedDir || normF.startsWith(`${normSharedDir}/`);
         });
-      }
 
-      if (sharedFiles.length > 0) {
-        const classifierIndex = buildClassifierIndexFromRegistry(registry);
-        const businessDirs: BusinessTargetDir[] = [
-          ...registry.getAllSubModules().filter((s) => Boolean(s.path)).map((s) => ({ label: `submodule "${s.name}"`, dirPath: s.path })),
-          ...registry.getAllModules().filter((m) => Boolean(m.path)).map((m) => ({ label: `module "${m.name}"`, dirPath: m.path })),
-          ...registry.getAllDomains().filter((d) => Boolean(d.path)).map((d) => ({ label: `domain "${d.name}"`, dirPath: d.path })),
-        ].sort((a, b) => b.dirPath.length - a.dirPath.length);
+        if (sharedFiles.length === 0 && fs.existsSync(sharedEntry.path)) {
+          sharedFiles = fg.sync("**/*.{ts,js,mts,mjs}", {
+            cwd: sharedEntry.path,
+            absolute: true,
+            onlyFiles: true,
+            ignore: ["**/*.test.*", "**/*.spec.*", "**/*.d.ts", "**/node_modules/**"],
+          });
+        }
 
+        const scopeLabel = sharedEntry.type === 'global' ? 'Global shared' : `Domain shared "${sharedEntry.alias}"`;
         for (const file of sharedFiles) {
           const imports = await extractAstImportsAsync(file);
           for (const imp of imports) {
             const targetLabel = findSharedBusinessImportTarget({
               filePath: file,
               specifier: imp.specifier,
-              sharedDir: globalShared.path,
+              sharedDir: sharedEntry.path,
               classifierIndex,
               businessDirs,
               configuredAliases,
+              currentSharedAlias: sharedEntry.alias,
             });
             if (targetLabel) {
               reportBySeverity(
                 "SHARED_IMPORTS_BUSINESS",
-                `Global shared imports business target ${targetLabel} via "${imp.specifier}".`,
-                `File: ${path.normalize(file)}:${imp.line} — Global shared cannot depend on business modules. Move shared contracts into "@shared" or invert the dependency.`,
+                `${scopeLabel} imports business target ${targetLabel} via "${imp.specifier}".`,
+                `File: ${path.normalize(file)}:${imp.line} — Shared cannot depend on business modules. Move shared contracts into "${sharedEntry.alias}" or invert the dependency.`,
               );
             }
           }

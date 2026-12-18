@@ -492,15 +492,16 @@ export function printSharedSection(data: CheckReportData): void {
 
   // ── @shared global ──────────────────────────────────────────────────────────
   const globalDeclaredBy = data.sharedInfo?.['@shared'] ?? [];
+  const globalBizVios    = bizVios.filter(v => v.module === '@shared');
   const globalHasAnyData = globalDeclaredBy.length > 0 ||
     undeclared.some(v => v.message.includes('@shared')) ||
     unused.some(v => v.message.includes('@shared')) ||
-    bizVios.length > 0;
+    globalBizVios.length > 0;
 
   if (globalHasAnyData || data.options.verbose) {
     const hasUndeclared = undeclared.some(v => v.message.includes('@shared'));
     const hasUnused     = unused.some(v => v.message.includes('@shared'));
-    const hasBiz        = bizVios.length > 0;
+    const hasBiz        = globalBizVios.length > 0;
 
     if (hasBiz) {
       console.log(`  ${AYU.red}✗${R}  @shared          ${AYU.red}SHARED_IMPORTS_BUSINESS${R}`);
@@ -527,7 +528,7 @@ export function printSharedSection(data: CheckReportData): void {
   const knownDomainAliases = new Set<string>();
 
   // Always include aliases that appear in violations
-  for (const v of [...undeclared, ...unused, ...scopeVios]) {
+  for (const v of [...undeclared, ...unused, ...scopeVios, ...bizVios]) {
     const m = v.message.match(/@([^/'"]+)\/shared/);
     if (m) knownDomainAliases.add(`@${m[1]}/shared`);
   }
@@ -544,13 +545,16 @@ export function printSharedSection(data: CheckReportData): void {
     const domain = domainMatch?.[1];
     if (!domain) continue;
 
-    const aliasVios  = [...undeclared, ...unused, ...scopeVios].filter(v => v.message.includes(alias));
+    const aliasVios  = [...undeclared, ...unused, ...scopeVios, ...bizVios].filter(v => v.message.includes(alias));
+    const hasBiz      = aliasVios.some(v => v.type === ViolationType.SHARED_IMPORTS_BUSINESS);
     const hasScopeVio = aliasVios.some(v => v.type === ViolationType.SHARED_SCOPE_VIOLATION);
     const hasUndecl   = aliasVios.some(v => v.type === ViolationType.UNDECLARED_SHARED);
     const hasUnused    = aliasVios.some(v => v.type === ViolationType.UNUSED_SHARED);
     const aliasLabel   = alias.padEnd(18);
 
-    if (hasScopeVio) {
+    if (hasBiz) {
+      console.log(`  ${AYU.red}✗${R}  ${aliasLabel} ${AYU.red}SHARED_IMPORTS_BUSINESS${R}`);
+    } else if (hasScopeVio) {
       const violators = new Set(scopeVios.filter(v => v.message.includes(alias)).map(v => v.module));
       const fromInfo = violators.size > 0 ? ` ${AYU.muted}— from: ${[...violators].join(', ')}${R}` : '';
       console.log(`  ${AYU.red}✗${R}  ${aliasLabel} ${AYU.red}SCOPE_VIOLATION${R}${fromInfo}`);

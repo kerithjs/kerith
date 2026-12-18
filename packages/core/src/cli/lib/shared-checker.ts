@@ -200,11 +200,14 @@ export async function checkSharedAccess(
       }
     }
 
-    // R284: Files outside registered modules/submodules (e.g. domain facades, _shared, root entrypoints)
-    // still cannot import @shared/* subpaths or reach into global shared via relative paths.
+    // R284 / R302: Files outside registered modules/submodules (e.g. domain facades, _shared, root entrypoints)
+    // still cannot import @shared/* or @<domain>/shared/* subpaths, or reach into shared internals via relative paths.
     if (!fileToModule.has(file)) {
-      const sharedSubpathImports = extractModuleImports(file, ['@shared']);
-      for (const imp of sharedSubpathImports) {
+      const astImports = extractAstImports(file);
+      const normFile = normalizePath(path.resolve(file));
+      const domainSharedEntries = registry.getAllShared().filter(e => e.type === 'domain-scoped');
+
+      for (const imp of astImports) {
         if (imp.specifier.startsWith('@shared/')) {
           violations.push({
             type: ViolationType.UNDECLARED_SHARED,
@@ -214,28 +217,59 @@ export async function checkSharedAccess(
             suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
             location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
           });
+          continue;
         }
-      }
 
-      if (normGlobalSharedDir) {
-        const normFile = normalizePath(path.resolve(file));
-        const isInsideGlobalShared =
-          normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`);
-        if (!isInsideGlobalShared) {
-          const astImports = extractAstImports(file);
-          for (const imp of astImports) {
-            if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
-            const resolved = normalizePath(path.resolve(path.dirname(file), imp.specifier));
-            if (resolved === normGlobalSharedDir || resolved.startsWith(`${normGlobalSharedDir}/`)) {
-              violations.push({
-                type: ViolationType.UNDECLARED_SHARED,
-                severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
-                module: '@shared',
-                message: `Relative import "${imp.specifier}" targets internal global shared path, which is not allowed.`,
-                suggestion: 'Import from "@shared" instead of using a relative path into global shared.',
-                location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
-              });
-            }
+        const domSubMatch = imp.specifier.match(/^@([^/]+)\/shared\/.+$/);
+        if (domSubMatch && domainNames.has(domSubMatch[1])) {
+          violations.push({
+            type: ViolationType.PRIVATE_IMPORT,
+            severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+            module: `@${domSubMatch[1]}/shared`,
+            domain: domSubMatch[1],
+            message: `Private import detected: subpath "${imp.specifier}" from "@${domSubMatch[1]}/shared" is not allowed.`,
+            suggestion: `Import only the public index: "@${domSubMatch[1]}/shared".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+          continue;
+        }
+
+        if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
+        const resolved = normalizePath(path.resolve(path.dirname(file), imp.specifier));
+
+        if (normGlobalSharedDir) {
+          const isInsideGlobalShared =
+            normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`);
+          if (
+            !isInsideGlobalShared &&
+            (resolved === normGlobalSharedDir || resolved.startsWith(`${normGlobalSharedDir}/`))
+          ) {
+            violations.push({
+              type: ViolationType.UNDECLARED_SHARED,
+              severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+              module: '@shared',
+              message: `Relative import "${imp.specifier}" targets internal global shared path, which is not allowed.`,
+              suggestion: 'Import from "@shared" instead of using a relative path into global shared.',
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+            continue;
+          }
+        }
+
+        for (const ds of domainSharedEntries) {
+          const normDsDir = normalizePath(path.resolve(ds.path));
+          const isInsideDs = normFile === normDsDir || normFile.startsWith(`${normDsDir}/`);
+          if (!isInsideDs && (resolved === normDsDir || resolved.startsWith(`${normDsDir}/`))) {
+            violations.push({
+              type: ViolationType.PRIVATE_IMPORT,
+              severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+              module: ds.alias,
+              domain: ds.domain,
+              message: `Private import detected: relative import "${imp.specifier}" targets internal "${ds.alias}" path.`,
+              suggestion: `Import only the public index: "${ds.alias}".`,
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+            break;
           }
         }
       }
@@ -303,8 +337,9 @@ export async function checkSharedAccess(
     }
   }
 
-  // ─── Step E: Detect SHARED_IMPORTS_BUSINESS (R285) ──────────────────────────
-  if (globalSharedDir) {
+  // ─── Step E: Detect SHARED_IMPORTS_BUSINESS (R285 / R305) ───────────────────
+  const allSharedEntries = registry.getAllShared();
+  if (allSharedEntries.length > 0) {
     const classifierIndex = buildClassifierIndexFromGraph(graph);
     const resolvedConfigAliases = new Map<string, string>();
     if (configAliases) {
@@ -324,27 +359,36 @@ export async function checkSharedAccess(
         .map(d => ({ label: `domain "${d.name}"`, dirPath: d.dirPath })),
     ].sort((a, b) => b.dirPath.length - a.dirPath.length);
 
-    const sharedFiles = getModuleFiles(globalSharedDir).filter(f => !fileToModule.has(f));
-    for (const file of sharedFiles) {
-      const astImports = extractAstImports(file);
-      for (const imp of astImports) {
-        const targetLabel = findSharedBusinessImportTarget({
-          filePath: file,
-          specifier: imp.specifier,
-          sharedDir: globalSharedDir,
-          classifierIndex,
-          businessDirs,
-          configuredAliases: resolvedConfigAliases,
-        });
-        if (targetLabel) {
-          violations.push({
-            type: ViolationType.SHARED_IMPORTS_BUSINESS,
-            severity: getCheckSeverity(ViolationType.SHARED_IMPORTS_BUSINESS),
-            module: '@shared',
-            message: `Global shared imports business target ${targetLabel} via "${imp.specifier}".`,
-            suggestion: 'Global shared cannot depend on business modules. Move shared contracts into @shared or invert the dependency.',
-            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+    for (const sharedEntry of allSharedEntries) {
+      const sharedFiles = getModuleFiles(sharedEntry.path).filter(f => !fileToModule.has(f));
+      const scopeLabel =
+        sharedEntry.type === 'global'
+          ? 'Global shared'
+          : `Domain shared "${sharedEntry.alias}"`;
+
+      for (const file of sharedFiles) {
+        const astImports = extractAstImports(file);
+        for (const imp of astImports) {
+          const targetLabel = findSharedBusinessImportTarget({
+            filePath: file,
+            specifier: imp.specifier,
+            sharedDir: sharedEntry.path,
+            classifierIndex,
+            businessDirs,
+            configuredAliases: resolvedConfigAliases,
+            currentSharedAlias: sharedEntry.alias,
           });
+          if (targetLabel) {
+            violations.push({
+              type: ViolationType.SHARED_IMPORTS_BUSINESS,
+              severity: getCheckSeverity(ViolationType.SHARED_IMPORTS_BUSINESS),
+              module: sharedEntry.alias,
+              domain: sharedEntry.domain,
+              message: `${scopeLabel} imports business target ${targetLabel} via "${imp.specifier}".`,
+              suggestion: `Shared cannot depend on business modules. Move shared contracts into "${sharedEntry.alias}" or invert the dependency.`,
+              location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+            });
+          }
         }
       }
     }

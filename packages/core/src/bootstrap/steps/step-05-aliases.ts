@@ -82,13 +82,12 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
     registry.registerAlias("@shared", sharedTarget);
   }
 
-  // Domain-scoped shared (DOM-043)
+  // Domain-scoped shared (DOM-043 / R302) — exact @<domain>/shared only, no subpaths
   for (const entry of registry
     .getAllShared()
     .filter((e) => e.type === "domain-scoped")) {
     const sharedTarget = resolveIndexTarget(entry.path);
     pureModuleAliases[entry.alias] = sharedTarget;
-    pureModuleAliases[`${entry.alias}/*`] = `${entry.path}/*`;
     registry.registerAlias(entry.alias, sharedTarget);
   }
 

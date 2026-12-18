@@ -1834,4 +1834,78 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
   });
+
+  it('R302: @<domain>/shared registers only exact index (no wildcard subpath) and rejects same-domain @<domain>/shared/<subpath>', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const ordersDir = path.join(billingDir, 'orders');
+    const ordersService = path.join(ordersDir, 'service.ts');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sharedIndex, "export { db } from './db.js';\n");
+    fs.writeFileSync(path.join(sharedDir, 'db.ts'), 'export const db = {};\n');
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), 'export const o = 1;\n');
+    fs.writeFileSync(ordersService, "import { db } from '@billing/shared/db';\nexport const x = db;\n");
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing', indexPath: sharedIndex });
+    r.registerModule('orders', { imports: [], exports: [], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    await runAliasActivation({
+      cwd: root,
+      config: { origin: 'src', resolvedAliases: new Map(), resolvedRules: {} } as any,
+      registry: r,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      resolvedModules: [],
+    } as any);
+
+    expect(r.resolveAlias('@billing/shared')).toBe(sharedIndex);
+    expect(r.getAllAliases()['@billing/shared/*']).toBeUndefined();
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [ordersService],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
+
+  it('R305: throws SHARED_IMPORTS_BUSINESS in runtime when domain _shared imports from a business module of any domain', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared');
+    const sharedIndex = path.join(sharedDir, 'index.ts');
+    const ordersDir = path.join(billingDir, 'orders');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(sharedIndex, "import { Order } from '@billing/orders';\nexport const x = Order;\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), 'export const Order = 1;\n');
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: sharedDir, domain: 'billing', indexPath: sharedIndex });
+    r.registerModule('orders', { imports: [], exports: ['Order'], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [sharedIndex],
+      } as any),
+    ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+  });
 });

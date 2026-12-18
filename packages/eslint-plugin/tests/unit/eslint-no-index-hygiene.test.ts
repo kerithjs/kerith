@@ -12,12 +12,15 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eslint-index-hygiene-'));
 const moduleDir = path.join(root, 'src', 'modules', 'users');
 const domainDir = path.join(root, 'src', 'billing');
 const sharedDir = path.join(root, 'src', 'shared');
+const domainSharedDir = path.join(domainDir, '_shared');
 fs.mkdirSync(moduleDir, { recursive: true });
 fs.mkdirSync(domainDir, { recursive: true });
 fs.mkdirSync(sharedDir, { recursive: true });
+fs.mkdirSync(domainSharedDir, { recursive: true });
 const indexPath = path.join(moduleDir, 'index.ts');
 const domainIndexPath = path.join(domainDir, 'index.ts');
 const sharedIndexPath = path.join(sharedDir, 'index.ts');
+const domainSharedIndexPath = path.join(domainSharedDir, 'index.ts');
 
 const tester = new RuleTester({
   languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
@@ -36,6 +39,9 @@ tester.run('eslint-no-index-hygiene', rule, {
   }, {
     code: "export const SHARED_CONST = 1;\nexport function sharedFn() { return 1; }\nexport class SharedCls {}\nexport { internalUtil } from './internal.js';",
     filename: sharedIndexPath,
+  }, {
+    code: "export const DOMAIN_SHARED_CONST = 1;\nexport function domainSharedFn() { return 1; }\nexport class DomainSharedCls {}\nexport { internalUtil } from './internal.js';",
+    filename: domainSharedIndexPath,
   }],
   invalid: [
     {

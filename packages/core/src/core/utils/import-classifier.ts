@@ -141,8 +141,17 @@ export function findSharedBusinessImportTarget(opts: {
   classifierIndex: ClassifierIndex;
   businessDirs: ReadonlyArray<BusinessTargetDir>;
   configuredAliases?: ReadonlyMap<string, string>;
+  currentSharedAlias?: string;
 }): string | null {
-  const { filePath, specifier, sharedDir, classifierIndex, businessDirs, configuredAliases } = opts;
+  const {
+    filePath,
+    specifier,
+    sharedDir,
+    classifierIndex,
+    businessDirs,
+    configuredAliases,
+    currentSharedAlias,
+  } = opts;
 
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     const resolved = path.resolve(path.dirname(filePath), specifier);
@@ -160,8 +169,10 @@ export function findSharedBusinessImportTarget(opts: {
       return `@${classified.domain}/${classified.name}`;
     case 'domain-root':
       return `@${classified.domain}`;
-    case 'domain-shared':
-      return `@${classified.domain}/shared`;
+    case 'domain-shared': {
+      const targetAlias = `@${classified.domain}/shared`;
+      return targetAlias === currentSharedAlias ? null : targetAlias;
+    }
     case 'shared':
       return null;
     case 'other':
