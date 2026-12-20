@@ -271,57 +271,119 @@ export async function checkSharedAccess(
     ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/node_modules/**'],
   });
 
+  const domainSharedEntries = registry.getAllShared().filter(e => e.type === 'domain-scoped');
+  const findDomainSharedTargetByPath = (resolvedPath: string): { domain: string; alias: string } | null => {
+    const normTarget = normalizePath(path.resolve(resolvedPath));
+    for (const ds of domainSharedEntries) {
+      const normDsDir = normalizePath(path.resolve(ds.path));
+      if (normTarget === normDsDir || normTarget.startsWith(`${normDsDir}/`)) {
+        return { domain: ds.domain!, alias: ds.alias };
+      }
+    }
+    return null;
+  };
+
   const domainSharedAliases = [...domainNames].map(d => `@${d}/shared`);
   for (const file of allSourceFiles) {
-    const imports = extractModuleImports(file, domainSharedAliases);
-    for (const imp of imports) {
-      // Check if it's a domain-scoped shared import
-      const match = imp.specifier.match(/^@([^/]+)\/shared/);
-      if (match) {
-        const targetDomain = match[1];
-        
-        // Check if it's a registered domain
-        if (domainNames.has(targetDomain)) {
-          const sourceNode = fileToModule.get(file);
-          if (!sourceNode) {
-            const normFile = normalizePath(path.resolve(file));
-            const isInsideGlobalShared =
-              normGlobalSharedDir !== null &&
-              (normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`));
-            const targetDomainDir = graph.domains.find(d => d.name === targetDomain)?.dirPath;
-            const normTargetDomainDir = targetDomainDir ? normalizePath(path.resolve(targetDomainDir)) : null;
-            const isInsideTargetDomain =
-              normTargetDomainDir !== null &&
-              (normFile === normTargetDomainDir || normFile.startsWith(`${normTargetDomainDir}/`));
+    const modImports = extractModuleImports(file, domainSharedAliases);
+    const astImports = extractAstImports(file);
+    const seenKeys = new Set<string>();
+    const combinedImports = [...modImports, ...astImports].filter((imp) => {
+      const key = `${imp.line}:${imp.specifier}`;
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    });
 
-            if (isInsideGlobalShared || !isInsideTargetDomain) {
+    const normFile = normalizePath(path.resolve(file));
+    const sourceNode = fileToModule.get(file);
+    const sourceDomain = sourceNode?.domain;
+
+    for (const imp of combinedImports) {
+      let targetDomain: string | undefined;
+
+      // 1. Literal @<domain>/shared or @<domain>/shared/...
+      const match = imp.specifier.match(/^@([^/]+)\/shared(?:\/|$)/);
+      if (match && domainNames.has(match[1])) {
+        targetDomain = match[1];
+      } else if (imp.specifier.startsWith('./') || imp.specifier.startsWith('../')) {
+        // 2. Relative path resolving into another domain's _shared (SHD-023)
+        const resolved = path.resolve(path.dirname(file), imp.specifier);
+        const dsMatch = findDomainSharedTargetByPath(resolved);
+        if (dsMatch) {
+          const targetDomainDir = graph.domains.find(d => d.name === dsMatch.domain)?.dirPath;
+          const normTargetDomainDir = targetDomainDir ? normalizePath(path.resolve(targetDomainDir)) : null;
+          const isInsideTargetDomain =
+            sourceDomain === dsMatch.domain ||
+            (!sourceNode &&
+              normTargetDomainDir !== null &&
+              (normFile === normTargetDomainDir || normFile.startsWith(`${normTargetDomainDir}/`)));
+          if (!isInsideTargetDomain) {
+            targetDomain = dsMatch.domain;
+          }
+        }
+      } else if (imp.specifier.startsWith('@') && resolvedConfigAliases.size > 0) {
+        // 3. Configured alias resolving into _shared (SHD-023 / SHD-049)
+        for (const [aliasKey, absTarget] of resolvedConfigAliases.entries()) {
+          if (imp.specifier !== aliasKey && !imp.specifier.startsWith(`${aliasKey}/`)) continue;
+          const subpath = imp.specifier === aliasKey ? '' : imp.specifier.slice(aliasKey.length + 1);
+          const resolved = subpath ? path.resolve(absTarget, subpath) : absTarget;
+          const dsMatch = findDomainSharedTargetByPath(resolved);
+          if (dsMatch) {
+            if (sourceDomain === dsMatch.domain) {
               violations.push({
-                type: ViolationType.SHARED_SCOPE_VIOLATION,
-                severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
-                module: isInsideGlobalShared ? '@shared' : path.relative(cwd, file).replace(/\\/g, '/'),
-                message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
-                suggestion: `Move this resource to '@shared' global if it needs to be cross-domain.`,
+                type: ViolationType.PRIVATE_IMPORT,
+                severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+                module: sourceNode ? sourceNode.name : dsMatch.alias,
+                domain: dsMatch.domain,
+                message: `Private import detected: configured alias "${imp.specifier}" bypasses "${dsMatch.alias}" index.`,
+                suggestion: `Import only the public index: "${dsMatch.alias}".`,
                 location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
               });
+            } else {
+              targetDomain = dsMatch.domain;
             }
-            continue;
+            break;
           }
+        }
+      }
 
-          const sourceDomain = sourceNode.domain;
-          
-          // Flat space modules (no domain) cannot access domain-scoped shared
-          // Modules from other domains cannot access this domain's shared
-          if (sourceDomain !== targetDomain) {
+      if (targetDomain && domainNames.has(targetDomain)) {
+        if (!sourceNode) {
+          const isInsideGlobalShared =
+            normGlobalSharedDir !== null &&
+            (normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`));
+          const targetDomainDir = graph.domains.find(d => d.name === targetDomain)?.dirPath;
+          const normTargetDomainDir = targetDomainDir ? normalizePath(path.resolve(targetDomainDir)) : null;
+          const isInsideTargetDomain =
+            normTargetDomainDir !== null &&
+            (normFile === normTargetDomainDir || normFile.startsWith(`${normTargetDomainDir}/`));
+
+          if (isInsideGlobalShared || !isInsideTargetDomain) {
             violations.push({
               type: ViolationType.SHARED_SCOPE_VIOLATION,
               severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
-              module: sourceNode.name,
-              domain: sourceNode.domain,
+              module: isInsideGlobalShared ? '@shared' : path.relative(cwd, file).replace(/\\/g, '/'),
               message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
               suggestion: `Move this resource to '@shared' global if it needs to be cross-domain.`,
               location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
             });
           }
+          continue;
+        }
+
+        // Flat space modules (no domain) cannot access domain-scoped shared
+        // Modules from other domains cannot access this domain's shared
+        if (sourceDomain !== targetDomain) {
+          violations.push({
+            type: ViolationType.SHARED_SCOPE_VIOLATION,
+            severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
+            module: sourceNode.name,
+            domain: sourceNode.domain,
+            message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
+            suggestion: `Move this resource to '@shared' global if it needs to be cross-domain.`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
         }
       }
     }
@@ -400,7 +462,13 @@ export async function checkSharedAccess(
         for (const ds of domainSharedEntries) {
           const normDsDir = normalizePath(path.resolve(ds.path));
           const isInsideDs = normFile === normDsDir || normFile.startsWith(`${normDsDir}/`);
-          if (!isInsideDs && (resolved === normDsDir || resolved.startsWith(`${normDsDir}/`))) {
+          const targetDomainDir = graph.domains.find(d => d.name === ds.domain)?.dirPath;
+          const normTargetDomainDir = targetDomainDir ? normalizePath(path.resolve(targetDomainDir)) : null;
+          const isInsideTargetDomain =
+            normTargetDomainDir !== null &&
+            (normFile === normTargetDomainDir || normFile.startsWith(`${normTargetDomainDir}/`));
+
+          if (!isInsideDs && isInsideTargetDomain && (resolved === normDsDir || resolved.startsWith(`${normDsDir}/`))) {
             violations.push({
               type: ViolationType.PRIVATE_IMPORT,
               severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
@@ -584,22 +652,25 @@ export async function checkSharedAccess(
     }
   }
 
-  // ─── Step F: Detect internal cycles in global shared (SHG-041) ──────────────
-  if (globalSharedDir && fs.existsSync(globalSharedDir)) {
-    const sharedGraph = buildSharedFileGraph(globalSharedDir, cwd);
+  // ─── Step F: Detect internal cycles in global and domain shared (SHG-041 / SHD-034) ──
+  for (const sharedEntry of allSharedEntries) {
+    if (!sharedEntry.path || !fs.existsSync(sharedEntry.path)) continue;
+    const sharedGraph = buildSharedFileGraph(sharedEntry.path, cwd);
     const depMap = new Map<string, string[]>();
     const pathToRel = new Map<string, string>();
     for (const node of sharedGraph.nodes) {
       depMap.set(node.filePath, node.dependencies);
       pathToRel.set(node.filePath, node.relativePath);
     }
+    const scopeLabel = sharedEntry.type === 'global' ? 'global shared' : `domain shared "${sharedEntry.alias}"`;
     for (const cycle of findCircularDependencies(depMap)) {
       const relCycle = cycle.map(p => pathToRel.get(p) ?? p);
       violations.push({
         type: ViolationType.CIRCULAR_DEPENDENCY,
         severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
-        module: '@shared',
-        message: `Circular dependency detected in global shared: ${relCycle.join(' -> ')}`,
+        module: sharedEntry.alias,
+        domain: sharedEntry.domain,
+        message: `Circular dependency detected in ${scopeLabel}: ${relCycle.join(' -> ')}`,
         suggestion: 'Break the cycle between shared files by extracting common types or helpers.',
         cycle: relCycle,
       });

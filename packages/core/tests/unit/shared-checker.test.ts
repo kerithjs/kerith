@@ -596,4 +596,107 @@ describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
     expect(scope[0].message).toContain('@billing/shared');
     expect(graph.modules).toEqual([]);
   });
+
+  it('SHD-023 / SHD-026: reports SHARED_SCOPE_VIOLATION (always error) when another domain accesses _shared via @<domain>/shared, relative path, or configured alias', async () => {
+    const root = makeTmpProject();
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), 'export const tax = 1;\n');
+    fs.writeFileSync(path.join(billingSharedDir, 'internal.ts'), 'export const secret = 2;\n');
+    fs.writeFileSync(
+      path.join(dispatchDir, 'index.ts'),
+      [
+        "import { tax } from '@billing/shared';",
+        "import { secret } from '../../billing/_shared/internal.js';",
+        "import { secret as aliasSecret } from '@billingSecret';",
+        'export const out = tax + secret + aliasSecret;',
+      ].join('\n'),
+    );
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerDomain({ name: 'shipping', path: shippingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+    r.registerModule('dispatch', { imports: [], shared: [] }, dispatchDir, path.join(dispatchDir, 'index.ts'), 'id_d', 'shipping');
+
+    const graph: any = {
+      modules: [
+        { name: 'dispatch', domain: 'shipping', dirPath: dispatchDir, declaredImports: [], imports: [], files: [] },
+      ],
+      submodules: [],
+      domains: [
+        { name: 'billing', dirPath: billingDir },
+        { name: 'shipping', dirPath: shippingDir },
+      ],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root, {
+      '@billingSecret': './src/billing/_shared/internal.ts',
+    });
+    const scope = violations.filter(v => v.type === ViolationType.SHARED_SCOPE_VIOLATION);
+    expect(scope).toHaveLength(3);
+    expect(scope.every(v => v.severity === 'error' && isErrorViolation(v))).toBe(true);
+  });
+
+  it('SHD-034: builds shared file analysis graph (type: shared) for domain _shared and detects internal cycles without polluting ModuleGraph', async () => {
+    const root = makeTmpProject();
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), "export * from './a.js';\n");
+    fs.writeFileSync(path.join(billingSharedDir, 'a.ts'), "import { b } from './b.js';\nexport const a = b;\n");
+    fs.writeFileSync(path.join(billingSharedDir, 'b.ts'), "import { a } from './a.js';\nexport const b = a;\n");
+
+    const sharedGraph = buildSharedFileGraph(billingSharedDir, root);
+    expect(sharedGraph.nodes).toHaveLength(3);
+    expect(sharedGraph.nodes.every(n => n.type === 'shared')).toBe(true);
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+    const moduleGraph: any = { modules: [], submodules: [], domains: [{ name: 'billing', dirPath: billingDir }] };
+
+    const violations = await checkSharedAccess(moduleGraph, r, root);
+    const cycles = violations.filter(v => v.type === ViolationType.CIRCULAR_DEPENDENCY);
+    expect(cycles).toHaveLength(1);
+    expect(cycles[0].module).toBe('@billing/shared');
+    expect(cycles[0].domain).toBe('billing');
+    expect(moduleGraph.modules).toEqual([]);
+  });
+
+  it('SHD-049 / SHD-050: blocks same-domain configured alias into _shared internals and warns on non-literal dynamic import in _shared', async () => {
+    const root = makeTmpProject();
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    const ordersDir = path.join(billingDir, 'orders');
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(billingSharedDir, 'index.ts'),
+      "export async function loadDyn(m: string) { return import(`@billing/${m}`); }\n",
+    );
+    fs.writeFileSync(path.join(billingSharedDir, 'secret.ts'), 'export const s = 1;\n');
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { s } from '@billingSecret';\nexport const o = s;\n");
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+    r.registerModule('orders', { imports: [], shared: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_o', 'billing');
+
+    const graph: any = {
+      modules: [{ name: 'orders', domain: 'billing', dirPath: ordersDir, declaredImports: [], imports: [], files: [] }],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root, {
+      '@billingSecret': './src/billing/_shared/secret.ts',
+    });
+    expect(violations.some(v => v.type === ViolationType.PRIVATE_IMPORT && v.module === 'orders')).toBe(true);
+    expect(violations.some(v => v.severity === 'warn' && v.module === '@billing/shared' && v.message.includes('non-literal dynamic import'))).toBe(true);
+  });
 });

@@ -180,3 +180,28 @@ testerTs.run('no-private-imports (TS)', rule, {
   valid: validCases,
   invalid: invalidCases,
 });
+
+describe('no-private-imports — configured alias into _shared (SHD-066)', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-eslint-shd066-'));
+  const billingShared = path.join(tmpRoot, 'src', 'billing', '_shared');
+  const ordersDir = path.join(tmpRoot, 'src', 'billing', 'orders');
+  fs.mkdirSync(billingShared, { recursive: true });
+  fs.mkdirSync(ordersDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(tmpRoot, 'kerith.config.ts'),
+    "export default { aliases: { '@billingSecret': './src/billing/_shared/secret.ts' } };\n",
+  );
+  fs.writeFileSync(path.join(billingShared, 'secret.ts'), 'export const s = 1;\n');
+
+  testerTs.run('SHD-066 configured alias', rule, {
+    valid: [],
+    invalid: [
+      {
+        code: "import { s } from '@billingSecret';",
+        filename: path.join(ordersDir, 'index.ts'),
+        options: [{ projectRoot: tmpRoot }],
+        errors: [{ messageId: 'noPrivateImport', data: { path: '@billingSecret' } }],
+      },
+    ],
+  });
+});

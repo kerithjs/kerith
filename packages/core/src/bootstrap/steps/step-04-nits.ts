@@ -15,6 +15,7 @@
  * gracefully using temporary hash-based IDs.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import {
   loadNitsRegistry,
@@ -236,6 +237,14 @@ export async function runNitsReconciliation(
           modulesRecord[record.id] = persisted as NitsModuleRecord;
         }
 
+        const domainShared = registry.getSharedForDomain(domainEntry.name);
+        const defaultSharedPath = path.join(domainEntry.path, "_shared");
+        const derivedShared = {
+          path: domainShared?.path ?? defaultSharedPath,
+          alias: `@${domainEntry.name}/shared`,
+          exists: Boolean(domainShared) || fs.existsSync(defaultSharedPath),
+        };
+
         await saveDomainRegistry(domainEntry.path, {
           version: existingDomainRegistry?.version ?? "1.0.0",
           domain: existingDomainRegistry?.domain
@@ -247,7 +256,7 @@ export async function runNitsReconciliation(
               },
           modules: modulesRecord,
           submodules: existingDomainRegistry?.submodules ?? [],
-          shared: existingDomainRegistry?.shared,
+          shared: derivedShared,
           lastCheck: new Date().toISOString(),
         });
       }

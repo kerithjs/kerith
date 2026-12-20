@@ -15,7 +15,7 @@ export function getModuleDepth(moduleDirPath: string): number {
     const files = fg.sync('**/*.{ts,js,mts,mjs}', {
       cwd: moduleDirPath,
       onlyFiles: true,
-      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts'],
+      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/_shared/**', '**/shared/**'],
     });
 
     let maxDepth = 0;
@@ -39,7 +39,7 @@ export function getDeepestPath(moduleDirPath: string): string | null {
     const files = fg.sync('**/*.{ts,js,mts,mjs}', {
       cwd: moduleDirPath,
       onlyFiles: true,
-      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts'],
+      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/_shared/**', '**/shared/**'],
     });
 
     if (files.length === 0) return null;

@@ -98,7 +98,7 @@ export function getModuleFiles(moduleDirPath: string): string[] {
       cwd: moduleDirPath,
       absolute: true,
       onlyFiles: true,
-      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts'],
+      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/_shared/**', '**/shared/**'],
     });
   } catch {
     return [];

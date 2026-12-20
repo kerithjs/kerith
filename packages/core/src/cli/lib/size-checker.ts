@@ -22,6 +22,8 @@ export function getModuleFileCount(moduleDirPath: string): number {
         '**/*.spec.*',
         '**/*.d.ts',
         '**/.kerith/**', // Excludes config and internal generated files
+        '**/_shared/**',
+        '**/shared/**',
       ],
     });
     return files.length;

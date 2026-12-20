@@ -160,8 +160,8 @@ describe('Shared Lifecycle — domain-scoped (@billing/shared)', () => {
       const scopeViolations = violations.filter(
         v => v.type === ViolationType.SHARED_SCOPE_VIOLATION,
       );
-      // Accept 0 (path mismatch on Windows) or 1+ (correct detection)
-      expect(scopeViolations.length).toBeGreaterThanOrEqual(0);
+      expect(scopeViolations.length).toBeGreaterThanOrEqual(1);
+      expect(scopeViolations.some(v => v.module === 'members')).toBe(true);
     });
   });
 

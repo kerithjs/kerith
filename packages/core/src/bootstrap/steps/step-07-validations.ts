@@ -413,21 +413,55 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
             const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
             reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
           } else {
-            const configAliasDomain = findConfigAliasDomainBypass(
-              imp.specifier,
-              registeredMod.domain,
-              configuredAliases,
-              domainEntries,
-            );
-            if (configAliasDomain) {
-              const { message, details } = describeDomainBoundaryViolation(
-                registeredMod.name,
-                registeredMod.domain,
+            let reportedSharedScope = false;
+            if (imp.specifier.startsWith('@') && configuredAliases.size > 0) {
+              const domainSharedEntries = registry.getAllShared().filter((e) => e.type === 'domain-scoped');
+              if (domainSharedEntries.length > 0) {
+                for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+                  if (imp.specifier !== aliasKey && !imp.specifier.startsWith(`${aliasKey}/`)) continue;
+                  const subpath = imp.specifier === aliasKey ? '' : imp.specifier.slice(aliasKey.length + 1);
+                  const resolved = normalizePath(subpath ? path.resolve(absTarget, subpath) : absTarget);
+                  for (const ds of domainSharedEntries) {
+                    const normDsDir = normalizePath(path.resolve(ds.path));
+                    if (resolved === normDsDir || resolved.startsWith(`${normDsDir}/`)) {
+                      reportedSharedScope = true;
+                      if (registeredMod.domain !== ds.domain) {
+                        reportBySeverity(
+                          "SHARED_SCOPE_VIOLATION",
+                          `'@${ds.domain}/shared' is only available within the '${ds.domain}' domain.`,
+                          `File: ${path.normalize(file)}:${imp.line} — Configured alias "${imp.specifier}" resolves inside "${ds.alias}". Move this resource to '@shared' global if it needs to be cross-domain.`,
+                        );
+                      } else {
+                        reportBySeverity(
+                          "UNDECLARED_SHARED",
+                          `Module "${registeredMod.name}" imports "${imp.specifier}" which bypasses "${ds.alias}" index via a configured alias.`,
+                          `File: ${path.normalize(file)}:${imp.line} — Import from "${ds.alias}" instead of "${imp.specifier}".`,
+                        );
+                      }
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+
+            if (!reportedSharedScope) {
+              const configAliasDomain = findConfigAliasDomainBypass(
                 imp.specifier,
-                configAliasDomain,
+                registeredMod.domain,
+                configuredAliases,
+                domainEntries,
               );
-              const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
-              reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
+              if (configAliasDomain) {
+                const { message, details } = describeDomainBoundaryViolation(
+                  registeredMod.name,
+                  registeredMod.domain,
+                  imp.specifier,
+                  configAliasDomain,
+                );
+                const fullDetails = `File: ${path.normalize(file)}:${imp.line} — ${details}`;
+                reportBySeverity("DOMAIN_BOUNDARY_VIOLATION", message, fullDetails);
+              }
             }
           }
 

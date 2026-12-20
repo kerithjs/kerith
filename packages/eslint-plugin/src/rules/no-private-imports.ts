@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Rule } from 'eslint';
 import {
   findModuleRoot,
+  getConfiguredAliasTargets,
   inferCrossModuleTarget,
   isRelativeBoundaryCrossing,
 } from '../utils/module-resolver.js';
@@ -89,6 +90,25 @@ const rule: Rule.RuleModule = {
           messageId: 'noPrivateImport',
           data: { path: specifier },
         });
+        return;
+      }
+
+      // SHD-066: Configured aliases targeting _shared internals bypass @<domain>/shared index
+      const configuredAliases = getConfiguredAliasTargets(cwd);
+      if (specifier.startsWith('@') && configuredAliases.size > 0) {
+        for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+          if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+          const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+          const resolved = (subpath ? path.resolve(absTarget, subpath) : absTarget).replace(/\\/g, '/');
+          if (/\/_shared(?:\/|$)/.test(resolved)) {
+            context.report({
+              node,
+              messageId: 'noPrivateImport',
+              data: { path: specifier },
+            });
+            return;
+          }
+        }
       }
     };
 

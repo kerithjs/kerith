@@ -96,7 +96,7 @@ export async function computeModuleHash(
   const files = preloadedFiles ?? await fg('**/*.{ts,js,mts,mjs}', {
     cwd: dirPath,
     absolute: true,
-    ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', 'index.*']
+    ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', 'index.*', '**/_shared/**', '**/shared/**']
   });
   
   // NOTE: 'Controller' is intentionally excluded — its first argument is an HTTP route

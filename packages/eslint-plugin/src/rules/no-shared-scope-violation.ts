@@ -1,9 +1,16 @@
+import path from 'node:path';
 import type { Rule } from 'eslint';
-import { getDomainFromFilePath } from '../utils/module-resolver.js';
+import { getConfiguredAliasTargets, getDomainFromFilePath } from '../utils/module-resolver.js';
 
 function isGlobalSharedFilePath(filePath: string): boolean {
   const norm = filePath.replace(/\\/g, '/');
   return /(?:^|\/)shared(?:\/|$)/.test(norm) && !/(?:^|\/)_shared(?:\/|$)/.test(norm);
+}
+
+function extractDomainFromSharedPath(resolvedPath: string): string | null {
+  const norm = resolvedPath.replace(/\\/g, '/');
+  const match = norm.match(/\/([^/]+)\/_shared(?:\/|$)/);
+  return match ? match[1] : null;
 }
 
 const rule: Rule.RuleModule = {
@@ -16,9 +23,19 @@ const rule: Rule.RuleModule = {
     messages: {
       scopeViolation: "'@{{domain}}/shared' is only available within the '{{domain}}' domain.",
     },
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        properties: {
+          projectRoot: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const options = (context.options[0] ?? {}) as { projectRoot?: string };
+    const cwd = options.projectRoot ?? context.cwd ?? process.cwd();
     const filename =
       context.filename ||
       (context as { physicalFilename?: string }).physicalFilename ||
@@ -27,19 +44,52 @@ const rule: Rule.RuleModule = {
       return {};
     }
 
+    const isRealFile = filename !== '<input>' && filename !== '<text>';
     const fileDomain = isGlobalSharedFilePath(filename) ? null : getDomainFromFilePath(filename);
+    const configuredAliasTargets = getConfiguredAliasTargets(cwd);
 
     const checkSpecifier = (node: Rule.Node, specifier: string) => {
       const match = specifier.match(/^@([^/]+)\/shared(?:\/|$)/);
-      if (!match) return;
+      if (match) {
+        const importedDomain = match[1];
+        if (fileDomain !== importedDomain) {
+          context.report({
+            node,
+            messageId: 'scopeViolation',
+            data: { domain: importedDomain },
+          });
+        }
+        return;
+      }
 
-      const importedDomain = match[1];
-      if (fileDomain !== importedDomain) {
-        context.report({
-          node,
-          messageId: 'scopeViolation',
-          data: { domain: importedDomain },
-        });
+      if (isRealFile && (specifier.startsWith('./') || specifier.startsWith('../'))) {
+        const resolved = path.resolve(path.dirname(path.resolve(cwd, filename)), specifier);
+        const targetDomain = extractDomainFromSharedPath(resolved);
+        if (targetDomain && fileDomain !== targetDomain) {
+          context.report({
+            node,
+            messageId: 'scopeViolation',
+            data: { domain: targetDomain },
+          });
+        }
+        return;
+      }
+
+      if (specifier.startsWith('@') && configuredAliasTargets.size > 0) {
+        for (const [aliasKey, absTarget] of configuredAliasTargets.entries()) {
+          if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+          const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+          const resolved = subpath ? path.resolve(absTarget, subpath) : absTarget;
+          const targetDomain = extractDomainFromSharedPath(resolved);
+          if (targetDomain && fileDomain !== targetDomain) {
+            context.report({
+              node,
+              messageId: 'scopeViolation',
+              data: { domain: targetDomain },
+            });
+            return;
+          }
+        }
       }
     };
 

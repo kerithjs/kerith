@@ -88,7 +88,8 @@ export async function generatePreloadFile(
   // 3. Add shared aliases from scanResult
   for (const sharedEntry of (scanResult.shared ?? [])) {
     const alias = escapeStr(sharedEntry.alias);
-    aliases[alias] = `resolve(__dirname, '${escapeStr(getRelativePathStr(sharedEntry.path))}')`;
+    const targetPath = sharedEntry.indexPath ?? sharedEntry.path;
+    aliases[alias] = `resolve(__dirname, '${escapeStr(getRelativePathStr(targetPath))}')`;
   }
 
   // 4. Add exact per-module aliases (fixes cross-module imports when

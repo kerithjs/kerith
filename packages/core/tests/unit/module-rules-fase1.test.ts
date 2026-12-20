@@ -2127,4 +2127,103 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
   });
+
+  it('SHD-012 / SHD-016 / SHD-017: registers only exact @<domain>/shared pointing to _shared/index.{ts,js,mts,mjs} before loading modules', async () => {
+    for (const ext of ['ts', 'js', 'mts', 'mjs'] as const) {
+      const root = makeTmpDir();
+      const billingDir = path.join(root, 'src', 'billing');
+      const sharedDir = path.join(billingDir, '_shared');
+      const sharedIndex = path.join(sharedDir, `index.${ext}`);
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+      fs.writeFileSync(sharedIndex, 'export const tax = 0.21;\n');
+
+      const scanResult = await scanFromConfig({ origin: './src', strict: true } as any, root);
+      expect(scanResult.shared).toHaveLength(1);
+      expect(scanResult.shared[0]).toMatchObject({
+        type: 'domain-scoped',
+        alias: '@billing/shared',
+        path: sharedDir,
+        indexPath: sharedIndex,
+        domain: 'billing',
+      });
+
+      const r = createRegistry();
+      registerSharedFromScan(r, scanResult.shared);
+      expect(r.resolveAlias('@billing/shared')).toBe(sharedIndex);
+      expect(r.resolveAlias('@billing/shared/*')).toBeUndefined();
+    }
+  });
+
+  it('SHD-023 / SHD-026: throws SHARED_SCOPE_VIOLATION at runtime in both normal and strict mode when another domain accesses _shared via configured alias', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    const billingSharedSecret = path.join(billingSharedDir, 'secret.ts');
+    const shippingDir = path.join(root, 'src', 'shipping');
+    const dispatchDir = path.join(shippingDir, 'dispatch');
+    const dispatchIndex = path.join(dispatchDir, 'index.ts');
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.mkdirSync(dispatchDir, { recursive: true });
+    fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), 'export const tax = 1;\n');
+    fs.writeFileSync(billingSharedSecret, 'export const secret = 2;\n');
+    fs.writeFileSync(dispatchIndex, "import { secret } from '@billingSecret';\nexport const out = secret;\n");
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerDomain({ name: 'shipping', path: shippingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing', indexPath: path.join(billingSharedDir, 'index.ts') });
+    r.registerAlias('@billingSecret', billingSharedSecret);
+    r.registerModule('dispatch', { imports: [], exports: [], shared: [] }, dispatchDir, dispatchIndex, 'id_d', 'shipping');
+
+    for (const strict of [false, true]) {
+      await expect(
+        runValidations({
+          cwd: root,
+          config: {
+            origin: './src',
+            strict,
+            rules: {},
+            resolvedAliases: new Map([['@billingSecret', billingSharedSecret]]),
+            resolvedRules: {},
+          },
+          registry: r,
+          log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+          scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+          resolvedModules: [],
+          allModules: r.getAllModules(),
+          allProjectFiles: [dispatchIndex],
+        } as any),
+      ).rejects.toMatchObject({ code: 'SHARED_SCOPE_VIOLATION' });
+    }
+  });
+
+  it('SHD-062 / SHD-063: excludes _shared files from NITS module hash, file count, and depth even when sharing domain directory', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const sharedDir = path.join(billingDir, '_shared', 'deep', 'nested', 'folder');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain, Module } from '@kerith/core';\nDomain('billing');\nModule('billing');\n");
+    fs.writeFileSync(path.join(billingDir, '_shared', 'index.ts'), 'export const t = 1;\n');
+    fs.writeFileSync(
+      path.join(sharedDir, 'extra.ts'),
+      "import { Service } from '@kerith/core';\nService('HiddenSharedSvc');\nexport const x = 1;\n",
+    );
+
+    const { computeModuleHash } = await import('../../src/nits/nits-hash.js');
+    const { getModuleFileCount } = await import('../../src/cli/lib/size-checker.js');
+    const { getModuleDepth } = await import('../../src/cli/lib/depth-checker.js');
+
+    const hashBefore = await computeModuleHash(billingDir);
+    expect(hashBefore.identifiers).toEqual([]);
+    expect(getModuleFileCount(billingDir)).toBe(1);
+    expect(getModuleDepth(billingDir)).toBe(0);
+
+    // Mutate _shared content -> hash remains identical
+    fs.writeFileSync(path.join(sharedDir, 'extra2.ts'), 'export const y = 2;\n');
+    const hashAfter = await computeModuleHash(billingDir);
+    expect(hashAfter.hash).toBe(hashBefore.hash);
+    expect(getModuleFileCount(billingDir)).toBe(1);
+    expect(getModuleDepth(billingDir)).toBe(0);
+  });
 });

@@ -357,6 +357,54 @@ describe("Bootstrap Cache Integration", () => {
       resetBootstrapGuard();
     });
   });
+
+  it("SHD-060 / SHD-061: cache rescans domain when _shared is created/deleted and populates derived shared metadata in domain registry", async () => {
+    await runInTmpApp({
+      "kerith.config.js": "export default { strict: true };",
+      "src/billing/index.ts": `
+        import { Domain } from '{{SOURCE}}';
+        Domain('billing');
+      `,
+      "src/billing/orders/index.ts": `
+        import { Module } from '{{SOURCE}}';
+        Module('orders');
+      `,
+    }, async (tmpDir, app) => {
+      // Boot 1: no _shared yet
+      const boot1 = await createApp(app as any);
+      expect((boot1.registry as any).getShared('@billing/shared')).toBeUndefined();
+      const { loadDomainRegistry } = await import("../../src/nits/domain-store.js");
+      const domReg1 = await loadDomainRegistry(path.join(tmpDir, "src", "billing"));
+      expect(domReg1?.shared).toMatchObject({
+        alias: '@billing/shared',
+        exists: false,
+      });
+      resetBootstrapGuard();
+
+      // Create src/billing/_shared/index.ts between boots
+      const billingShared = path.join(tmpDir, "src", "billing", "_shared");
+      fs.mkdirSync(billingShared, { recursive: true });
+      fs.writeFileSync(path.join(billingShared, "index.ts"), "export const tax = 0.21;\n");
+
+      const boot2 = await createApp(makeMockApp() as any);
+      expect((boot2.registry as any).getShared('@billing/shared')).toBeDefined();
+      expect((boot2.registry as any).resolveAlias('@billing/shared')).toBe(path.join(billingShared, "index.ts"));
+      const domReg2 = await loadDomainRegistry(path.join(tmpDir, "src", "billing"));
+      expect(domReg2?.shared).toMatchObject({
+        alias: '@billing/shared',
+        exists: true,
+      });
+      resetBootstrapGuard();
+
+      // Delete src/billing/_shared between boots
+      fs.rmSync(billingShared, { recursive: true, force: true });
+
+      const boot3 = await createApp(makeMockApp() as any);
+      expect((boot3.registry as any).getShared('@billing/shared')).toBeUndefined();
+      expect((boot3.registry as any).resolveAlias('@billing/shared')).toBeUndefined();
+      resetBootstrapGuard();
+    });
+  });
 });
 
 // Import the normalizePath helper since we use it now
