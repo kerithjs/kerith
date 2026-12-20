@@ -92,9 +92,8 @@ const rule: Rule.RuleModule = {
         return;
       }
 
-      // R284: Non-module files outside src/shared cannot bypass @shared via relative path
+      // R284 / SHG-067: Files outside src/shared (modules or non-modules) cannot bypass @shared via relative path
       if (
-        declaredShared === null &&
         isRealFile &&
         !isInsideGlobalShared &&
         (specifier.startsWith('./') || specifier.startsWith('../'))

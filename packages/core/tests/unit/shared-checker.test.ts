@@ -563,4 +563,37 @@ describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
     expect(dynWarns).toHaveLength(1);
     expect(dynWarns[0].message).toContain('non-literal dynamic import');
   });
+
+  it('SHG-069: code outside modules can consume @shared without declaring it, cannot use @<domain>/shared, and adds no module dependency', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const ok = 1;\n');
+    fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), 'export const priv = 2;\n');
+    fs.writeFileSync(
+      path.join(root, 'src', 'server.ts'),
+      "import { ok } from '@shared';\nimport { priv } from '@billing/shared';\nexport { ok, priv };\n",
+    );
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+
+    const graph: any = {
+      modules: [],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    expect(violations.filter(v => v.type === ViolationType.UNDECLARED_SHARED)).toHaveLength(0);
+    const scope = violations.filter(v => v.type === ViolationType.SHARED_SCOPE_VIOLATION);
+    expect(scope).toHaveLength(1);
+    expect(scope[0].message).toContain('@billing/shared');
+    expect(graph.modules).toEqual([]);
+  });
 });

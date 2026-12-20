@@ -151,21 +151,18 @@ async function assertNoKerithIdentifiersInShared(
   }
 }
 
-async function detectSharedEntries(
+export async function detectGlobalSharedEntry(
   scanRoot: string,
-  domains: DomainScanEntry[],
   log?: LogHandler,
   isStrict = false,
-): Promise<SharedEntry[]> {
-  const shared: SharedEntry[] = [];
-
+): Promise<SharedEntry | null> {
   const globalSharedPath = path.join(scanRoot, 'shared');
   try {
     if (fs.existsSync(globalSharedPath) && fs.statSync(globalSharedPath).isDirectory()) {
       // SHG-039: Module(), Domain(), or SubModule() inside global shared is an error (SHARED_CONTAINS_IDENTIFIER).
       await assertNoKerithIdentifiersInShared(globalSharedPath, 'Global shared directory');
 
-      // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, index.mjs).
+      // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, or index.mjs).
       const globalSharedIndex = resolveIndexFile(globalSharedPath);
       if (!globalSharedIndex) {
         const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
@@ -183,20 +180,36 @@ async function detectSharedEntries(
             { _module: 'scanner', code: 'SHARED_MISSING_INDEX', path: globalSharedPath },
           );
         }
-      } else {
-        shared.push({
-          type: 'global',
-          alias: '@shared',
-          path: globalSharedPath,
-          indexPath: globalSharedIndex,
-        });
+        return null;
       }
+
+      return {
+        type: 'global',
+        alias: '@shared',
+        path: globalSharedPath,
+        indexPath: globalSharedIndex,
+      };
     }
   } catch (err) {
     if (err instanceof KerithError) {
       throw err;
     }
     // Ignore — path disappeared between existsSync and statSync (race condition)
+  }
+  return null;
+}
+
+async function detectSharedEntries(
+  scanRoot: string,
+  domains: DomainScanEntry[],
+  log?: LogHandler,
+  isStrict = false,
+): Promise<SharedEntry[]> {
+  const shared: SharedEntry[] = [];
+
+  const globalEntry = await detectGlobalSharedEntry(scanRoot, log, isStrict);
+  if (globalEntry) {
+    shared.push(globalEntry);
   }
 
   for (const domain of domains) {

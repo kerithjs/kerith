@@ -167,6 +167,12 @@ describe('no-undeclared-shared rule', () => {
           options: [{ projectRoot: tmpRoot }],
           errors: [{ messageId: 'undeclaredShared' }],
         },
+        {
+          code: "import { s } from '../../shared/secret.js';",
+          filename: path.join(usersDir, 'index.ts'),
+          options: [{ projectRoot: tmpRoot }],
+          errors: [{ messageId: 'undeclaredShared' }],
+        },
       ],
     });
   });
