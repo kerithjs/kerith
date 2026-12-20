@@ -398,6 +398,53 @@ export function extractAstImports(
   }
 }
 
+export interface NonLiteralDynamicImport {
+  line: number;
+  expression: string;
+}
+
+/**
+ * Extracts dynamic `import(...)` calls whose argument is not a static string literal
+ * (e.g. `import(varName)` or ``import(`@modules/${name}`)``).
+ */
+export function extractNonLiteralDynamicImports(filePath: string): NonLiteralDynamicImport[] {
+  let code: string;
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
+
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    code,
+    ts.ScriptTarget.Latest,
+    false,
+    getScriptKind(filePath),
+  );
+  const results: NonLiteralDynamicImport[] = [];
+
+  function visit(node: ts.Node): void {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length >= 1
+    ) {
+      const arg = node.arguments[0];
+      if (!ts.isStringLiteral(arg) && !ts.isNoSubstitutionTemplateLiteral(arg)) {
+        results.push({
+          line: getLine(sourceFile, node),
+          expression: arg.getText(sourceFile),
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return results;
+}
+
 /**
  * Asynchronous AST import extractor for a file on disk.
  * Returns `[]` on ENOENT or parse errors (logging a warning for parse errors).

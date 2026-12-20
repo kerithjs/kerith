@@ -6,6 +6,7 @@ import type { Violation } from './violations.js';
 import { ViolationType } from './violations.js';
 import { getCheckSeverity } from '../../core/severity-table.js';
 import { extractAstImports, extractModuleImports } from './import-scanner.js';
+import { extractNonLiteralDynamicImports } from './ast-import-extractor.js';
 import { type InternalRegistry, buildModuleKey } from '../../core/registry.js';
 import { normalizePath } from '../../core/utils/paths.js';
 import { findCircularDependencies } from '../../core/utils/cycle-detector.js';
@@ -116,6 +117,34 @@ export async function checkSharedAccess(
 
   // Get all registered domains
   const domainNames = new Set(graph.domains.map(d => d.name));
+  const globalSharedEntry = registry.getShared('@shared');
+  const globalSharedDir = globalSharedEntry?.path;
+  const normGlobalSharedDir = globalSharedDir ? normalizePath(path.resolve(globalSharedDir)) : null;
+
+  const resolvedConfigAliases = new Map<string, string>();
+  if (configAliases) {
+    for (const [aliasKey, targetPath] of Object.entries(configAliases)) {
+      resolvedConfigAliases.set(aliasKey, path.resolve(cwd, targetPath));
+    }
+  }
+
+  const findConfigAliasGlobalSharedBypass = (specifier: string): string | null => {
+    if (!normGlobalSharedDir || resolvedConfigAliases.size === 0 || !specifier.startsWith('@')) {
+      return null;
+    }
+    for (const [aliasKey, absTarget] of resolvedConfigAliases.entries()) {
+      if (aliasKey === '@shared') continue;
+      if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+      const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+      const resolved = normalizePath(subpath ? path.resolve(absTarget, subpath) : absTarget);
+      if (resolved === normGlobalSharedDir || resolved.startsWith(`${normGlobalSharedDir}/`)) {
+        return resolved;
+      }
+    }
+    return null;
+  };
+
+  const moduleSharedAliases = ['@shared', ...resolvedConfigAliases.keys()];
 
   // ─── Step A: Detect UNDECLARED_SHARED ───────────────────────────────────────
   for (const mod of graph.modules) {
@@ -152,9 +181,19 @@ export async function checkSharedAccess(
     const files = getModuleFiles(mod.dirPath);
 
     for (const file of files) {
-      const imports = extractModuleImports(file, ['@shared']);
+      const imports = extractModuleImports(file, moduleSharedAliases);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared/')) {
+        if (findConfigAliasGlobalSharedBypass(imp.specifier)) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: mod.name,
+            domain: mod.domain,
+            message: `Module "${mod.name}" imports "${imp.specifier}" which bypasses @shared via a configured alias.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier.startsWith('@shared/')) {
           violations.push({
             type: ViolationType.UNDECLARED_SHARED,
             severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
@@ -231,10 +270,6 @@ export async function checkSharedAccess(
     onlyFiles: true,
     ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/node_modules/**'],
   });
-
-  const globalSharedEntry = registry.getShared('@shared');
-  const globalSharedDir = globalSharedEntry?.path;
-  const normGlobalSharedDir = globalSharedDir ? normalizePath(path.resolve(globalSharedDir)) : null;
 
   const domainSharedAliases = [...domainNames].map(d => `@${d}/shared`);
   for (const file of allSourceFiles) {
@@ -325,6 +360,21 @@ export async function checkSharedAccess(
           continue;
         }
 
+        const isInsideGlobalShared =
+          normGlobalSharedDir !== null &&
+          (normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`));
+        if (!isInsideGlobalShared && findConfigAliasGlobalSharedBypass(imp.specifier)) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: '@shared',
+            message: `Configured alias "${imp.specifier}" targets global shared path and bypasses "@shared" index.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+          continue;
+        }
+
         if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
         const resolved = normalizePath(path.resolve(path.dirname(file), imp.specifier));
 
@@ -379,13 +429,11 @@ export async function checkSharedAccess(
     ),
   );
   for (const candidateDir of globalSharedCandidates) {
-    let isDir = false;
     try {
-      isDir = fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory();
+      if (!fs.existsSync(candidateDir) || !fs.statSync(candidateDir).isDirectory()) continue;
     } catch {
       continue;
     }
-    if (!isDir) continue;
     const hasIndex = ['index.ts', 'index.js', 'index.mts', 'index.mjs'].some((f) =>
       fs.existsSync(path.join(candidateDir, f)),
     );
@@ -430,9 +478,19 @@ export async function checkSharedAccess(
 
     const files = getModuleFiles(sub.dirPath);
     for (const file of files) {
-      const imports = extractModuleImports(file, ['@shared']);
+      const imports = extractModuleImports(file, moduleSharedAliases);
       for (const imp of imports) {
-        if (imp.specifier.startsWith('@shared/')) {
+        if (findConfigAliasGlobalSharedBypass(imp.specifier)) {
+          violations.push({
+            type: ViolationType.UNDECLARED_SHARED,
+            severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
+            module: parentNode.name, // Report on parent, not submodule
+            domain: parentNode.domain,
+            message: `Module "${parentNode.name}" (parent of submodule "${sub.name}") imports "${imp.specifier}" which bypasses @shared via a configured alias.`,
+            suggestion: `Import from "@shared" instead of "${imp.specifier}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+          });
+        } else if (imp.specifier.startsWith('@shared/')) {
           violations.push({
             type: ViolationType.UNDECLARED_SHARED,
             severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
@@ -465,12 +523,6 @@ export async function checkSharedAccess(
   const allSharedEntries = registry.getAllShared();
   if (allSharedEntries.length > 0) {
     const classifierIndex = buildClassifierIndexFromGraph(graph);
-    const resolvedConfigAliases = new Map<string, string>();
-    if (configAliases) {
-      for (const [aliasKey, targetPath] of Object.entries(configAliases)) {
-        resolvedConfigAliases.set(aliasKey, path.resolve(cwd, targetPath));
-      }
-    }
     const businessDirs: BusinessTargetDir[] = [
       ...(graph.submodules ?? [])
         .filter(s => Boolean(s.dirPath))
@@ -513,6 +565,20 @@ export async function checkSharedAccess(
               location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
             });
           }
+        }
+
+        // SHG-047: Non-literal dynamic imports cannot evade shared boundaries (warn in check).
+        const nonLiteralDynamics = extractNonLiteralDynamicImports(file);
+        for (const dyn of nonLiteralDynamics) {
+          violations.push({
+            type: ViolationType.SHARED_IMPORTS_BUSINESS,
+            severity: 'warn',
+            module: sharedEntry.alias,
+            domain: sharedEntry.domain,
+            message: `${scopeLabel} uses non-literal dynamic import "import(${dyn.expression})" which cannot be statically verified against shared boundaries.`,
+            suggestion: `Use a static string literal in import() or avoid dynamic imports inside "${sharedEntry.alias}".`,
+            location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: dyn.line },
+          });
         }
       }
     }

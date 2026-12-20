@@ -516,4 +516,51 @@ describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
     expect(scope[0].module).toBe('@shared');
     expect(scope[0].severity).toBe('error');
   });
+
+  it('SHG-045: blocks configured aliases targeting global shared internals or bypassing @shared index', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(sharedDir, 'secret.ts'), 'export const s = 2;\n');
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), "import { s } from '@sharedSecret';\nexport const u = s;\n");
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerModule('users', { imports: [], shared: ['@shared'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_u');
+
+    const graph: any = {
+      modules: [{ name: 'users', dirPath: usersDir, declaredImports: [], imports: [], files: [] }],
+      submodules: [],
+      domains: [],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root, {
+      '@sharedSecret': './src/shared/secret.ts',
+    });
+    const undeclared = violations.filter(v => v.type === ViolationType.UNDECLARED_SHARED);
+    expect(undeclared).toHaveLength(1);
+    expect(undeclared[0].module).toBe('users');
+  });
+
+  it('SHG-047: reports non-literal dynamic imports inside shared as a warning in check', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(sharedDir, 'index.ts'),
+      "export async function load(name: string) { return import(`@modules/${name}`); }\n",
+    );
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    const graph: any = { modules: [], submodules: [], domains: [] };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const dynWarns = violations.filter(v => v.severity === 'warn' && v.module === '@shared');
+    expect(dynWarns).toHaveLength(1);
+    expect(dynWarns[0].message).toContain('non-literal dynamic import');
+  });
 });

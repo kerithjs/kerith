@@ -437,6 +437,25 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
               `Module "${registeredMod.name}" imports subpath "${imp.specifier}" from @shared, which is not allowed.`,
               `File: ${path.normalize(file)}:${imp.line} — Global shared has no public subpaths; import from "@shared" instead.`,
             );
+          } else if (imp.specifier.startsWith('@') && configuredAliases.size > 0) {
+            const globalShared = registry.getShared('@shared');
+            if (globalShared) {
+              const normGlobalShared = normalizePath(path.resolve(globalShared.path));
+              for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+                if (aliasKey === '@shared') continue;
+                if (imp.specifier !== aliasKey && !imp.specifier.startsWith(`${aliasKey}/`)) continue;
+                const subpath = imp.specifier === aliasKey ? '' : imp.specifier.slice(aliasKey.length + 1);
+                const resolved = normalizePath(subpath ? path.resolve(absTarget, subpath) : absTarget);
+                if (resolved === normGlobalShared || resolved.startsWith(`${normGlobalShared}/`)) {
+                  reportBySeverity(
+                    "UNDECLARED_SHARED",
+                    `Module "${registeredMod.name}" imports "${imp.specifier}" which bypasses @shared via a configured alias.`,
+                    `File: ${path.normalize(file)}:${imp.line} — Import from "@shared" instead of "${imp.specifier}".`,
+                  );
+                  break;
+                }
+              }
+            }
           }
 
           if (

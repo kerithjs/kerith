@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Rule } from 'eslint';
-import { getModuleShared, getModuleName } from '../utils/module-resolver.js';
+import { getModuleShared, getModuleName, getConfiguredAliasTargets } from '../utils/module-resolver.js';
 
 interface RuleOptions {
   modulesDir?: string;
@@ -69,6 +69,7 @@ const rule: Rule.RuleModule = {
     const isRealFile = filename !== '<input>' && filename !== '<text>';
     const globalSharedDir = resolveGlobalSharedDir(cwd, modulesDir);
     const isInsideGlobalShared = isRealFile && isInsideDir(path.resolve(cwd, filename), globalSharedDir);
+    const configuredAliasTargets = getConfiguredAliasTargets(cwd);
 
     const checkSpecifier = (node: Rule.Node, specifier: string) => {
       if (specifier.startsWith('@shared/')) {
@@ -105,6 +106,25 @@ const rule: Rule.RuleModule = {
             messageId: 'undeclaredShared',
             data: { module: moduleName },
           });
+        }
+        return;
+      }
+
+      // SHG-045: Configured aliases cannot be used to bypass @shared index
+      if (!isInsideGlobalShared && specifier.startsWith('@') && configuredAliasTargets.size > 0) {
+        for (const [aliasKey, absTarget] of configuredAliasTargets.entries()) {
+          if (aliasKey === '@shared') continue;
+          if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+          const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+          const resolved = subpath ? path.resolve(absTarget, subpath) : absTarget;
+          if (isInsideDir(resolved, globalSharedDir)) {
+            context.report({
+              node,
+              messageId: 'undeclaredShared',
+              data: { module: moduleName },
+            });
+            return;
+          }
         }
       }
     };

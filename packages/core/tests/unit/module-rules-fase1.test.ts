@@ -2090,4 +2090,41 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       });
     }
   });
+
+  it('SHG-045: rejects configured alias bypassing @shared index at runtime', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const sharedSecret = path.join(sharedDir, 'secret.ts');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(sharedSecret, 'export const secret = 42;\n');
+    fs.writeFileSync(usersIndex, "import { secret } from '@sharedSecret';\nexport const u = secret;\n");
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir, indexPath: path.join(sharedDir, 'index.ts') });
+    r.registerAlias('@sharedSecret', sharedSecret);
+    r.registerModule('users', { imports: [], exports: [], shared: ['@shared'] }, usersDir, usersIndex, 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: {
+          origin: './src',
+          strict: true,
+          rules: {},
+          resolvedAliases: new Map([['@sharedSecret', sharedSecret]]),
+          resolvedRules: {},
+        },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [usersIndex],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+  });
 });

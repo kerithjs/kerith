@@ -141,4 +141,33 @@ describe('no-undeclared-shared rule', () => {
       invalid: invalidOutsideCases,
     });
   });
+
+  describe('configured alias bypass into global shared (SHG-045)', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-eslint-shg045-'));
+    const sharedDir = path.join(tmpRoot, 'src', 'shared');
+    const usersDir = path.join(tmpRoot, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpRoot, 'kerith.config.ts'),
+      "export default { aliases: { '@sharedSecret': './src/shared/secret.ts' } };\n",
+    );
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(sharedDir, 'secret.ts'), 'export const s = 2;\n');
+
+    testerTs.run('SHG-045 configured alias bypass', rule, {
+      valid: [],
+      invalid: [
+        {
+          code: "import { s } from '@sharedSecret';",
+          filename: path.join(usersDir, 'index.ts'),
+          options: [{ projectRoot: tmpRoot }],
+          errors: [{ messageId: 'undeclaredShared' }],
+        },
+      ],
+    });
+  });
 });
