@@ -32,11 +32,14 @@
       "@modules/home/*": [
         "./src/modules/home/*"
       ],
-      "@shared": [
-        "./src/shared"
+      "@modules/shared": [
+        "./src/shared/index.ts"
       ],
-      "@shared/*": [
+      "@modules/shared/*": [
         "./src/shared/*"
+      ],
+      "@shared": [
+        "./src/shared/index.ts"
       ]
     }
   },

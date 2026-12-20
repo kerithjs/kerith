@@ -14,10 +14,10 @@ const KERITH_PRELOAD_CONFIG = {
   aliases: {
     '@modules': resolve(__dirname, '../src'),
     '@ecommerce': resolve(__dirname, '../src/modules/ecommerce'),
-    '@shared': resolve(__dirname, '../src/shared'),
+    '@shared': resolve(__dirname, '../src/shared/index.ts'),
     '@modules/health': resolve(__dirname, '../src/modules/health'),
-    '@modules/orders': resolve(__dirname, '../src/modules/ecommerce/orders'),
     '@modules/catalog': resolve(__dirname, '../src/modules/ecommerce/catalog'),
+    '@modules/orders': resolve(__dirname, '../src/modules/ecommerce/orders'),
   },
   aliasTable: {},
   preloaded: true,
