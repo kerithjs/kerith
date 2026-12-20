@@ -4,6 +4,7 @@ import type { Rule } from 'eslint';
 import {
   findModuleRoot,
   getActiveKerithAliases,
+  getConfiguredAliasTargets,
   getDomainFromFilePath,
 } from '../utils/module-resolver.js';
 
@@ -130,8 +131,34 @@ const rule: Rule.RuleModule = {
     }
 
     const activeAliases = new Set(getActiveKerithAliases(cwd));
+    const configuredAliasTargets = getConfiguredAliasTargets(cwd);
     const configuredDomains = new Set(options.domains ?? []);
     const fileDir = path.dirname(path.resolve(cwd, filename));
+
+    const isBusinessTargetPath = (resolved: string): boolean => {
+      if (isInsideDir(resolved, sharedRoot.dirPath)) {
+        return false;
+      }
+      const relToCwd = normalizePath(path.relative(path.resolve(cwd), resolved));
+      const targetsModulesSegment = /(?:^|\/)modules(?:\/|$)/.test(relToCwd);
+      const targetsOwnDomainDir =
+        sharedRoot.kind === 'domain' &&
+        isInsideDir(resolved, path.dirname(sharedRoot.dirPath));
+      const targetsConfiguredDomain = [...configuredDomains].some(
+        (d) =>
+          relToCwd === d ||
+          relToCwd.startsWith(`${d}/`) ||
+          relToCwd.startsWith(`src/${d}/`) ||
+          relToCwd === `src/${d}`,
+      );
+      return (
+        targetsModulesSegment ||
+        targetsOwnDomainDir ||
+        targetsConfiguredDomain ||
+        findModuleRoot(resolved, cwd, options.modulesDir) !== null ||
+        getDomainFromFilePath(resolved) !== null
+      );
+    };
 
     const reportViolation = (node: Rule.Node, specifier: string) => {
       context.report({
@@ -144,29 +171,7 @@ const rule: Rule.RuleModule = {
     const checkSpecifier = (node: Rule.Node, specifier: string) => {
       if (specifier.startsWith('./') || specifier.startsWith('../')) {
         const resolved = path.resolve(fileDir, specifier);
-        if (isInsideDir(resolved, sharedRoot.dirPath)) {
-          return;
-        }
-
-        const relToCwd = normalizePath(path.relative(path.resolve(cwd), resolved));
-        const targetsModulesSegment = /(?:^|\/)modules(?:\/|$)/.test(relToCwd);
-        const targetsOwnDomainDir =
-          sharedRoot.kind === 'domain' &&
-          isInsideDir(resolved, path.dirname(sharedRoot.dirPath));
-        const targetsConfiguredDomain = [...configuredDomains].some(
-          (d) =>
-            relToCwd === d ||
-            relToCwd.startsWith(`${d}/`) ||
-            relToCwd.startsWith(`src/${d}/`) ||
-            relToCwd === `src/${d}`,
-        );
-        if (
-          targetsModulesSegment ||
-          targetsOwnDomainDir ||
-          targetsConfiguredDomain ||
-          findModuleRoot(resolved, cwd, options.modulesDir) !== null ||
-          getDomainFromFilePath(resolved) !== null
-        ) {
+        if (isBusinessTargetPath(resolved)) {
           reportViolation(node, specifier);
         }
         return;
@@ -188,6 +193,16 @@ const rule: Rule.RuleModule = {
           reportViolation(node, specifier);
         }
         return;
+      }
+
+      for (const [aliasKey, absTarget] of configuredAliasTargets.entries()) {
+        if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
+        const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+        const resolvedTarget = subpath ? path.resolve(absTarget, subpath) : absTarget;
+        if (isBusinessTargetPath(resolvedTarget)) {
+          reportViolation(node, specifier);
+          return;
+        }
       }
 
       const scope = specifier.split('/')[0].slice(1);

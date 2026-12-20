@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { checkSharedAccess } from '../../src/cli/lib/shared-checker.js';
+import { checkSharedAccess, buildSharedFileGraph } from '../../src/cli/lib/shared-checker.js';
 import { createRegistry } from '../../src/core/registry.js';
 import { ViolationType, isErrorViolation } from '../../src/cli/lib/violations.js';
 import * as importScanner from '../../src/cli/lib/import-scanner.js';
@@ -464,5 +464,56 @@ describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
     expect(missing).toHaveLength(1);
     expect(missing[0].module).toBe('@shared');
     expect(missing[0].severity).toBe('error');
+  });
+
+  it('SHG-041: builds a separate shared file analysis graph (type: shared) and detects internal shared cycles without polluting ModuleGraph', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), "export * from './a.js';\n");
+    fs.writeFileSync(path.join(sharedDir, 'a.ts'), "import { b } from './b.js';\nexport const a = b;\n");
+    fs.writeFileSync(path.join(sharedDir, 'b.ts'), "import { a } from './a.js';\nexport const b = a;\n");
+
+    const sharedGraph = buildSharedFileGraph(sharedDir, root);
+    expect(sharedGraph.nodes).toHaveLength(3);
+    expect(sharedGraph.nodes.every(n => n.type === 'shared')).toBe(true);
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    const moduleGraph: any = { modules: [], submodules: [], domains: [] };
+
+    const violations = await checkSharedAccess(moduleGraph, r, root);
+    const cycles = violations.filter(v => v.type === ViolationType.CIRCULAR_DEPENDENCY);
+    expect(cycles).toHaveLength(1);
+    expect(cycles[0].module).toBe('@shared');
+    expect(moduleGraph.modules).toEqual([]);
+  });
+
+  it('SHG-043: reports SHARED_SCOPE_VIOLATION when global shared imports @<domain>/shared', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const billingDir = path.join(root, 'src', 'billing');
+    const billingSharedDir = path.join(billingDir, '_shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(billingSharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), "import { x } from '@billing/shared';\nexport { x };\n");
+    fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), 'export const x = 1;\n');
+
+    const r = createRegistry();
+    r.registerShared({ type: 'global', alias: '@shared', path: sharedDir });
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerShared({ type: 'domain-scoped', alias: '@billing/shared', path: billingSharedDir, domain: 'billing' });
+
+    const graph: any = {
+      modules: [],
+      submodules: [],
+      domains: [{ name: 'billing', dirPath: billingDir }],
+    };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const scope = violations.filter(v => v.type === ViolationType.SHARED_SCOPE_VIOLATION);
+    expect(scope).toHaveLength(1);
+    expect(scope[0].module).toBe('@shared');
+    expect(scope[0].severity).toBe('error');
   });
 });

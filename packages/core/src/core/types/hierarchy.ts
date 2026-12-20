@@ -23,12 +23,12 @@ export interface ModuleOptions {
   exports?: string[];
   /**
    * Global shared resources this module declares it uses.
-   * Only accepts `'@shared'` or subpaths of `'@shared'` (e.g. `'@shared/utils'`).
+   * Only accepts exact `'@shared'`; subpaths (e.g. `'@shared/utils'`) and wildcards are not allowed.
    * Access to `'@{domain}/shared'` is implicit via domain membership — do not list it here.
    * Never use module names or domain-scoped shared aliases in this array.
    * @example shared: ['@shared']
    */
-  shared?: string[];
+  shared?: ('@shared' | (string & {}))[];
   /** Documentation only — does not affect runtime behavior. */
   description?: string;
 }

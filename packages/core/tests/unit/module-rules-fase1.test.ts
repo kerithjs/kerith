@@ -2024,4 +2024,70 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
 
     expect(validationLogs.some(m => m.includes('@shared is not registered'))).toBe(true);
   });
+
+  it('SHG-028: declaring @shared when global shared does not exist throws UNDECLARED_SHARED in strict mode and warns in non-strict mode', async () => {
+    const root = makeTmpDir();
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(usersIndex, "import { Module } from '@kerith/core';\nModule('users', { shared: ['@shared'] });\n");
+
+    const r = createRegistry();
+    r.registerModule('users', { imports: [], exports: [], shared: ['@shared'] }, usersDir, usersIndex, 'id_users');
+
+    await expect(
+      runValidations({
+        cwd: root,
+        config: { origin: './src', strict: true, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+        registry: r,
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [],
+        allModules: r.getAllModules(),
+        allProjectFiles: [usersIndex],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_SHARED' });
+
+    const warnLogs: string[] = [];
+    await runValidations({
+      cwd: root,
+      config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+      registry: r,
+      log: { debug: vi.fn(), info: vi.fn(), warn: (msg: string) => warnLogs.push(msg), error: vi.fn() },
+      scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+      resolvedModules: [],
+      allModules: r.getAllModules(),
+      allProjectFiles: [usersIndex],
+    } as any);
+
+    expect(warnLogs.some(m => m.includes('@shared is not registered'))).toBe(true);
+  });
+
+  it('SHG-034 / SHG-039: global shared allows arbitrary internal subfolders, and throws SHARED_CONTAINS_IDENTIFIER on Module(), Domain(), or SubModule()', async () => {
+    const rootOk = makeTmpDir();
+    const sharedOk = path.join(rootOk, 'src', 'shared');
+    fs.mkdirSync(path.join(sharedOk, 'utils', 'dates'), { recursive: true });
+    fs.writeFileSync(path.join(sharedOk, 'index.ts'), "export * from './utils/dates/format.js';\n");
+    fs.writeFileSync(path.join(sharedOk, 'utils', 'dates', 'format.ts'), 'export const fmt = (d: Date) => d.toISOString();\n');
+
+    const scanOk = await scanFromConfig({ origin: './src', strict: true } as any, rootOk);
+    expect(scanOk.modules).toEqual([]);
+    expect(scanOk.domains).toEqual([]);
+    expect(scanOk.shared).toHaveLength(1);
+
+    for (const identCall of ["Module('bad')", "Domain('bad')", "SubModule('bad', { parent: 'p' })"]) {
+      const rootBad = makeTmpDir();
+      const sharedBad = path.join(rootBad, 'src', 'shared');
+      fs.mkdirSync(path.join(sharedBad, 'nested'), { recursive: true });
+      fs.writeFileSync(path.join(sharedBad, 'index.ts'), 'export const ok = 1;\n');
+      fs.writeFileSync(
+        path.join(sharedBad, 'nested', 'bad.ts'),
+        `import { Module, Domain, SubModule } from '@kerith/core';\n${identCall};\n`,
+      );
+
+      await expect(scanFromConfig({ origin: './src', strict: false } as any, rootBad)).rejects.toMatchObject({
+        code: 'SHARED_CONTAINS_IDENTIFIER',
+      });
+    }
+  });
 });

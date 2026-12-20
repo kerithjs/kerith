@@ -8,11 +8,78 @@ import { getCheckSeverity } from '../../core/severity-table.js';
 import { extractAstImports, extractModuleImports } from './import-scanner.js';
 import { type InternalRegistry, buildModuleKey } from '../../core/registry.js';
 import { normalizePath } from '../../core/utils/paths.js';
+import { findCircularDependencies } from '../../core/utils/cycle-detector.js';
 import {
   buildClassifierIndexFromGraph,
   findSharedBusinessImportTarget,
   type BusinessTargetDir,
 } from '../../core/utils/import-classifier.js';
+
+export interface SharedFileNode {
+  type: 'shared';
+  filePath: string;
+  relativePath: string;
+  dependencies: string[];
+}
+
+export interface SharedFileGraph {
+  nodes: SharedFileNode[];
+}
+
+function resolveRelativeSharedFile(fromFile: string, specifier: string, sharedFileSet: Set<string>): string | null {
+  const base = path.resolve(path.dirname(fromFile), specifier);
+  const candidates = [
+    base,
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.mjs$/, '.mts'),
+    base.replace(/\.jsx$/, '.tsx'),
+    `${base}.ts`,
+    `${base}.js`,
+    `${base}.mts`,
+    `${base}.mjs`,
+    path.join(base, 'index.ts'),
+    path.join(base, 'index.js'),
+    path.join(base, 'index.mts'),
+    path.join(base, 'index.mjs'),
+  ];
+  for (const candidate of candidates) {
+    const norm = normalizePath(path.resolve(candidate));
+    if (sharedFileSet.has(norm)) {
+      return norm;
+    }
+  }
+  return null;
+}
+
+/**
+ * SHG-041: Builds a file-level analysis graph for global shared files (`type: 'shared'`),
+ * kept separate from `ModuleGraph` so internal shared cycles do not pollute module dependencies.
+ */
+export function buildSharedFileGraph(sharedDir: string, cwd: string = process.cwd()): SharedFileGraph {
+  const files = getModuleFiles(sharedDir).map(f => normalizePath(path.resolve(f)));
+  const fileSet = new Set(files);
+  const nodes: SharedFileNode[] = [];
+
+  for (const file of files) {
+    const astImports = extractAstImports(file);
+    const deps = new Set<string>();
+    for (const imp of astImports) {
+      if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
+      const target = resolveRelativeSharedFile(file, imp.specifier, fileSet);
+      if (target && target !== file) {
+        deps.add(target);
+      }
+    }
+    nodes.push({
+      type: 'shared',
+      filePath: file,
+      relativePath: path.relative(cwd, file).replace(/\\/g, '/'),
+      dependencies: [...deps],
+    });
+  }
+
+  return { nodes };
+}
 
 /**
  * Checks for shared access violations across the module graph.
@@ -169,8 +236,9 @@ export async function checkSharedAccess(
   const globalSharedDir = globalSharedEntry?.path;
   const normGlobalSharedDir = globalSharedDir ? normalizePath(path.resolve(globalSharedDir)) : null;
 
+  const domainSharedAliases = [...domainNames].map(d => `@${d}/shared`);
   for (const file of allSourceFiles) {
-    const imports = extractModuleImports(file);
+    const imports = extractModuleImports(file, domainSharedAliases);
     for (const imp of imports) {
       // Check if it's a domain-scoped shared import
       const match = imp.specifier.match(/^@([^/]+)\/shared/);
@@ -180,7 +248,29 @@ export async function checkSharedAccess(
         // Check if it's a registered domain
         if (domainNames.has(targetDomain)) {
           const sourceNode = fileToModule.get(file);
-          if (!sourceNode) continue;
+          if (!sourceNode) {
+            const normFile = normalizePath(path.resolve(file));
+            const isInsideGlobalShared =
+              normGlobalSharedDir !== null &&
+              (normFile === normGlobalSharedDir || normFile.startsWith(`${normGlobalSharedDir}/`));
+            const targetDomainDir = graph.domains.find(d => d.name === targetDomain)?.dirPath;
+            const normTargetDomainDir = targetDomainDir ? normalizePath(path.resolve(targetDomainDir)) : null;
+            const isInsideTargetDomain =
+              normTargetDomainDir !== null &&
+              (normFile === normTargetDomainDir || normFile.startsWith(`${normTargetDomainDir}/`));
+
+            if (isInsideGlobalShared || !isInsideTargetDomain) {
+              violations.push({
+                type: ViolationType.SHARED_SCOPE_VIOLATION,
+                severity: getCheckSeverity(ViolationType.SHARED_SCOPE_VIOLATION),
+                module: isInsideGlobalShared ? '@shared' : path.relative(cwd, file).replace(/\\/g, '/'),
+                message: `'@${targetDomain}/shared' is only available within the '${targetDomain}' domain.`,
+                suggestion: `Move this resource to '@shared' global if it needs to be cross-domain.`,
+                location: { file: path.relative(cwd, file).replace(/\\/g, '/'), line: imp.line },
+              });
+            }
+            continue;
+          }
 
           const sourceDomain = sourceNode.domain;
           
@@ -425,6 +515,28 @@ export async function checkSharedAccess(
           }
         }
       }
+    }
+  }
+
+  // ─── Step F: Detect internal cycles in global shared (SHG-041) ──────────────
+  if (globalSharedDir && fs.existsSync(globalSharedDir)) {
+    const sharedGraph = buildSharedFileGraph(globalSharedDir, cwd);
+    const depMap = new Map<string, string[]>();
+    const pathToRel = new Map<string, string>();
+    for (const node of sharedGraph.nodes) {
+      depMap.set(node.filePath, node.dependencies);
+      pathToRel.set(node.filePath, node.relativePath);
+    }
+    for (const cycle of findCircularDependencies(depMap)) {
+      const relCycle = cycle.map(p => pathToRel.get(p) ?? p);
+      violations.push({
+        type: ViolationType.CIRCULAR_DEPENDENCY,
+        severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
+        module: '@shared',
+        message: `Circular dependency detected in global shared: ${relCycle.join(' -> ')}`,
+        suggestion: 'Break the cycle between shared files by extracting common types or helpers.',
+        cycle: relCycle,
+      });
     }
   }
 

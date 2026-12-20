@@ -93,6 +93,27 @@ describe('P5 tsconfig Sync Robustness', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
+    it('SHG-037 / SHG-038: scanResult.shared maps only exact @shared and @<domain>/shared to index without /* subpaths', async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'Kerith-p5-shared-'));
+        const sharedDir = path.join(tmpDir, 'src', 'shared');
+        const billingDir = path.join(tmpDir, 'src', 'billing');
+        const billingSharedDir = path.join(billingDir, '_shared');
+        fs.mkdirSync(sharedDir, { recursive: true });
+        fs.mkdirSync(billingSharedDir, { recursive: true });
+        fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const a = 1;\n');
+        fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+        fs.writeFileSync(path.join(billingSharedDir, 'index.ts'), 'export const b = 2;\n');
+
+        const result = await generatePathAliases({ origin: './src' } as any, tmpDir);
+
+        expect(result['@shared']).toEqual(['./src/shared/index.ts']);
+        expect(result['@shared/*']).toBeUndefined();
+        expect(result['@billing/shared']).toEqual(['./src/billing/_shared/index.ts']);
+        expect(result['@billing/shared/*']).toBeUndefined();
+
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
     describe('Cleanup logic', () => {
         it('should remove stale module and folder aliases', () => {
             const existingPaths = {

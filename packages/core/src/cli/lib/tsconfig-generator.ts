@@ -124,8 +124,6 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         // Folder exists but no index file — map to the directory itself
         pathsObj[aliasKey] = [relativeDirPath];
       }
-
-      pathsObj[`${aliasKey}/*`] = [`${relativeDirPath}/*`];
     }
   // 3. Register manual custom aliases 
   if (config.aliases) {

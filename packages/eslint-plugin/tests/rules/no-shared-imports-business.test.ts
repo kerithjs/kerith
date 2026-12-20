@@ -173,3 +173,32 @@ describe('no-shared-imports-business rule — domain _shared (R305)', () => {
   testerJs.run('no-shared-imports-business domain _shared (JS)', rule, { valid, invalid });
   testerTs.run('no-shared-imports-business domain _shared (TS)', rule, { valid, invalid });
 });
+
+describe('no-shared-imports-business — custom config aliases (SHG-042)', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-eslint-shg042-'));
+  const sharedDir = path.join(tmpRoot, 'src', 'shared');
+  const usersDir = path.join(tmpRoot, 'src', 'modules', 'users');
+  fs.mkdirSync(sharedDir, { recursive: true });
+  fs.mkdirSync(usersDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(tmpRoot, 'kerith.config.ts'),
+    "export default { aliases: { '@usersAlias': './src/modules/users' } };\n",
+  );
+  fs.writeFileSync(path.join(usersDir, 'index.ts'), 'export const U = 1;\n');
+
+  const sharedFile = path.join(sharedDir, 'index.ts');
+  testerTs.run('SHG-042 custom alias', rule, {
+    valid: [],
+    invalid: [
+      {
+        code: "import { U } from '@usersAlias';",
+        filename: sharedFile,
+        options: [{ projectRoot: tmpRoot }],
+        errors: [{ messageId: 'sharedImportsBusiness', data: { specifier: '@usersAlias' } }],
+      },
+    ],
+  });
+});

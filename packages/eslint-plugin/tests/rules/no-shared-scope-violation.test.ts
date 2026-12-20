@@ -99,4 +99,40 @@ describe('no-shared-scope-violation rule', () => {
       invalid: invalidCases,
     });
   });
+
+  describe('importing domain shared from global shared (SHG-043)', () => {
+    const sharedFile = '/project/src/shared/helper.ts';
+    const invalidCases = [
+      {
+        code: "import { Tax } from '@billing/shared';",
+        filename: sharedFile,
+        errors: [{ messageId: 'scopeViolation', data: { domain: 'billing' } }],
+      },
+      {
+        code: "const mod = import('@billing/shared');",
+        filename: sharedFile,
+        errors: [{ messageId: 'scopeViolation', data: { domain: 'billing' } }],
+      },
+      {
+        code: "const mod = require('@billing/shared');",
+        filename: sharedFile,
+        errors: [{ messageId: 'scopeViolation', data: { domain: 'billing' } }],
+      },
+      {
+        code: "export { Tax } from '@billing/shared';",
+        filename: sharedFile,
+        errors: [{ messageId: 'scopeViolation', data: { domain: 'billing' } }],
+      },
+    ];
+
+    testerJs.run('no-shared-scope-violation global shared (JS)', rule, {
+      valid: [],
+      invalid: invalidCases,
+    });
+
+    testerTs.run('no-shared-scope-violation global shared (TS)', rule, {
+      valid: [],
+      invalid: invalidCases,
+    });
+  });
 });

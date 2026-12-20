@@ -129,6 +129,28 @@ export function inferParentModule(
  * Global `shared/` is checked first; each domain's `_shared/` is checked after domains are known.
  * Missing folders are not an error — the alias simply won't be registered.
  */
+async function assertNoKerithIdentifiersInShared(
+  sharedPath: string,
+  scopeDescription: string,
+): Promise<void> {
+  const sharedFiles = await fg('**/*.{ts,js,mts,mjs}', {
+    cwd: sharedPath,
+    absolute: true,
+    onlyFiles: true,
+    ignore: ['**/*.d.ts', '**/node_modules/**'],
+  });
+  for (const sharedFile of sharedFiles) {
+    const ident = await extractTopLevelIdentifier(sharedFile);
+    if (ident && ['Domain', 'Module', 'SubModule'].includes(ident.type)) {
+      throw new KerithError(
+        'SHARED_CONTAINS_IDENTIFIER',
+        `${scopeDescription} cannot contain Kerith identifier ${ident.type}("${ident.name}").`,
+        `File: ${sharedFile} — Remove ${ident.type}() from shared or move the file outside shared.`,
+      );
+    }
+  }
+}
+
 async function detectSharedEntries(
   scanRoot: string,
   domains: DomainScanEntry[],
@@ -140,6 +162,9 @@ async function detectSharedEntries(
   const globalSharedPath = path.join(scanRoot, 'shared');
   try {
     if (fs.existsSync(globalSharedPath) && fs.statSync(globalSharedPath).isDirectory()) {
+      // SHG-039: Module(), Domain(), or SubModule() inside global shared is an error (SHARED_CONTAINS_IDENTIFIER).
+      await assertNoKerithIdentifiersInShared(globalSharedPath, 'Global shared directory');
+
       // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, index.mjs).
       const globalSharedIndex = resolveIndexFile(globalSharedPath);
       if (!globalSharedIndex) {
@@ -178,22 +203,7 @@ async function detectSharedEntries(
     const sharedPath = path.join(domain.dirPath, '_shared');
     if (fs.existsSync(sharedPath) && fs.statSync(sharedPath).isDirectory()) {
       // DOM-066: Module(), Domain(), or SubModule() inside _shared is an error (SHARED_CONTAINS_IDENTIFIER).
-      const sharedFiles = await fg('**/*.{ts,js,mts,mjs}', {
-        cwd: sharedPath,
-        absolute: true,
-        onlyFiles: true,
-        ignore: ['**/*.d.ts', '**/node_modules/**'],
-      });
-      for (const sharedFile of sharedFiles) {
-        const ident = await extractTopLevelIdentifier(sharedFile);
-        if (ident && ['Domain', 'Module', 'SubModule'].includes(ident.type)) {
-          throw new KerithError(
-            'SHARED_CONTAINS_IDENTIFIER',
-            `_shared directory for domain "${domain.name}" cannot contain Kerith identifier ${ident.type}("${ident.name}").`,
-            `File: ${sharedFile} — Remove ${ident.type}() from _shared or move the file outside _shared.`,
-          );
-        }
-      }
+      await assertNoKerithIdentifiersInShared(sharedPath, `_shared directory for domain "${domain.name}"`);
 
       // DOM-074: Domain _shared must have an index file (index.ts, index.js, index.mts, index.mjs).
       const sharedIndex = resolveIndexFile(sharedPath);

@@ -126,6 +126,39 @@ export function getActiveKerithAliases(cwd: string = process.cwd()): string[] {
   return result;
 }
 
+const configuredAliasTargetsCache = new Map<string, Map<string, string>>();
+
+/**
+ * Loads configured alias → resolved target path entries from `kerith.config.*` in `cwd`.
+ */
+export function getConfiguredAliasTargets(cwd: string = process.cwd()): Map<string, string> {
+  if (configuredAliasTargetsCache.has(cwd)) {
+    return configuredAliasTargetsCache.get(cwd)!;
+  }
+
+  const targets = new Map<string, string>();
+  for (const candidate of CONFIG_CANDIDATES) {
+    const configPath = path.join(cwd, candidate);
+    if (!fs.existsSync(configPath)) continue;
+
+    try {
+      const content = fs.readFileSync(configPath, 'utf8');
+      for (const match of content.matchAll(/['"](@[a-zA-Z][a-zA-Z0-9-]*)['"]\s*:\s*['"]([^'"]+)['"]/g)) {
+        const aliasKey = match[1];
+        const rawTarget = match[2];
+        const resolved = path.isAbsolute(rawTarget) ? rawTarget : path.resolve(cwd, rawTarget);
+        targets.set(aliasKey, resolved);
+      }
+      break;
+    } catch {
+      // unreadable config
+    }
+  }
+
+  configuredAliasTargetsCache.set(cwd, targets);
+  return targets;
+}
+
 /** Infers the target module folder name when a relative import crosses a boundary. */
 export function inferCrossModuleTarget(
   resolvedPath: string,
