@@ -1,7 +1,7 @@
 {
   "project": "fixture-03-restart-identity",
   "version": "1.0.0",
-  "lastCheck": "2026-12-13T15:12:39.113Z",
+  "lastCheck": "2026-12-20T16:26:37.260Z",
   "modules": {
     "mod_8dc44912": {
       "id": "mod_8dc44912",
@@ -10,7 +10,7 @@
       "hash": "31eb9a593f",
       "status": "active",
       "createdAt": "2026-08-15T15:02:17.679Z",
-      "lastSeen": "2026-12-13T15:12:39.110Z",
+      "lastSeen": "2026-12-20T16:26:37.257Z",
       "identifiers": [],
       "shadowFileId": "mod_8dc44912"
     }
