@@ -83,7 +83,7 @@ export interface InternalRegistry extends KerithRegistryAdvanced {
   getModuleByPath(dirPath: string): RegisteredModule | undefined;
   registerAlias(alias: string, path: string, options?: { virtual?: boolean }): void;
   isVirtualAlias(alias: string): boolean;
-  registerShared(entry: SharedEntry, log?: LogHandler): void;
+  registerShared(entry: SharedEntry, log?: LogHandler): boolean;
   getShared(alias: string): SharedEntry | undefined;
   getAllShared(): SharedEntry[];
   getSharedForDomain(domainName: string): SharedEntry | undefined;
@@ -465,16 +465,17 @@ export function createRegistry(): InternalRegistry {
       return virtualAliases.has(alias) || aliases.get(alias)?.startsWith('kerith-alias:') === true;
     },
 
-    registerShared(entry: SharedEntry, log?: LogHandler): void {
+    registerShared(entry: SharedEntry, log?: LogHandler): boolean {
       if (shared.has(entry.alias)) {
         log?.(
           'warn',
           `Shared alias "${entry.alias}" is already registered — skipping.`,
           { _module: 'registry', alias: entry.alias },
         );
-        return;
+        return false;
       }
       shared.set(entry.alias, entry);
+      return true;
     },
 
     getShared(alias: string): SharedEntry | undefined {

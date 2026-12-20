@@ -77,7 +77,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   // @shared global
   const globalShared = registry.getShared("@shared");
   if (globalShared) {
-    const sharedTarget = resolveIndexTarget(globalShared.path);
+    const sharedTarget = globalShared.indexPath ?? resolveIndexTarget(globalShared.path);
     pureModuleAliases["@shared"] = sharedTarget;
     registry.registerAlias("@shared", sharedTarget);
   }
@@ -86,7 +86,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   for (const entry of registry
     .getAllShared()
     .filter((e) => e.type === "domain-scoped")) {
-    const sharedTarget = resolveIndexTarget(entry.path);
+    const sharedTarget = entry.indexPath ?? resolveIndexTarget(entry.path);
     pureModuleAliases[entry.alias] = sharedTarget;
     registry.registerAlias(entry.alias, sharedTarget);
   }

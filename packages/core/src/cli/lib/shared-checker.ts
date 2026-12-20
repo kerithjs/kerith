@@ -22,6 +22,7 @@ export async function checkSharedAccess(
   registry: InternalRegistry,
   cwd: string = process.cwd(),
   configAliases?: Record<string, string>,
+  globalSharedDirHint?: string,
 ): Promise<Violation[]> {
   const violations: Violation[] = [];
 
@@ -276,7 +277,40 @@ export async function checkSharedAccess(
     }
   }
 
-  // ─── Step C2: Detect SHARED_MISSING_INDEX (DOM-074) ───────────────────────
+  // ─── Step C2: Detect SHARED_MISSING_INDEX (DOM-074 / SHG-018b) ────────────
+  const globalSharedCandidates = Array.from(
+    new Set(
+      [
+        globalSharedEntry?.path,
+        globalSharedDirHint,
+        path.join(cwd, 'src', 'shared'),
+        path.join(cwd, 'shared'),
+      ].filter((p): p is string => Boolean(p)),
+    ),
+  );
+  for (const candidateDir of globalSharedCandidates) {
+    let isDir = false;
+    try {
+      isDir = fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory();
+    } catch {
+      continue;
+    }
+    if (!isDir) continue;
+    const hasIndex = ['index.ts', 'index.js', 'index.mts', 'index.mjs'].some((f) =>
+      fs.existsSync(path.join(candidateDir, f)),
+    );
+    if (!hasIndex) {
+      violations.push({
+        type: ViolationType.SHARED_MISSING_INDEX,
+        severity: getCheckSeverity(ViolationType.SHARED_MISSING_INDEX),
+        module: '@shared',
+        message: `Global shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+        suggestion: `Create "${path.join(candidateDir, 'index.ts')}" or remove the empty shared folder.`,
+      });
+    }
+    break;
+  }
+
   for (const domain of graph.domains ?? []) {
     if (!domain.dirPath) continue;
     const sharedDir = path.join(domain.dirPath, '_shared');

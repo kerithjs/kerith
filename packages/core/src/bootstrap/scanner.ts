@@ -140,13 +140,37 @@ async function detectSharedEntries(
   const globalSharedPath = path.join(scanRoot, 'shared');
   try {
     if (fs.existsSync(globalSharedPath) && fs.statSync(globalSharedPath).isDirectory()) {
-      shared.push({
-        type: 'global',
-        alias: '@shared',
-        path: globalSharedPath,
-      });
+      // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, index.mjs).
+      const globalSharedIndex = resolveIndexFile(globalSharedPath);
+      if (!globalSharedIndex) {
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        if (sev === 'error') {
+          throw new KerithError(
+            'SHARED_MISSING_INDEX',
+            `Global shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).`,
+            `Create "${path.join(globalSharedPath, 'index.ts')}" or remove the empty shared folder.`,
+          );
+        }
+        if (sev === 'warn') {
+          log?.(
+            'warn',
+            `[SHARED_MISSING_INDEX] Global shared directory is missing an index file. Alias "@shared" will not be registered.`,
+            { _module: 'scanner', code: 'SHARED_MISSING_INDEX', path: globalSharedPath },
+          );
+        }
+      } else {
+        shared.push({
+          type: 'global',
+          alias: '@shared',
+          path: globalSharedPath,
+          indexPath: globalSharedIndex,
+        });
+      }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof KerithError) {
+      throw err;
+    }
     // Ignore — path disappeared between existsSync and statSync (race condition)
   }
 
@@ -196,6 +220,7 @@ async function detectSharedEntries(
         type: 'domain-scoped',
         alias: `@${domain.name}/shared`,
         path: sharedPath,
+        indexPath: sharedIndex,
         domain: domain.name,
       });
     }
@@ -472,7 +497,7 @@ export async function scanModulesLegacy(
 
   const modulesBase = globPattern.split('*')[0].replace(/\/$/, '');
   const scanRoot = path.resolve(cwd, path.dirname(modulesBase) || modulesBase);
-  const shared = await detectSharedEntries(scanRoot, [], options.log);
+  const shared = await detectSharedEntries(scanRoot, [], options.log, Boolean(options.strict));
 
   return {
     domains: [],

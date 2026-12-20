@@ -449,4 +449,20 @@ describe('Shared Checker — Fase 6 real filesystem (R276, R284, R285)', () => {
     expect(biz).toHaveLength(6);
     expect(biz.every(v => v.module === '@billing/shared' && v.severity === 'error')).toBe(true);
   });
+
+  it('SHG-018b: reports SHARED_MISSING_INDEX in check when global shared directory has no index file', async () => {
+    const root = makeTmpProject();
+    const sharedDir = path.join(root, 'src', 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'helper.ts'), 'export const h = 1;\n');
+
+    const r = createRegistry();
+    const graph: any = { modules: [], submodules: [], domains: [] };
+
+    const violations = await checkSharedAccess(graph, r, root);
+    const missing = violations.filter(v => v.type === ViolationType.SHARED_MISSING_INDEX);
+    expect(missing).toHaveLength(1);
+    expect(missing[0].module).toBe('@shared');
+    expect(missing[0].severity).toBe('error');
+  });
 });

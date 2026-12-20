@@ -227,15 +227,27 @@ export function checkCommand(): Command {
 
         // Build registry for shared checking
         const registry = createRegistry();
-        const scanResult = await scanFromConfig(config, cwd);
+        const scanResult = await scanFromConfig({ ...config, strict: false }, cwd);
         registryContext.run(registry, () => {
           registerEntitiesFromScan(registry, scanResult);
         });
 
         let systemViolations = detectViolations(graph, cwd, config.aliases);
-        
+
+        const globalSharedDirHint = config.origin
+          ? path.resolve(cwd, config.origin, 'shared')
+          : config.modules
+            ? path.resolve(cwd, path.dirname(config.modules.split('*')[0].replace(/\/$/, '')) || '.', 'shared')
+            : undefined;
+
         // Add shared access violations (system level)
-        const sharedViolations = await checkSharedAccess(graph, registry, cwd, config.aliases);
+        const sharedViolations = await checkSharedAccess(
+          graph,
+          registry,
+          cwd,
+          config.aliases,
+          globalSharedDirHint,
+        );
         systemViolations = [...systemViolations, ...sharedViolations];
 
         // Add alias-channel violations (Fase 3 / 7.1). When `resolveAliases`

@@ -212,6 +212,7 @@ describe("Bootstrap Cache Integration", () => {
   it("6.2.1-6.2.3 — El primer boot escribe shared[] correctamente en el cache", async () => {
     await runInTmpApp({
       "kerith.config.js": "export default { strict: true };",
+      "src/shared/index.ts": "export const a = 1;",
       "src/shared/utils.ts": "export const a = 1;",
       "src/modules/app/index.ts": `
         import { Module } from '{{SOURCE}}';
@@ -239,6 +240,7 @@ describe("Bootstrap Cache Integration", () => {
   it("6.2.4 — El segundo boot (cache hit) carga shared[] en el registry", async () => {
     await runInTmpApp({
       "kerith.config.js": "export default { strict: true };",
+      "src/shared/index.ts": "export const a = 1;",
       "src/shared/utils.ts": "export const a = 1;",
       "src/modules/app/index.ts": `
         import { Module } from '{{SOURCE}}';

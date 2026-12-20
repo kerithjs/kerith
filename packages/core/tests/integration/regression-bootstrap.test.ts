@@ -59,6 +59,9 @@ describe("createApp Regression E2E", () => {
         aliases: { "@utils": "./src/shared/utils.ts" }
       };
     `,
+    "src/shared/index.ts": `
+      export {};
+    `,
     "src/shared/utils.ts": `
       export const helper = () => true;
     `,

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { InternalRegistry } from '../core/registry.js';
 import { buildSubModuleQualifiedName } from '../core/registry.js';
 import type { LogHandler } from '../types/index.js';
@@ -37,6 +39,21 @@ export function registerDomainsFromScan(
   }
 }
 
+const SHARED_INDEX_CANDIDATES = ['index.ts', 'index.js', 'index.mts', 'index.mjs'] as const;
+
+function resolveSharedIndexTarget(entry: ScanResult['shared'][number]): string {
+  if (entry.indexPath) {
+    return entry.indexPath;
+  }
+  for (const fileName of SHARED_INDEX_CANDIDATES) {
+    const candidate = path.join(entry.path, fileName);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return entry.path;
+}
+
 /**
  * Step 3.2 — Register shared alias roots discovered by the scanner (Parte 2 foundation).
  */
@@ -46,9 +63,11 @@ export function registerSharedFromScan(
   log?: LogHandler,
 ): void {
   for (const entry of shared) {
-    registry.registerShared(entry, log);
-    registry.registerAlias(entry.alias, entry.path);
-    registry.registerAlias(`${entry.alias}/*`, `${entry.path}/*`);
+    const registered = registry.registerShared(entry, log);
+    if (!registered) {
+      continue;
+    }
+    registry.registerAlias(entry.alias, resolveSharedIndexTarget(entry));
   }
 }
 

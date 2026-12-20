@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRegistry, registryContext } from '../../src/core/registry.js';
 import { scanFromConfig } from '../../src/bootstrap/scanner.js';
+import { registerSharedFromScan } from '../../src/bootstrap/register-from-scan.js';
 import { getRuntimeSeverity } from '../../src/core/severity-table.js';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
 import { runValidations } from '../../src/bootstrap/steps/step-07-validations.js';
@@ -1907,5 +1908,120 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
         allProjectFiles: [sharedIndex],
       } as any),
     ).rejects.toMatchObject({ code: 'SHARED_IMPORTS_BUSINESS' });
+  });
+
+  it('SHG-012 / SHG-015 / SHG-017: registers only exact @shared pointing to index (origin and legacy) without wildcard', async () => {
+    const rootOrigin = makeTmpDir();
+    const sharedOrigin = path.join(rootOrigin, 'src', 'shared');
+    const sharedOriginIndex = path.join(sharedOrigin, 'index.mts');
+    fs.mkdirSync(sharedOrigin, { recursive: true });
+    fs.writeFileSync(sharedOriginIndex, 'export const a = 1;\n');
+
+    const scanOriginRes = await scanFromConfig({ origin: './src', strict: true } as any, rootOrigin);
+    expect(scanOriginRes.shared).toHaveLength(1);
+    expect(scanOriginRes.shared[0]).toMatchObject({
+      type: 'global',
+      alias: '@shared',
+      path: sharedOrigin,
+      indexPath: sharedOriginIndex,
+    });
+
+    const regOrigin = createRegistry();
+    registerSharedFromScan(regOrigin, scanOriginRes.shared);
+    expect(regOrigin.resolveAlias('@shared')).toBe(sharedOriginIndex);
+    expect(regOrigin.resolveAlias('@shared/*')).toBeUndefined();
+
+    const rootLegacy = makeTmpDir();
+    const modulesLegacy = path.join(rootLegacy, 'app', 'modules');
+    const sharedLegacy = path.join(rootLegacy, 'app', 'shared');
+    const sharedLegacyIndex = path.join(sharedLegacy, 'index.js');
+    fs.mkdirSync(modulesLegacy, { recursive: true });
+    fs.mkdirSync(sharedLegacy, { recursive: true });
+    fs.writeFileSync(sharedLegacyIndex, 'export const b = 2;\n');
+
+    const scanLegacyRes = await scanFromConfig({ modules: './app/modules/*', strict: false } as any, rootLegacy);
+    expect(scanLegacyRes.shared).toHaveLength(1);
+    expect(scanLegacyRes.shared[0]).toMatchObject({
+      type: 'global',
+      alias: '@shared',
+      path: sharedLegacy,
+      indexPath: sharedLegacyIndex,
+    });
+
+    const regLegacy = createRegistry();
+    registerSharedFromScan(regLegacy, scanLegacyRes.shared);
+    expect(regLegacy.resolveAlias('@shared')).toBe(sharedLegacyIndex);
+    expect(regLegacy.resolveAlias('@shared/*')).toBeUndefined();
+  });
+
+  it('SHG-018: second registration of @shared warns and does not overwrite existing alias', () => {
+    const r = createRegistry();
+    const warnings: string[] = [];
+    const log = (level: string, msg: string) => {
+      if (level === 'warn') warnings.push(msg);
+    };
+
+    registerSharedFromScan(
+      r,
+      [
+        { type: 'global', alias: '@shared', path: '/first/shared', indexPath: '/first/shared/index.ts' },
+        { type: 'global', alias: '@shared', path: '/second/shared', indexPath: '/second/shared/index.ts' },
+      ],
+      log,
+    );
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('already registered');
+    expect(r.getShared('@shared')?.path).toBe('/first/shared');
+    expect(r.resolveAlias('@shared')).toBe('/first/shared/index.ts');
+    expect(r.resolveAlias('@shared/*')).toBeUndefined();
+  });
+
+  it('SHG-018b: global shared without index throws SHARED_MISSING_INDEX in strict mode, warns and skips alias in non-strict (UNDECLARED_SHARED)', async () => {
+    const root = makeTmpDir();
+    const sharedDir = path.join(root, 'src', 'shared');
+    const usersDir = path.join(root, 'src', 'modules', 'users');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'helper.ts'), 'export const h = 1;\n');
+    const usersIndex = path.join(usersDir, 'index.ts');
+    fs.writeFileSync(usersIndex, "import { Module } from '@kerith/core';\nModule('users', { shared: ['@shared'] });\n");
+
+    await expect(scanFromConfig({ origin: './src', strict: true } as any, root)).rejects.toMatchObject({
+      code: 'SHARED_MISSING_INDEX',
+    });
+
+    const logSpy = vi.fn();
+    const scanResult = await scanFromConfig({ origin: './src', strict: false } as any, root, logSpy);
+    expect(scanResult.shared).toEqual([]);
+    expect(logSpy).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('[SHARED_MISSING_INDEX]'),
+      expect.objectContaining({ code: 'SHARED_MISSING_INDEX' }),
+    );
+
+    const r = createRegistry();
+    registerSharedFromScan(r, scanResult.shared, logSpy);
+    expect(r.resolveAlias('@shared')).toBeUndefined();
+    r.registerModule('users', { imports: [], exports: [], shared: ['@shared'] }, usersDir, usersIndex, 'id_users');
+
+    const validationLogs: string[] = [];
+    await runValidations({
+      cwd: root,
+      config: { origin: './src', strict: false, rules: {}, resolvedAliases: new Map(), resolvedRules: {} },
+      registry: r,
+      log: {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: (msg: string) => validationLogs.push(msg),
+        error: vi.fn(),
+      },
+      scanResult,
+      resolvedModules: [],
+      allModules: r.getAllModules(),
+      allProjectFiles: [usersIndex],
+    } as any);
+
+    expect(validationLogs.some(m => m.includes('@shared is not registered'))).toBe(true);
   });
 });
