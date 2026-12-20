@@ -208,7 +208,9 @@ try {
   throw err
 }
 ",
-  "src/shared/.gitkeep": "",
+  "src/shared/index.ts": "// @shared — global shared resources of the project
+export {};
+",
   "tsconfig.json": "{
   "extends": "./tsconfig.kerith.json",
   "compilerOptions": {
