@@ -68,9 +68,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   for (const mod of resolvedModules) {
     const aliasKey = `@modules/${mod.name}`;
     pureModuleAliases[aliasKey] = mod.indexPath;
-    pureModuleAliases[`${aliasKey}/*`] = `${mod.dirPath}/*`;
     registry.registerAlias(aliasKey, mod.indexPath);
-    registry.registerAlias(`${aliasKey}/*`, `${mod.dirPath}/*`);
   }
 
   // Shared aliases — same priority as domain aliases (before @modules/*)

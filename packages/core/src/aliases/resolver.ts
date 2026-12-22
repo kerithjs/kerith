@@ -81,8 +81,13 @@ export async function activateAliasResolver(
   Object.assign(accumulatedModuleAliases, normalizedModuleAliases);
   Object.assign(accumulatedFolderAliases, normalizedFolderAliases);
 
+  const manualAliasKeys = Object.keys(normalizedFolderAliases);
+  const effectiveContextual: ContextualAliasOptions = {
+    ...contextual,
+    manualAliases: manualAliasKeys,
+  };
   const combinedAliases = { ...accumulatedModuleAliases, ...accumulatedFolderAliases };
-  const serialisedAliases = JSON.stringify({ combinedAliases, contextual });
+  const serialisedAliases = JSON.stringify({ combinedAliases, contextual: effectiveContextual });
 
   if (globalThis.__KERITH_PRELOAD_CONFIG__?.preloaded === true) {
     mergeAliasesIntoPreloadConfig(combinedAliases);
@@ -119,7 +124,7 @@ export async function activateAliasResolver(
       // BUG-02 fix (A1.2): use createAliasMatcher instead of the inline loop so
       // that resolution order is exact → wildcard-longest → prefix-longest,
       // independent of insertion order in combinedAliases.
-      const resolveAlias = createAliasMatcher(combinedAliases, contextual);
+      const resolveAlias = createAliasMatcher(combinedAliases, effectiveContextual);
       activeHookRegistration = registerHooks({ resolve: resolveAlias as any });
 
       // If virtual alias hook was active, re-register it so it sits at the top (LIFO precedence)

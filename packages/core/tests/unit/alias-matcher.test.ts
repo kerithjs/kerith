@@ -96,12 +96,68 @@ describe('createAliasMatcher (BUG-02 / A1.2)', () => {
       expect(next).toHaveBeenCalledWith(fileUrl('/abs/config.ts'), CTX);
     });
 
-    it('implicit prefix: @shared/utils resolves via @shared prefix', () => {
+    it('implicit prefix: manual alias @lib/utils resolves via @lib prefix (AIE-041)', () => {
       const next = makeNext();
-      const resolve = createAliasMatcher({ '@shared': '/abs/shared' });
-      resolve('@shared/utils', CTX, next);
-      const expected = path.resolve('/abs/shared', 'utils');
+      const resolve = createAliasMatcher({ '@lib': '/abs/lib' });
+      resolve('@lib/utils', CTX, next);
+      const expected = path.resolve('/abs/lib', 'utils');
       expect(next).toHaveBeenCalledWith(fileUrl(expected), CTX);
+    });
+
+    it('AIE-041: automatic aliases (@shared, @<domain>/shared, @modules) do NOT act as implicit prefixes', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher(
+        {
+          '@shared': '/abs/shared',
+          '@billing': '/abs/billing',
+          '@billing/shared': '/abs/billing/_shared',
+          '@modules': '/abs/modules',
+          '@modules/users': '/abs/modules/users/index.ts',
+          '@custom': '/abs/custom',
+        },
+        { manualAliases: ['@custom'] },
+      );
+
+      resolve('@shared/utils', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@shared/utils', CTX);
+
+      resolve('@billing/internal', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@billing/internal', CTX);
+
+      resolve('@billing/shared/helper', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@billing/shared/helper', CTX);
+
+      resolve('@modules/users/private', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@modules/users/private', CTX);
+
+      resolve('@custom/helper', CTX, next);
+      expect(next).toHaveBeenLastCalledWith(fileUrl(path.resolve('/abs/custom', 'helper')), CTX);
+    });
+
+    it('AIE-040: manual wildcard blocks path traversal and private module access', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher(
+        { '@src/*': '/app/src/*' },
+        {
+          manualAliases: ['@src/*'],
+          modules: [
+            {
+              name: 'users',
+              indexPath: '/app/src/users/index.ts',
+              dirPath: '/app/src/users',
+            },
+          ],
+        },
+      );
+
+      // Path traversal escaping target passes through (does not resolve outside /app/src)
+      resolve('@src/../../etc/passwd', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@src/../../etc/passwd', CTX);
+
+      // Private module file access from outside throws ALIAS_INVALID
+      expect(() =>
+        resolve('@src/users/secret.ts', { conditions: [], parentURL: fileUrl('/app/src/server.ts') }, next),
+      ).toThrow(/resolves inside private module/);
     });
 
     it('non-alias specifier passes through unchanged', () => {

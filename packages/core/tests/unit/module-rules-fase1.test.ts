@@ -2226,4 +2226,109 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(getModuleFileCount(billingDir)).toBe(1);
     expect(getModuleDepth(billingDir)).toBe(0);
   });
+
+  it('R195 / R197 / R205: registers exact @<domain> and @modules/<name> pointing to index without @modules/<name>/* wildcards or subpaths', async () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const billingIndex = path.join(billingDir, 'index.mts');
+    const ordersIndex = path.join(ordersDir, 'index.ts');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.writeFileSync(billingIndex, "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(ordersIndex, "import { Module } from '@kerith/core';\nModule('orders');\n");
+    fs.writeFileSync(path.join(ordersDir, 'secret.ts'), 'export const s = 1;\n');
+
+    const r = createRegistry();
+    r.registerDomain({ name: 'billing', path: billingDir });
+    r.registerModule('orders', { imports: [], exports: [] }, ordersDir, ordersIndex, 'id_orders', 'billing');
+
+    await runAliasActivation({
+      cwd: root,
+      config: {
+        resolveAliases: true,
+        resolvedAliases: new Map(),
+        modules: 'src/modules/*',
+      } as any,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any,
+      registry: r,
+      resolvedModules: [
+        { name: 'orders', dirPath: ordersDir, indexPath: ordersIndex, domain: 'billing' },
+      ],
+    });
+
+    expect(r.resolveAlias('@billing')).toBe(billingIndex);
+    expect(r.resolveAlias('@modules/orders')).toBe(ordersIndex);
+    expect(r.resolveAlias('@modules/orders/*')).toBeUndefined();
+
+    const matcher = createAliasMatcher(
+      { '@modules/orders': ordersIndex },
+      {
+        domains: [{ name: 'billing', path: billingDir }],
+        modules: [{ name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: ordersIndex }],
+      },
+    );
+    const parentURL = pathToFileURL(path.join(billingDir, 'other', 'index.ts')).href;
+    const nextResolve = vi.fn((specifier: string) => ({ url: specifier, shortCircuit: false }));
+    const resExact = await matcher('@modules/orders', { parentURL } as any, nextResolve as any);
+    expect(resExact.url).toBe(pathToFileURL(ordersIndex).href);
+    const resSubpath = await matcher('@modules/orders/secret', { parentURL } as any, nextResolve as any);
+    expect(resSubpath.url).toBe('@modules/orders/secret');
+    expect(nextResolve).toHaveBeenCalledWith('@modules/orders/secret', { parentURL });
+  });
+
+  it('AIE-023: @modules bare alias does not grant prefix access to modules or subpaths', async () => {
+    const root = makeTmpDir();
+    const modulesDir = path.join(root, 'src', 'modules');
+    fs.mkdirSync(path.join(modulesDir, 'users'), { recursive: true });
+    fs.writeFileSync(path.join(modulesDir, 'users', 'secret.ts'), 'export const s = 1;\n');
+
+    const matcher = createAliasMatcher({ '@modules': modulesDir });
+    const nextResolve = vi.fn((specifier: string) => ({ url: specifier, shortCircuit: false }));
+    const res = await matcher('@modules/users/secret', { parentURL: pathToFileURL(path.join(root, 'src', 'server.ts')).href } as any, nextResolve as any);
+    expect(res.url).toBe('@modules/users/secret');
+    expect(nextResolve).toHaveBeenCalled();
+  });
+
+  it('AIE-033 / AIE-034 / AIE-035: check detects ALIAS_INTO_MODULE, CONFLICTING_ALIAS_NAME, and node_modules collision warnings', () => {
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const sharedDir = path.join(root, 'src', 'shared');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.mkdirSync(path.join(root, 'node_modules', '@acme'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { '@pkg-conflict': '^1.0.0' } }));
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('orders');\n");
+    fs.writeFileSync(path.join(ordersDir, 'secret.ts'), 'export const s = 1;\n');
+    fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const g = 1;\n');
+    fs.writeFileSync(path.join(sharedDir, 'internal.ts'), 'export const i = 1;\n');
+
+    const graph: any = {
+      domains: [{ name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), modules: [] }],
+      modules: [{ name: 'orders', domain: 'billing', dirPath: ordersDir, indexPath: path.join(ordersDir, 'index.ts'), declaredImports: [], declaredExports: [], actualImports: [], internalIdentifiers: [] }],
+      submodules: [],
+    };
+
+    const violations = detectViolations(graph, root, {
+      '@billing': './custom/billing',
+      '@modules/custom': './custom/mod',
+      '@ordersSecret': './src/billing/orders/secret.ts',
+      '@sharedInternal': './src/shared/internal.ts',
+      '@pkg-conflict': './src/lib/conflict',
+      '@acme': './src/lib/acme',
+    });
+
+    const conflicts = violations.filter(v => v.type === 'conflicting-alias-name');
+    expect(conflicts).toHaveLength(2);
+    expect(conflicts.every(v => v.severity === 'error')).toBe(true);
+
+    const intoModule = violations.filter(v => v.type === 'alias-into-module');
+    expect(intoModule).toHaveLength(2);
+    expect(intoModule.every(v => v.severity === 'error')).toBe(true);
+
+    const npmCollisions = violations.filter(v => v.type === 'alias-npm-collision');
+    expect(npmCollisions).toHaveLength(2);
+    expect(npmCollisions.every(v => v.severity === 'warn')).toBe(true);
+  });
 });

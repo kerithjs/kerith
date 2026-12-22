@@ -36,7 +36,9 @@ export type CheckOnlySeverityCode =
   | 'CROSS_MODULE_REEXPORT'
   | 'GLOBAL_SHARED_REEXPORT'
   | 'EXPORT_STAR_FORBIDDEN'
-  | 'DOMAIN_SHARED_REEXPORT';
+  | 'DOMAIN_SHARED_REEXPORT'
+  | 'ALIAS_INTO_MODULE'
+  | 'ALIAS_NPM_COLLISION';
 
 export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
 
@@ -152,6 +154,8 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   UNUSED_EXPORT:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
   EMPTY_MODULE:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
   INDEX_HYGIENE:                  { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
+  ALIAS_INTO_MODULE:              { normal: 'off',   strict: 'off',   check: 'error' },
+  ALIAS_NPM_COLLISION:            { normal: 'off',   strict: 'off',   check: 'warn'  },
 };
 
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
@@ -188,6 +192,9 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'global-shared-reexport': 'GLOBAL_SHARED_REEXPORT',
   'export-star-forbidden': 'EXPORT_STAR_FORBIDDEN',
   'domain-shared-reexport': 'DOMAIN_SHARED_REEXPORT',
+  'alias-into-module': 'ALIAS_INTO_MODULE',
+  'conflicting-alias-name': 'CONFLICTING_ALIAS_NAME',
+  'alias-npm-collision': 'ALIAS_NPM_COLLISION',
 };
 
 export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {

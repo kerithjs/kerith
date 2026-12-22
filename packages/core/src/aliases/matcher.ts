@@ -19,6 +19,7 @@
 
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { KerithError } from '../core/errors.js';
 
 // ── Types re-exported from resolver so callers need only one import ───────────
 export type ResolveContext = { conditions: string[]; parentURL?: string };
@@ -79,7 +80,14 @@ export interface ContextualModuleEntry {
 export interface ContextualAliasOptions {
   domains?: ReadonlyArray<{ name: string; path: string }>;
   modules?: ReadonlyArray<ContextualModuleEntry>;
+  /**
+   * Explicit list/set of manual alias keys from `kerith.config`.
+   * When provided, ONLY these aliases act as implicit prefixes (AIE-041).
+   */
+  manualAliases?: ReadonlySet<string> | ReadonlyArray<string>;
 }
+
+const RESERVED_NO_PREFIX_RE = /^@(?:modules(?:\/.*)?|shared|[a-zA-Z0-9-]+\/shared)$/;
 
 function normalizePosix(p: string): string {
   return p.replace(/\\/g, '/');
@@ -98,7 +106,7 @@ function resolveContextualModuleSpecifier(
   const slashIdx = rest.indexOf('/');
   const modName = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
   const subPath = slashIdx === -1 ? '' : rest.slice(slashIdx + 1);
-  if (!modName) return undefined;
+  if (!modName || subPath) return undefined;
 
   let importerDomain: string | undefined;
   if (parentURL && parentURL.startsWith('file://') && contextual.domains?.length) {
@@ -127,8 +135,8 @@ function resolveContextualModuleSpecifier(
   if (!matched) return undefined;
 
   return {
-    targetPath: subPath ? path.resolve(matched.dirPath, subPath) : matched.indexPath,
-    aliasLabel: subPath ? `@modules/${modName}/*` : `@modules/${modName}`,
+    targetPath: matched.indexPath,
+    aliasLabel: `@modules/${modName}`,
   };
 }
 
@@ -149,6 +157,12 @@ export function createAliasMatcher(
     ([a], [b]) => b.length - a.length
   );
 
+  const manualAliasSet: ReadonlySet<string> | null = contextual?.manualAliases
+    ? contextual.manualAliases instanceof Set
+      ? contextual.manualAliases
+      : new Set(contextual.manualAliases)
+    : null;
+
   for (const [alias, rawTarget] of sortedEntries) {
     // Normalise target: strip trailing `/*` or `\*` from the filesystem path.
     const target = rawTarget.replace(/[/\\]\*$/, '');
@@ -159,9 +173,14 @@ export function createAliasMatcher(
     } else {
       // Exact alias: `@billing/orders` or `@billing`
       exactMap.set(alias, target);
-      // Also register as an implicit prefix for sub-path resolution:
-      // `@billing/orders/detail` → target + `/detail`
-      prefixes.push({ prefix: alias + '/', target });
+      // Level 3 (AIE-041): ONLY manual config aliases act as implicit prefixes
+      // (and never for reserved automatic namespaces or file targets).
+      const isManual = manualAliasSet !== null
+        ? manualAliasSet.has(alias)
+        : !RESERVED_NO_PREFIX_RE.test(alias);
+      if (isManual && !/\.(?:ts|tsx|js|jsx|mts|mjs|cjs)$/i.test(target)) {
+        prefixes.push({ prefix: alias + '/', target });
+      }
     }
   }
 
@@ -204,6 +223,10 @@ export function createAliasMatcher(
           target,
           subPath.startsWith('/') ? subPath.slice(1) : subPath
         );
+        if (!isPathWithin(target, resolvedPath)) {
+          continue;
+        }
+        assertBoundarySafe(resolvedPath, context.parentURL, specifier, contextual);
         return attemptResolve(
           pathToFileURL(resolvedPath).href,
           context,
@@ -213,11 +236,15 @@ export function createAliasMatcher(
       }
     }
 
-    // 3. Implicit prefix — longest prefix first
+    // 3. Implicit prefix — longest prefix first (manual config aliases only, AIE-041)
     for (const { prefix, target } of prefixes) {
       if (specifier.startsWith(prefix)) {
         const subPath = specifier.slice(prefix.length);
         const resolvedPath = path.resolve(target, subPath);
+        if (!isPathWithin(target, resolvedPath)) {
+          continue;
+        }
+        assertBoundarySafe(resolvedPath, context.parentURL, specifier, contextual);
         return attemptResolve(
           pathToFileURL(resolvedPath).href,
           context,
@@ -233,6 +260,40 @@ export function createAliasMatcher(
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
+
+function isPathWithin(baseDir: string, candidatePath: string): boolean {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function assertBoundarySafe(
+  resolvedPath: string,
+  parentURL: string | undefined,
+  specifier: string,
+  contextual?: ContextualAliasOptions,
+): void {
+  if (!contextual?.modules?.length) return;
+  let parentPath: string | undefined;
+  if (parentURL && parentURL.startsWith('file://')) {
+    try {
+      parentPath = fileURLToPath(parentURL);
+    } catch {
+      parentPath = undefined;
+    }
+  }
+  for (const mod of contextual.modules) {
+    if (isPathWithin(mod.dirPath, resolvedPath)) {
+      if (parentPath && isPathWithin(mod.dirPath, parentPath)) {
+        return;
+      }
+      throw new KerithError(
+        'ALIAS_INVALID',
+        `Alias "${specifier}" resolves inside private module "${mod.name}" (${resolvedPath}).`,
+        `Use "@modules/${mod.name}" (or the domain facade) instead of a manual wildcard/prefix alias.`,
+      );
+    }
+  }
+}
 
 function attemptResolve(
   specifier: string,

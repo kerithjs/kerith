@@ -32,20 +32,16 @@ describe('Pre-loader ESM Hook (preload-hook.ts)', () => {
     expect(() => createResolveHook(aliases)).not.toThrow();
   });
 
-  it('resolve() should transform @modules/users into the correct absolute path', () => {
-    resolve('@modules/users', { conditions: [] }, nextResolve);
-    const expectedPath = path.resolve('/abs/src/modules', 'users');
-    const expectedUrl = pathToFileURL(expectedPath).href;
-    
-    expect(nextResolve).toHaveBeenCalledWith(expectedUrl, { conditions: [] });
-  });
+  it('resolve() should resolve exact @modules/users when registered and passthrough unregistered @modules subpaths', () => {
+    const exactResolve = createResolveHook({
+      '@modules/users': '/abs/src/modules/users/index.ts',
+    });
+    exactResolve('@modules/users', { conditions: [] }, nextResolve);
+    expect(nextResolve).toHaveBeenCalledWith(pathToFileURL('/abs/src/modules/users/index.ts').href, { conditions: [] });
 
-  it('resolve() should transform subpaths @modules/users/service correctly', () => {
+    nextResolve.mockClear();
     resolve('@modules/users/service', { conditions: [] }, nextResolve);
-    const expectedPath = path.resolve('/abs/src/modules', 'users/service');
-    const expectedUrl = pathToFileURL(expectedPath).href;
-    
-    expect(nextResolve).toHaveBeenCalledWith(expectedUrl, { conditions: [] });
+    expect(nextResolve).toHaveBeenCalledWith('@modules/users/service', { conditions: [] });
   });
 
   it('resolve() should passthrough imports that are not known aliases', () => {
@@ -89,22 +85,22 @@ describe('Pre-loader ESM Hook (preload-hook.ts)', () => {
     }));
   });
 
-  it('attemptResolve() enriches error for sub-path alias (@shared/utils → path not found)', () => {
+  it('attemptResolve() enriches error for sub-path manual alias (@config/db → path not found)', () => {
     const notFoundError = Object.assign(
-      new Error('Cannot find module file:///abs/src/shared/utils'),
+      new Error('Cannot find module file:///abs/src/config/db'),
       { code: 'ERR_MODULE_NOT_FOUND' }
     );
     const failingResolve = vi.fn(() => { throw notFoundError; });
 
     expect(() => {
-      resolve('@shared/utils', { conditions: [] }, failingResolve);
+      resolve('@config/db', { conditions: [] }, failingResolve);
     }).toThrow(expect.objectContaining({
-      message: expect.stringContaining("Cannot resolve alias '@shared'"),
+      message: expect.stringContaining("Cannot resolve alias '@config'"),
     }));
 
     // The message should also hint to run sync-preload
     expect(() => {
-      resolve('@shared/utils', { conditions: [] }, failingResolve);
+      resolve('@config/db', { conditions: [] }, failingResolve);
     }).toThrow(expect.objectContaining({
       message: expect.stringContaining('Run: kerith sync-preload'),
     }));
@@ -154,12 +150,61 @@ describe('Pre-loader ESM Hook (preload-hook.ts)', () => {
     expect(nextResolve).toHaveBeenCalledWith(expect.stringContaining('/new'), expect.anything());
   });
 
-  it('resolves subpaths of exact alias correctly', () => {
-    const resolveShared = createResolveHook({ '@shared': '/abs/path/shared' });
-    // '@shared/utils' should resolve to '/abs/path/shared/utils' via prefixAliases
-    resolveShared('@shared/utils', { conditions: [] }, nextResolve);
-    const expectedPath = path.resolve('/abs/path/shared', 'utils');
+  it('resolves subpaths of manual exact alias correctly, while @shared/* does not resolve via prefix (AIE-041 / AIE-047)', () => {
+    const resolveManual = createResolveHook({ '@lib': '/abs/path/lib', '@shared': '/abs/path/shared' });
+    resolveManual('@lib/utils', { conditions: [] }, nextResolve);
+    const expectedPath = path.resolve('/abs/path/lib', 'utils');
     const expectedUrl = pathToFileURL(expectedPath).href;
     expect(nextResolve).toHaveBeenCalledWith(expectedUrl, { conditions: [] });
+
+    nextResolve.mockClear();
+    resolveManual('@shared/utils', { conditions: [] }, nextResolve);
+    expect(nextResolve).toHaveBeenCalledWith('@shared/utils', { conditions: [] });
+  });
+
+  it('AIE-052 / AIE-059: generatePreloadFile emits exact automatic aliases without wildcards and respects resolveAliases: false', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const { generatePreloadFile } = await import('../../src/cli/lib/preload-generator.js');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-aie052-'));
+    try {
+      const billingDir = path.join(tmpDir, 'src', 'billing');
+      const ordersDir = path.join(billingDir, 'orders');
+      const sharedDir = path.join(tmpDir, 'src', 'shared');
+      fs.mkdirSync(ordersDir, { recursive: true });
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+      fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('orders');\n");
+      fs.writeFileSync(path.join(sharedDir, 'index.ts'), 'export const x = 1;\n');
+
+      const enabledOutput = await generatePreloadFile(
+        { origin: './src', aliases: { '@lib/*': './src/lib/*' } } as any,
+        '2.0.0-alpha.1',
+        tmpDir,
+        { writeTable: false },
+      );
+
+      expect(enabledOutput).toContain("'@billing':");
+      expect(enabledOutput).toContain("'@modules/orders':");
+      expect(enabledOutput).toContain("'@shared':");
+      expect(enabledOutput).toContain("'@lib/*':");
+      expect(enabledOutput).not.toContain("'@billing/*':");
+      expect(enabledOutput).not.toContain("'@modules/orders/*':");
+      expect(enabledOutput).not.toContain("'@shared/*':");
+      expect(enabledOutput).toContain('registerHooks({');
+
+      const disabledOutput = await generatePreloadFile(
+        { origin: './src', resolveAliases: false } as any,
+        '2.0.0-alpha.1',
+        tmpDir,
+        { writeTable: false },
+      );
+
+      expect(disabledOutput).toContain('preloaded: false');
+      expect(disabledOutput).not.toContain('registerHooks({');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

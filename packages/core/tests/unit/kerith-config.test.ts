@@ -86,6 +86,13 @@ describe('loadKerithConfig', () => {
     await expect(loadKerithConfig(tmpDir)).rejects.toMatchObject({ code: 'ALIAS_RESERVED' });
   });
 
+  it('AIE-027: throws ALIAS_RESERVED for @modules/*, @shared/*, and @<domain>/shared namespaces', async () => {
+    for (const reserved of ['@modules/*', '@shared/*', '@billing/shared', '@billing/shared/*']) {
+      writeConfig(tmpDir, 'kerith.config.js', `export default { aliases: { "${reserved}": "./custom" } };`);
+      await expect(loadKerithConfig(tmpDir)).rejects.toMatchObject({ code: 'ALIAS_RESERVED' });
+    }
+  });
+
   // ── Missing target path (warn, don't throw) ────────────────────────────────
 
   it('emits warn when alias target does not exist but does not throw', async () => {

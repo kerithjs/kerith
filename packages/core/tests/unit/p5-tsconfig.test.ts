@@ -114,6 +114,40 @@ describe('P5 tsconfig Sync Robustness', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
+    it('AIE-056 / AIE-057: modules and domains map ONLY to exact index entries without /* wildcards', async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'Kerith-p5-exact-'));
+        const billingDir = path.join(tmpDir, 'src', 'billing');
+        const ordersDir = path.join(billingDir, 'orders');
+        const usersDir = path.join(tmpDir, 'src', 'users');
+        fs.mkdirSync(ordersDir, { recursive: true });
+        fs.mkdirSync(usersDir, { recursive: true });
+
+        fs.writeFileSync(
+          path.join(billingDir, 'index.ts'),
+          "import { Domain } from '@kerith/core';\nDomain('billing');\n",
+        );
+        fs.writeFileSync(
+          path.join(ordersDir, 'index.mts'),
+          "import { Module } from '@kerith/core';\nModule('orders');\n",
+        );
+        fs.writeFileSync(
+          path.join(usersDir, 'index.ts'),
+          "import { Module } from '@kerith/core';\nModule('users');\n",
+        );
+
+        const result = await generatePathAliases({ origin: './src' } as any, tmpDir);
+
+        expect(result['@billing']).toEqual(['./src/billing/index.ts']);
+        expect(result['@billing/*']).toBeUndefined();
+        expect(result['@modules/orders']).toEqual(['./src/billing/orders/index.mts']);
+        expect(result['@modules/orders/*']).toBeUndefined();
+        expect(result['@modules/users']).toEqual(['./src/users/index.ts']);
+        expect(result['@modules/users/*']).toBeUndefined();
+        expect(result['@modules/billing']).toBeUndefined();
+
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
     describe('Cleanup logic', () => {
         it('should remove stale module and folder aliases', () => {
             const existingPaths = {

@@ -279,8 +279,13 @@ export async function loadKerithConfig(
     }
     seenNormalizedAliases.add(normalizedAliasKey);
 
-    // 3a. Reserved alias check (takes priority over format validation)
-    if ((RESERVED_ALIASES as readonly string[]).includes(key)) {
+    // 3a. Reserved alias check (takes priority over format validation — AIE-027)
+    if (
+      (RESERVED_ALIASES as readonly string[]).includes(key) ||
+      key.startsWith('@modules/') ||
+      key.startsWith('@shared/') ||
+      /^@[a-zA-Z0-9-]+\/shared(?:\/.*)?$/.test(key)
+    ) {
       throw new KerithError(
         'ALIAS_RESERVED',
         `[kerith] The alias "${key}" is reserved by Kerith and cannot be redefined in kerith.config.ts.`,

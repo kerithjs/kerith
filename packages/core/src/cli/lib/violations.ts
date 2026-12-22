@@ -53,6 +53,10 @@ export const ViolationType = {
   UNDECLARED_ALIAS: 'undeclared-alias',
   ALIAS_CYCLE: 'alias-cycle',
   ALIAS_SCAN_ERROR: 'alias-scan-error',
+  // Fase 7 — Config alias validations
+  ALIAS_INTO_MODULE: 'alias-into-module',
+  CONFLICTING_ALIAS_NAME: 'conflicting-alias-name',
+  ALIAS_NPM_COLLISION: 'alias-npm-collision',
 } as const;
 
 export type ViolationType = typeof ViolationType[keyof typeof ViolationType];
@@ -651,6 +655,150 @@ export function detectIndexHygieneViolations(
   return violations;
 }
 
+export function detectConfigAliasViolations(
+  graph: ModuleGraph,
+  cwd: string = process.cwd(),
+  configAliases?: Record<string, string>,
+): StandardViolation[] {
+  if (!configAliases || Object.keys(configAliases).length === 0) {
+    return [];
+  }
+
+  const violations: StandardViolation[] = [];
+  const domainNames = new Set((graph.domains ?? []).map(d => d.name));
+
+  // Collect installed npm package names from package.json for collision check (AIE-035)
+  const npmPackages = new Set<string>();
+  const pkgPath = path.join(cwd, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+      for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+        if (pkg?.[section] && typeof pkg[section] === 'object') {
+          for (const dep of Object.keys(pkg[section])) {
+            npmPackages.add(dep);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed package.json
+    }
+  }
+
+  const isInside = (target: string, dir: string): boolean => {
+    const normT = normalizePath(path.resolve(target));
+    const normD = normalizePath(path.resolve(dir));
+    return normT === normD || normT.startsWith(`${normD}/`);
+  };
+
+  for (const [aliasKey, rawTarget] of Object.entries(configAliases)) {
+    const cleanKey = aliasKey.replace(/\/\*$/, '');
+
+    // AIE-034: Collides with reserved namespace or existing domain name
+    const isReservedNamespace =
+      cleanKey === '@modules' ||
+      cleanKey === '@shared' ||
+      aliasKey.startsWith('@modules/') ||
+      aliasKey.startsWith('@shared/') ||
+      /^@[a-zA-Z0-9-]+\/shared(?:\/.*)?$/.test(aliasKey);
+    const matchingDomain = (graph.domains ?? []).find(
+      d => `@${d.name}` === cleanKey || d.name === cleanKey,
+    );
+
+    if (isReservedNamespace || matchingDomain) {
+      violations.push({
+        type: ViolationType.CONFLICTING_ALIAS_NAME,
+        severity: getCheckSeverity(ViolationType.CONFLICTING_ALIAS_NAME),
+        module: matchingDomain ? matchingDomain.name : cleanKey,
+        domain: matchingDomain?.name,
+        message: matchingDomain
+          ? `Configured alias "${aliasKey}" conflicts with existing domain "${matchingDomain.name}".`
+          : `Configured alias "${aliasKey}" collides with a reserved Kerith namespace.`,
+        suggestion: `Rename "${aliasKey}" in kerith.config so it does not collide with reserved namespaces or domains.`,
+      });
+    }
+
+    // AIE-035: Collides with a package installed in node_modules / package.json
+    const hasNodeModulesMatch =
+      npmPackages.has(cleanKey) ||
+      fs.existsSync(path.join(cwd, 'node_modules', cleanKey));
+    if (hasNodeModulesMatch) {
+      violations.push({
+        type: ViolationType.ALIAS_NPM_COLLISION,
+        severity: getCheckSeverity(ViolationType.ALIAS_NPM_COLLISION),
+        module: cleanKey,
+        message: `Configured alias "${aliasKey}" collides with installed npm package "${cleanKey}", risking ambiguous module resolution.`,
+        suggestion: `Rename "${aliasKey}" in kerith.config to avoid shadowing "${cleanKey}" in node_modules.`,
+      });
+    }
+
+    // AIE-033: Points into private files of modules, domains, or shared
+    const cleanTarget = rawTarget.replace(/\/\*$/, '');
+    const absTarget = normalizePath(path.resolve(cwd, cleanTarget));
+
+    let targetedBoundary: string | null = null;
+    for (const sub of graph.submodules ?? []) {
+      if (sub.dirPath && isInside(absTarget, sub.dirPath)) {
+        targetedBoundary = `submodule "${sub.name}"`;
+        break;
+      }
+    }
+    if (!targetedBoundary) {
+      for (const mod of graph.modules ?? []) {
+        if (mod.dirPath && isInside(absTarget, mod.dirPath)) {
+          targetedBoundary = `module "${mod.name}"`;
+          break;
+        }
+      }
+    }
+    if (!targetedBoundary) {
+      for (const dom of graph.domains ?? []) {
+        if (!dom.dirPath || !isInside(absTarget, dom.dirPath)) continue;
+        const domSharedDir = path.join(dom.dirPath, '_shared');
+        if (isInside(absTarget, domSharedDir)) {
+          targetedBoundary = `domain shared "@${dom.name}/shared"`;
+        } else if (normalizePath(path.resolve(dom.indexPath)) !== absTarget) {
+          targetedBoundary = `domain "${dom.name}"`;
+        }
+        break;
+      }
+    }
+    if (!targetedBoundary) {
+      const globalSharedCandidates = [
+        path.join(cwd, 'src', 'shared'),
+        path.join(cwd, 'shared'),
+      ];
+      for (const candidate of globalSharedCandidates) {
+        if (fs.existsSync(candidate) && isInside(absTarget, candidate)) {
+          targetedBoundary = 'global "@shared"';
+          break;
+        }
+      }
+    }
+    if (!targetedBoundary && domainNames.size > 0) {
+      // Check if rawTarget points to a non-existent _shared inside a domain
+      for (const dom of graph.domains ?? []) {
+        if (dom.dirPath && isInside(absTarget, path.join(dom.dirPath, '_shared'))) {
+          targetedBoundary = `domain shared "@${dom.name}/shared"`;
+          break;
+        }
+      }
+    }
+
+    if (targetedBoundary) {
+      violations.push({
+        type: ViolationType.ALIAS_INTO_MODULE,
+        severity: getCheckSeverity(ViolationType.ALIAS_INTO_MODULE),
+        module: cleanKey,
+        message: `Configured alias "${aliasKey}" targets private files inside ${targetedBoundary} ("${rawTarget}").`,
+        suggestion: `Remove "${aliasKey}" from kerith.config and import via the public Kerith alias instead.`,
+      });
+    }
+  }
+
+  return violations;
+}
+
 export function detectViolations(
   graph: ModuleGraph,
   cwd: string = process.cwd(),
@@ -659,6 +807,7 @@ export function detectViolations(
   const violations: Violation[] = [
     ...detectRelativeBoundaryViolations(graph, cwd),
     ...detectIndexHygieneViolations(graph, cwd),
+    ...detectConfigAliasViolations(graph, cwd, configAliases),
   ];
 
   // R445 / R446 / R449: Validate domain facade exports[] against own-domain modules and facade index
