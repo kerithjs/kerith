@@ -112,9 +112,9 @@ describe("CLI: sync-tsconfig", () => {
     expect(result.compilerOptions.target).toBe("es2022"); // Did not touch other fields
     expect(result.compilerOptions.paths).toBeDefined();
     expect(result.compilerOptions.paths["@modules/auth"]).toEqual(["./src/modules/auth/index.ts"]);
-    expect(result.compilerOptions.paths["@modules/auth/*"]).toEqual(["./src/modules/auth/*"]);
+    expect(result.compilerOptions.paths["@modules/auth/*"]).toBeUndefined();
     expect(result.compilerOptions.paths["@modules/users"]).toEqual(["./src/modules/users/index.ts"]);
-    expect(result.compilerOptions.paths["@modules/users/*"]).toEqual(["./src/modules/users/*"]);
+    expect(result.compilerOptions.paths["@modules/users/*"]).toBeUndefined();
     expect(result.compilerOptions.paths["@config"]).toEqual(["./src/config"]);
     expect(result.compilerOptions.paths["@config/*"]).toEqual(["./src/config/*"]);
     

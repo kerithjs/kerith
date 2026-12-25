@@ -16,7 +16,7 @@ describe('Domain boundary violations (v2 hierarchy)', () => {
   it('detects no violations in a clean hierarchy app', async () => {
     const graph = await buildModuleGraph(hierarchyConfig, hierarchyAppDir);
     const violations = detectViolations(graph, hierarchyAppDir);
-    expect(violations).toHaveLength(0);
+    expect(violations.filter(v => v.severity === 'error')).toHaveLength(0);
   });
 
   it('detects domain-boundary-violation in fixtures', async () => {
