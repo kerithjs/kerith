@@ -275,40 +275,35 @@ describe('createAliasMatcher (BUG-02 / A1.2)', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // BUG-04 (known, not fixed here): bare aliases like @billing return dir
-  // ---------------------------------------------------------------------------
-
-  describe('BUG-04 — bare alias returns directory (known, ruta B)', () => {
-    it.fails('@billing bare resolves to a file (not a directory) — BUG-04 unfixed', () => {
+  describe('BUG-04 fixed — bare aliases map to exact index files without implicit subpaths', () => {
+    it('@billing bare resolves to its exact index file when registered', () => {
       const next = makeNext();
       const resolve = createAliasMatcher({
-        '@billing':   '/src/billing',
-        '@billing/*': '/src/billing/*',
+        '@billing': '/src/billing/index.ts',
       });
 
       resolve('@billing', CTX, next);
 
-      // This would require index-file discovery; that's BUG-04.
-      // The resolver currently returns the bare directory path, which
-      // Node cannot import as-is → this assertion will fail.
       expect(next).toHaveBeenCalledWith(
         fileUrl('/src/billing/index.ts'),
         CTX
       );
     });
 
-    it.fails('@shared bare resolves to a file (not a directory) — BUG-04 unfixed', () => {
+    it('@shared bare resolves to its exact index file when registered', () => {
       const next = makeNext();
-      const resolve = createAliasMatcher({ '@shared': '/src/shared' });
+      const resolve = createAliasMatcher({ '@shared': '/src/shared/index.ts' });
       resolve('@shared', CTX, next);
       expect(next).toHaveBeenCalledWith(fileUrl('/src/shared/index.ts'), CTX);
     });
+
+    it('private module subpaths like @modules/orders/bill pass through unchanged (AIE-041 / AIE-082)', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher({
+        '@modules/orders': '/src/billing/orders/index.ts',
+      });
+      resolve('@modules/orders/bill', CTX, next);
+      expect(next).toHaveBeenCalledWith('@modules/orders/bill', CTX);
+    });
   });
-
-  // ---------------------------------------------------------------------------
-  // Roadmap §12 — todo items
-  // ---------------------------------------------------------------------------
-
-  it.todo('@billing/orders/bill without extension in plain Node — not yet tested (roadmap §12)');
 });

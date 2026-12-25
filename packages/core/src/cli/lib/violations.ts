@@ -1386,12 +1386,23 @@ export function detectViolations(
   // 4b. R421: Code outside modules (e.g. src/server.ts) can only import modules via
   //     @modules/<name> (if flat) or @<domain> (if inside a domain) — never private internals
   //     or @modules/<domainModule>.
-  if (fs.existsSync(cwd)) {
+  const hasRealModulesUnderCwd = nodes.some((m) => isSameOrWithinDir(m.dirPath, cwd));
+  if (fs.existsSync(cwd) && hasRealModulesUnderCwd) {
     const outsideFiles = fg.sync(['**/*.{ts,tsx,js,jsx,mts,mjs}'], {
       cwd,
       absolute: true,
       onlyFiles: true,
-      ignore: ['**/node_modules/**', '**/dist/**', '**/*.d.ts', '**/*.test.*', '**/*.spec.*'],
+      ignore: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/.kerith/**',
+        '**/tests/**',
+        '**/test/**',
+        '**/fixtures/**',
+        '**/*.d.ts',
+        '**/*.test.*',
+        '**/*.spec.*',
+      ],
     });
     const domainIndexSet = new Set((graph.domains ?? []).map((d) => normalizePath(path.resolve(d.indexPath))));
     for (const filePath of outsideFiles) {

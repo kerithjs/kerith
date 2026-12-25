@@ -32,36 +32,82 @@ describe('Audit Phase 0 - Resolution and Domain Validation', () => {
   // This note is for the B2c roadmap item; no change needed here.
 
   describe('Resolution (R3, R8, R11)', () => {
-    // BUG-02 (A1.2) fix verified in alias-matcher.test.ts (unit tests for the
-    // pure createAliasMatcher function).  This test exercises Node-pure import
-    // without any bootstrap — aliases are never registered in this process —
-    // so it still fails (ruta B; requires hook activation via createApp or preload).
-    it.fails('R3 - @billing/orders, @shipping/orders, @users/core resuelven en Node puro sin preload', () => {
+    it.skipIf(!hasHooks)('R3 - @billing, @shipping y @modules/orders resuelven con bootstrap sin preload y @<dominio>/<módulo> no existe (AIE-015/016)', () => {
       const projectDir = createScratchProject({
-        'index.js': `
-          import * as b from '@billing/orders';
-          import * as s from '@shipping/orders';
-          import * as u from '@users/core';
-          console.log('OK');
+        'kerith.config.ts': `export default { origin: 'src', strict: false };`,
+        'src/billing/index.ts': `
+          import { Domain } from '${coreIndexPath}';
+          Domain('billing', { exports: ['orderVal'] });
+          export { orderVal } from '@modules/orders';
+        `,
+        'src/billing/orders/index.ts': `
+          import { Module } from '${coreIndexPath}';
+          Module('orders', { exports: ['orderVal'] });
+          export const orderVal = 'orders-ok';
+        `,
+        'src/shipping/index.ts': `
+          import { Domain } from '${coreIndexPath}';
+          Domain('shipping', { exports: ['shipVal'] });
+          export { shipVal } from '@modules/cargo';
+        `,
+        'src/shipping/cargo/index.ts': `
+          import { Module } from '${coreIndexPath}';
+          Module('cargo', { exports: ['shipVal'] });
+          export const shipVal = 'shipping-ok';
+        `,
+        'bootstrap.ts': `
+          import { createApp } from '${coreIndexPath}';
+          await createApp({ strict: false });
+          const b = await import('@billing');
+          const s = await import('@shipping');
+          const o = await import('@modules/orders');
+          let legacyFailed = false;
+          try {
+            await import('@billing/orders');
+          } catch {
+            legacyFailed = true;
+          }
+          if (b.orderVal === 'orders-ok' && s.shipVal === 'shipping-ok' && o.orderVal === 'orders-ok' && legacyFailed) {
+            console.log('OK');
+          }
         `
       });
-      const result = runNode(projectDir, 'index.js');
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain('OK');
+      const stdout = execSync(`${tsxCmd} bootstrap.ts`, { cwd: projectDir, encoding: 'utf-8', stdio: 'pipe' });
+      expect(stdout).toContain('OK');
     });
 
-    it.fails('R3 parcial - @billing, @shared, @modules pelados siguen fallando (BUG-04 ruta B)', () => {
+    it.skipIf(!hasHooks)('R3 parcial - @billing y @shared resuelven a su index con bootstrap mientras @modules pelado no concede acceso (AIE-023)', () => {
       const projectDir = createScratchProject({
-        'index.js': `
-          import * as b from '@billing';
-          import * as s from '@shared';
-          import * as m from '@modules';
-          console.log('OK');
+        'kerith.config.ts': `export default { origin: 'src', strict: false };`,
+        'src/billing/index.ts': `
+          import { Domain } from '${coreIndexPath}';
+          Domain('billing', { exports: ['billingOk'] });
+          export { billingOk } from '@modules/invoices';
+        `,
+        'src/billing/invoices/index.ts': `
+          import { Module } from '${coreIndexPath}';
+          Module('invoices', { exports: ['billingOk'] });
+          export const billingOk = true;
+        `,
+        'src/shared/index.ts': `export const sharedOk = true;`,
+        'bootstrap.ts': `
+          import { createApp } from '${coreIndexPath}';
+          await createApp({ strict: false });
+          const b = await import('@billing');
+          const s = await import('@shared');
+          let modulesBareFailed = false;
+          try {
+            await import('@modules');
+          } catch {
+            modulesBareFailed = true;
+          }
+          if (b.billingOk && s.sharedOk && modulesBareFailed) {
+            console.log('OK');
+          }
         `
       });
-      const result = runNode(projectDir, 'index.js');
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain('OK');
+      const stdout = execSync(`${tsxCmd} bootstrap.ts`, { cwd: projectDir, encoding: 'utf-8', stdio: 'pipe' });
+      expect(stdout).toContain('OK');
     });
 
     it.skipIf(!hasHooks)('R8 - con Client() registrado siguen resolviendo @modules/x y un alias de kerith.config', () => {
