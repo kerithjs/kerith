@@ -12,7 +12,7 @@ export interface QualityRulesConfig {
   maxModuleFiles?: QualityRuleValue<number>;
   /** Maximum number of SubModules per module. Default: 5 */
   maxSubModulesPerModule?: QualityRuleValue<number>;
-  /** Detect declared exports that no module imports. Default: true */
+  /** Detect declared exports that no module imports. Disabled by default until symbol-level reimplementation (AIE-181/182). */
   unusedExports?: QualityRuleValue<boolean>;
   /** Detect modules without any registered identifiers. Default: true */
   emptyModule?: QualityRuleValue<boolean>;
@@ -43,7 +43,7 @@ export const DEFAULT_QUALITY_RULES: ResolvedQualityRules = {
   fanInThreshold: 5,
   maxModuleFiles: 30,
   maxSubModulesPerModule: 5,
-  unusedExports: true,
+  unusedExports: false,
   emptyModule: true,
   circularDependency: true,
   stalePurgeCycles: 5,

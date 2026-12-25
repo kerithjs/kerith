@@ -581,11 +581,37 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
               ? registeredMod.domain
               : (flatCandidate ? undefined : classified.candidates[0]?.domain);
           } else if (classified.kind === 'other') {
-            const parts = imp.specifier.split('/');
-            const fallbackName = (parts[1] || parts[0]).replace(/^@/, '');
-            if (registry.hasModule(fallbackName, registeredMod.domain)) {
-              targetModuleName = fallbackName;
-              targetDomain = registeredMod.domain;
+            if (imp.specifier.startsWith('@') && configuredAliases.size > 0) {
+              let bestMatch: { base: string; target: string } | null = null;
+              for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+                const base = aliasKey.endsWith('/*') ? aliasKey.slice(0, -2) : aliasKey;
+                const cleanTarget = absTarget.replace(/[/\\]\*$/, '');
+                if (imp.specifier === base || imp.specifier.startsWith(`${base}/`)) {
+                  if (!bestMatch || base.length > bestMatch.base.length) {
+                    bestMatch = { base, target: cleanTarget };
+                  }
+                }
+              }
+              if (bestMatch) {
+                const sub = imp.specifier === bestMatch.base ? '' : imp.specifier.slice(bestMatch.base.length + 1);
+                const resolved = normalizePath(sub ? path.resolve(bestMatch.target, sub) : path.resolve(bestMatch.target));
+                const matchedMod = allModules.find((m) => {
+                  const normModDir = normalizePath(path.resolve(m.path));
+                  return resolved === normModDir || resolved.startsWith(`${normModDir}/`);
+                });
+                if (matchedMod) {
+                  targetModuleName = matchedMod.name;
+                  targetDomain = matchedMod.domain;
+                }
+              }
+            }
+            if (!targetModuleName) {
+              const parts = imp.specifier.split('/');
+              const fallbackName = (parts[1] || parts[0]).replace(/^@/, '');
+              if (registry.hasModule(fallbackName, registeredMod.domain)) {
+                targetModuleName = fallbackName;
+                targetDomain = registeredMod.domain;
+              }
             }
           }
 
@@ -638,7 +664,10 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
-  if (getRuntimeSeverity("CIRCULAR_DEPENDENCY", isStrict) !== 'off') {
+  if (
+    config.resolvedRules?.circularDependency !== false &&
+    getRuntimeSeverity("CIRCULAR_DEPENDENCY", isStrict) !== 'off'
+  ) {
     const cycles = registry.findCircularDependencies();
     if (cycles.length > 0) {
       const cycleStrings = cycles.map((cycle) => cycle.join(" -> ")).join(" | ");

@@ -260,10 +260,12 @@ export async function scanOrigin(
 ): Promise<ScanResult> {
   const absoluteOrigin = path.resolve(originPath);
   if (!fs.existsSync(absoluteOrigin)) {
-    throw new KerithError(
-      'ORIGIN_NOT_FOUND',
-      `origin '${originPath}' not found. Set origin in kerith.config.js`,
-    );
+    return {
+      modules: [],
+      domains: [],
+      submodules: [],
+      shared: [],
+    };
   }
 
   const ignore = options.ignore ?? [...DEFAULT_SCAN_IGNORE];

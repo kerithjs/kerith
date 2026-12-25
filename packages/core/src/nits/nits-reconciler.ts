@@ -15,6 +15,12 @@ import type {
   ReconcileOptions
 } from '../types/nits.js';
 
+export function computeAdaptiveSimilarityThreshold(moduleSize: number): number {
+  if (moduleSize <= 2) return 0.9;
+  if (moduleSize <= 5) return 0.85;
+  return 0.8;
+}
+
 /**
  * Reconciles discovered modules with the persisted NITS registry.
  *
@@ -261,7 +267,8 @@ export function reconcile(
     for (let j = 0; j < unmatchedPrev.length; j++) {
       const sim = hashSimilarity(prevIdSets[j], discSet);
 
-      const threshold = options.similarityThreshold ?? 0.9;
+      const adaptiveSize = Math.max(discSet.size, prevIdSets[j].size);
+      const threshold = options.similarityThreshold ?? computeAdaptiveSimilarityThreshold(adaptiveSize);
       if (sim >= threshold) {
         matchesForThisDisc.push({ sim, idx: j });
       }

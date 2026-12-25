@@ -2636,4 +2636,190 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       } as any),
     ).rejects.toMatchObject({ code: 'EXPORT_MISMATCH' });
   });
+
+  it('AIE-179 / AIE-181 / AIE-182: check reports UNUSED_IMPORT as warn and disables unusedExports by default', async () => {
+    const { DEFAULT_QUALITY_RULES } = await import('../../src/config/rules.types.js');
+    const { runQualityRules } = await import('../../src/cli/lib/rules-engine.js');
+
+    expect(DEFAULT_QUALITY_RULES.unusedExports).toBe(false);
+
+    const graph: any = {
+      domains: [],
+      submodules: [],
+      modules: [
+        {
+          name: 'orders',
+          dirPath: '/app/src/orders',
+          indexPath: '/app/src/orders/index.ts',
+          declaredImports: ['users'],
+          declaredExports: [],
+          actualImports: [],
+          internalIdentifiers: ['OrdersService'],
+        },
+        {
+          name: 'users',
+          dirPath: '/app/src/users',
+          indexPath: '/app/src/users/index.ts',
+          declaredImports: [],
+          declaredExports: ['UsersService'],
+          actualImports: [],
+          internalIdentifiers: ['UsersService'],
+        },
+      ],
+    };
+
+    const violations = detectViolations(graph);
+    const unused = violations.filter((v) => v.type === 'unused-import');
+    expect(unused).toHaveLength(1);
+    expect(unused[0].severity).toBe('warn');
+    expect(unused[0].module).toBe('orders');
+
+    const quality = runQualityRules(graph, DEFAULT_QUALITY_RULES);
+    expect(quality.some((v) => v.type === 'unused-export')).toBe(false);
+  });
+
+  it('CFG-013 / CFG-017 / CFG-020 / CFG-021: normalizes prefix, handles missing origin with empty catalog/warn, and keeps fatal boundaries regardless of strict', async () => {
+    const { normalizePrefix } = await import('../../src/core/config.js');
+    const { scanOrigin } = await import('../../src/bootstrap/scanner.js');
+    const { runSetupPhase } = await import('../../src/bootstrap/steps/step-01b-setup.js');
+    const { getRuntimeSeverity } = await import('../../src/core/severity-table.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+
+    // CFG-013: prefix normalization
+    expect(normalizePrefix('')).toBe('');
+    expect(normalizePrefix('/')).toBe('');
+    expect(normalizePrefix('api')).toBe('/api');
+    expect(normalizePrefix('/api/v1/')).toBe('/api/v1');
+
+    // CFG-017: missing origin produces warning in setup and empty catalog in scanOrigin without FS error
+    const missingOrigin = path.join(os.tmpdir(), `kerith-missing-origin-${Date.now()}`);
+    const scanRes = await scanOrigin(missingOrigin);
+    expect(scanRes.modules).toEqual([]);
+    expect(scanRes.domains).toEqual([]);
+
+    const tmpSetupDir = makeTmpDir();
+    const warnings: string[] = [];
+    const logger = createLogger((lvl, msg) => {
+      if (lvl === 'warn') warnings.push(msg);
+    }, 'warn');
+    await expect(
+      runSetupPhase({
+        cwd: tmpSetupDir,
+        options: {},
+        config: { origin: missingOrigin, prefix: '/api', strict: false, resolveAliases: false, resolvedAliases: new Map() } as any,
+        log: logger,
+      } as any),
+    ).resolves.toBeUndefined();
+    expect(warnings.some((w) => w.includes('not found'))).toBe(true);
+
+    // CFG-020 / CFG-021: non-fatal codes warn in strict:false, fatal boundaries remain error
+    expect(getRuntimeSeverity('UNUSED_IMPORT', false)).toBe('warn');
+    expect(getRuntimeSeverity('UNUSED_IMPORT', true)).toBe('error');
+    expect(getRuntimeSeverity('DOMAIN_BOUNDARY_VIOLATION', false)).toBe('error');
+    expect(getRuntimeSeverity('SHARED_SCOPE_VIOLATION', false)).toBe('error');
+    expect(getRuntimeSeverity('RELATIVE_BOUNDARY_VIOLATION', false)).toBe('error');
+  });
+
+  it('CFG-034: consuming a module via configured alias without imports[] triggers UNDECLARED_IMPORT in runtime and check', async () => {
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const usersDir = path.join(root, 'src', 'users');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nimport { UsersSvc } from '@usersAlias';\nModule('orders', { imports: [] });\nexport const u = UsersSvc;\n");
+    fs.writeFileSync(path.join(usersDir, 'index.ts'), "import { Module } from '@kerith/core';\nexport class UsersSvc {}\nModule('users', { exports: ['UsersSvc'] });\n");
+
+    const registry = createRegistry();
+    registry.registerModule('orders', { imports: [], exports: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders');
+    registry.registerModule('users', { imports: [], exports: ['UsersSvc'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
+    registry.registerAlias('@usersAlias', path.join(usersDir, 'index.ts'));
+
+    await expect(
+      runValidations({
+        cwd: root,
+        strict: false,
+        log: createLogger(() => {}, 'warn'),
+        registry,
+        config: {
+          strict: false,
+          resolvedAliases: new Map([['@usersAlias', path.join(usersDir, 'index.ts')]]),
+          nits: { mode: 'off' },
+        } as any,
+        allModules: registry.getAllModules(),
+        allProjectFiles: [path.join(ordersDir, 'index.ts'), path.join(usersDir, 'index.ts')],
+      } as any),
+    ).rejects.toMatchObject({ code: 'UNDECLARED_IMPORT' });
+
+    const graph: any = {
+      domains: [],
+      submodules: [],
+      modules: [
+        {
+          name: 'orders',
+          dirPath: ordersDir,
+          indexPath: path.join(ordersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: [],
+          actualImports: [{ specifier: '@usersAlias', file: path.join(ordersDir, 'index.ts'), line: 2 }],
+          internalIdentifiers: [],
+        },
+        {
+          name: 'users',
+          dirPath: usersDir,
+          indexPath: path.join(usersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: ['UsersSvc'],
+          actualImports: [],
+          internalIdentifiers: [],
+        },
+      ],
+    };
+
+    const checkViolations = detectViolations(graph, root, { '@usersAlias': './src/users/index.ts' });
+    expect(checkViolations.some((v) => v.type === 'undeclared-import' && v.module === 'orders')).toBe(true);
+  });
+
+  it('CFG-036 / CFG-044 / CFG-050 / CFG-051: rules accept false, circularDependency defaults true, and similarityThreshold validates [0,1] or adapts by module size', async () => {
+    const { DEFAULT_QUALITY_RULES, resolveQualityRules } = await import('../../src/config/rules.types.js');
+    const { computeAdaptiveSimilarityThreshold } = await import('../../src/nits/nits-reconciler.js');
+    const { loadKerithConfig } = await import('../../src/config/kerith-config.js');
+
+    // CFG-036 / CFG-044
+    expect(DEFAULT_QUALITY_RULES.circularDependency).toBe(true);
+    const disabled = resolveQualityRules({
+      maxModuleDepth: false,
+      fanOutThreshold: false,
+      fanInThreshold: false,
+      maxModuleFiles: false,
+      maxSubModulesPerModule: false,
+      unusedExports: false,
+      emptyModule: false,
+      circularDependency: false,
+    });
+    expect(disabled.circularDependency).toBe(false);
+    expect(disabled.maxModuleDepth).toBeNull();
+    expect(disabled.emptyModule).toBe(false);
+
+    // CFG-051: adaptive threshold by module size
+    expect(computeAdaptiveSimilarityThreshold(2)).toBe(0.9);
+    expect(computeAdaptiveSimilarityThreshold(4)).toBe(0.85);
+    expect(computeAdaptiveSimilarityThreshold(10)).toBe(0.8);
+
+    // CFG-050: invalid similarityThreshold warns and resets to undefined
+    const root = makeTmpDir();
+    fs.writeFileSync(
+      path.join(root, 'kerith.config.mjs'),
+      'export default { origin: "./src", nits: { similarityThreshold: 1.5 } };\n',
+    );
+    const warnings: string[] = [];
+    const cfg = await loadKerithConfig(root, (lvl, msg) => {
+      if (lvl === 'warn') warnings.push(msg);
+    });
+    expect(cfg.nits?.similarityThreshold).toBeUndefined();
+    expect(warnings.some((w) => w.includes('similarityThreshold'))).toBe(true);
+  });
 });

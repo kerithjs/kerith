@@ -314,6 +314,14 @@ export function checkCommand(): Command {
           }
         }
 
+        if (options.strict) {
+          for (const v of systemViolations) {
+            if (v.type === ViolationType.UNUSED_IMPORT) {
+              v.severity = 'error';
+            }
+          }
+        }
+
         // System violations → always exit 1.
         // Quality errors    → always exit 1 (e.g. CIRCULAR_DEPENDENCY).
         // Quality warnings  → exit 0 normally, exit 1 with --strict.

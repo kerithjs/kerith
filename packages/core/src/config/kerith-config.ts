@@ -260,6 +260,18 @@ export async function loadKerithConfig(
     }
   }
 
+  if (fileConfig.nits?.similarityThreshold !== undefined) {
+    const t = fileConfig.nits.similarityThreshold;
+    if (typeof t !== 'number' || Number.isNaN(t) || t < 0 || t > 1) {
+      logger(
+        'warn',
+        `[kerith] nits.similarityThreshold must be a number between 0.0 and 1.0. Falling back to adaptive threshold.`,
+        { _module: 'config' },
+      );
+      fileConfig.nits.similarityThreshold = undefined;
+    }
+  }
+
   // ── 3. Validate and resolve aliases ───────────────────────────────────────
   if (configPath) {
     assertNoDuplicateAliasesInConfigSource(configPath);

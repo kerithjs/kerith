@@ -161,6 +161,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'private-import': 'PRIVATE_IMPORT',
   'undeclared-import': 'UNDECLARED_IMPORT',
+  'unused-import': 'UNUSED_IMPORT',
   'circular-dependency': 'CIRCULAR_DEPENDENCY',
   'relative-boundary-violation': 'RELATIVE_BOUNDARY_VIOLATION',
   'domain-boundary-violation': 'DOMAIN_BOUNDARY_VIOLATION',

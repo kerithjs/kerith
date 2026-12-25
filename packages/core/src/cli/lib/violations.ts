@@ -21,6 +21,7 @@ import { readIndexExports } from './index-exports-reader.js';
 export const ViolationType = {
   PRIVATE_IMPORT: 'private-import',
   UNDECLARED_IMPORT: 'undeclared-import',
+  UNUSED_IMPORT: 'unused-import',
   CIRCULAR_DEPENDENCY: 'circular-dependency',
   RELATIVE_BOUNDARY_VIOLATION: 'relative-boundary-violation',
   DOMAIN_BOUNDARY_VIOLATION: 'domain-boundary-violation',
@@ -1011,7 +1012,19 @@ export function detectViolations(
     }
   }
 
+  // Track used declared imports per module (including SubModule children — AIE-179)
+  const usedImportsByModule = new Map<string, Set<string>>();
+  for (const mod of nodes) {
+    usedImportsByModule.set(buildModuleKey(mod.name, mod.domain), new Set());
+  }
+
   for (const node of allNodes) {
+    const ownerMod = 'parentModule' in node
+      ? nodes.find(m => m.name === node.parentModule && m.domain === node.domain)
+      : node;
+    const ownerUsedSet = ownerMod
+      ? usedImportsByModule.get(buildModuleKey(ownerMod.name, ownerMod.domain))
+      : undefined;
     const parentNode = 'parentModule' in node
       ? nodes.find(m => m.name === node.parentModule && m.domain === node.domain)
       : undefined;
@@ -1049,10 +1062,11 @@ export function detectViolations(
       const classified = classifyImportTarget(imp.specifier, classifierIndex);
       const isDeclaredFacade =
         classified.kind === 'domain-root' &&
-        node.declaredImports.includes(`@${classified.domain}`);
+        effectiveDeclaredImports.includes(`@${classified.domain}`);
       const isCrossDomain = !isDeclaredFacade && isCrossDomainImport(node.domain, classified);
 
       if (isDeclaredFacade && classified.kind === 'domain-root') {
+        ownerUsedSet?.add(`@${classified.domain}`);
         const targetDomainNode = (graph.domains ?? []).find((d) => d.name === classified.domain);
         const facadeExports = targetDomainNode?.declaredExports ?? [];
         if (targetDomainNode) {
@@ -1233,11 +1247,28 @@ export function detectViolations(
             targetDomain = resolvedCand.domain;
           }
         } else if (classified.kind === 'other') {
-          target = fallbackTarget;
+          const resolvedCfg = resolveSpecifierToPhysicalPath(
+            imp.specifier,
+            graph,
+            cwd,
+            resolvedConfigAliases,
+            node.domain,
+          );
+          const matchedMod = resolvedCfg
+            ? graph.modules.find((m) => isSameOrWithinDir(resolvedCfg, m.dirPath))
+            : undefined;
+          if (matchedMod) {
+            target = matchedMod.name;
+            targetDomain = matchedMod.domain;
+          } else {
+            target = fallbackTarget;
+          }
         }
 
         if (target && target !== node.name && target !== parentNode?.name) {
           const targetKey = buildModuleKey(target, targetDomain);
+          ownerUsedSet?.add(target);
+          ownerUsedSet?.add(targetKey);
           if (moduleKeys.has(targetKey)) {
             if (!effectiveDeclaredImports.includes(target) && !effectiveDeclaredImports.includes(targetKey)) {
               violations.push({
@@ -1277,6 +1308,24 @@ export function detectViolations(
             }
           }
         }
+      }
+    }
+  }
+
+  // 3b. UNUSED_IMPORT (AIE-179)
+  for (const mod of nodes) {
+    const usedSet = usedImportsByModule.get(buildModuleKey(mod.name, mod.domain)) ?? new Set<string>();
+    for (const declared of mod.declaredImports ?? []) {
+      if (mod.domain && declared === `@${mod.domain}`) continue;
+      if (!usedSet.has(declared)) {
+        violations.push({
+          type: ViolationType.UNUSED_IMPORT,
+          severity: getCheckSeverity(ViolationType.UNUSED_IMPORT),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares "${declared}" in imports[] but never imports from it.`,
+          suggestion: `Remove "${declared}" from imports[] in Module("${mod.name}") or import from it in a non-test file.`,
+        });
       }
     }
   }
