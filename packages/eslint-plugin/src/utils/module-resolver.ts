@@ -544,7 +544,9 @@ function findDomainDirByName(domainName: string, cwd: string, modulesDir?: strin
     modulesDir ? path.resolve(cwd, modulesDir) : null,
     path.resolve(cwd, 'src'),
     path.resolve(cwd),
-  ].filter((r): r is string => Boolean(r) && fs.existsSync(r));
+  ]
+    .filter((r): r is string => Boolean(r))
+    .filter((r) => fs.existsSync(r));
 
   for (const root of roots) {
     const direct = path.join(root, domainName);
