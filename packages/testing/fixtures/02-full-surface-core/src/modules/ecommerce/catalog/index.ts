@@ -6,4 +6,4 @@ Module('catalog', {
   exports: ['ProductsService']
 });
 
-export { ProductsService } from './products/products.service.js';
+export { ProductsService } from './submodules/products/products.service.js';

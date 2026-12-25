@@ -27,7 +27,7 @@
         "./src/modules/ecommerce/orders/index.ts"
       ],
       "@modules/products": [
-        "./src/modules/ecommerce/catalog/products/index.ts"
+        "./src/modules/ecommerce/catalog/submodules/products/index.ts"
       ],
       "@shared": [
         "./src/shared/index.ts"

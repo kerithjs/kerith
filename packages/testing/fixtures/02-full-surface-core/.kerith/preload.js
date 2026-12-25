@@ -16,8 +16,8 @@ const KERITH_PRELOAD_CONFIG = {
     '@ecommerce': resolve(__dirname, '../src/modules/ecommerce/index.ts'),
     '@shared': resolve(__dirname, '../src/shared/index.ts'),
     '@modules/health': resolve(__dirname, '../src/modules/health/index.ts'),
-    '@modules/catalog': resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'),
     '@modules/orders': resolve(__dirname, '../src/modules/ecommerce/orders/index.ts'),
+    '@modules/catalog': resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'),
   },
   contextual: {
     manualAliases: [],
@@ -26,8 +26,8 @@ const KERITH_PRELOAD_CONFIG = {
     ],
     modules: [
       { name: 'health', indexPath: resolve(__dirname, '../src/modules/health/index.ts'), dirPath: resolve(__dirname, '../src/modules/health') },
-      { name: 'catalog', domain: 'ecommerce', indexPath: resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'), dirPath: resolve(__dirname, '../src/modules/ecommerce/catalog') },
       { name: 'orders', domain: 'ecommerce', indexPath: resolve(__dirname, '../src/modules/ecommerce/orders/index.ts'), dirPath: resolve(__dirname, '../src/modules/ecommerce/orders') },
+      { name: 'catalog', domain: 'ecommerce', indexPath: resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'), dirPath: resolve(__dirname, '../src/modules/ecommerce/catalog') },
     ],
   },
   aliasTable: {},
