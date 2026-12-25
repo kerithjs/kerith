@@ -77,8 +77,9 @@ const rule: Rule.RuleModule = {
 
       if (specifier.startsWith('@') && configuredAliasTargets.size > 0) {
         for (const [aliasKey, absTarget] of configuredAliasTargets.entries()) {
-          if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
-          const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
+          const base = aliasKey.endsWith('/*') ? aliasKey.slice(0, -2) : aliasKey;
+          if (specifier !== base && !specifier.startsWith(`${base}/`)) continue;
+          const subpath = specifier === base ? '' : specifier.slice(base.length + 1);
           const resolved = subpath ? path.resolve(absTarget, subpath) : absTarget;
           const targetDomain = extractDomainFromSharedPath(resolved);
           if (targetDomain && fileDomain !== targetDomain) {

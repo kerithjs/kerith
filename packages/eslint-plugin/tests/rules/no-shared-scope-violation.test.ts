@@ -158,7 +158,7 @@ describe('no-shared-scope-violation rule', () => {
     fs.writeFileSync(path.join(shippingShared, 'secret.ts'), 'export const secret = 3;\n');
     fs.writeFileSync(
       path.join(tmpRoot, 'kerith.config.ts'),
-      "export default { aliases: { '@shipSecret': './src/shipping/_shared/secret.ts' } };\n",
+      "export default { aliases: { '@shipSecret': './src/shipping/_shared/secret.ts', '@src/*': './src/*' } };\n",
     );
 
     const invoiceFile = path.join(invoicesDir, 'service.ts');
@@ -187,6 +187,18 @@ describe('no-shared-scope-violation rule', () => {
         {
           code: "import { secret } from '@shipSecret';",
           filename: invoiceFile,
+          options: [{ projectRoot: tmpRoot }],
+          errors: [{ messageId: 'scopeViolation', data: { domain: 'shipping' } }],
+        },
+        {
+          code: "import { secret } from '@src/shipping/_shared/secret';",
+          filename: path.join(billingShared, 'helper.ts'),
+          options: [{ projectRoot: tmpRoot }],
+          errors: [{ messageId: 'scopeViolation', data: { domain: 'shipping' } }],
+        },
+        {
+          code: "import { secret } from '@src/shipping/_shared/secret';",
+          filename: path.join(tmpRoot, 'src', 'shared', 'helper.ts'),
           options: [{ projectRoot: tmpRoot }],
           errors: [{ messageId: 'scopeViolation', data: { domain: 'shipping' } }],
         },
