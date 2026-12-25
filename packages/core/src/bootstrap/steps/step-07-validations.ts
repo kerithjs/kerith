@@ -384,6 +384,19 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
         );
 
         for (const imp of actualImports) {
+          // SUB-055b: SubModule cannot import its parent module's index via @modules/<parent>
+          if (
+            currentSubMatch &&
+            imp.specifier === `@modules/${currentSubMatch.sub.parentModule}` &&
+            getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict) !== 'off'
+          ) {
+            reportBySeverity(
+              "RELATIVE_BOUNDARY_VIOLATION",
+              `SubModule "${currentSubMatch.sub.name}" cannot import parent module "${currentSubMatch.sub.parentModule}" via "${imp.specifier}" (PARENT_INDEX).`,
+              `File: ${path.normalize(file)}:${imp.line} — Import internal files of "${currentSubMatch.sub.parentModule}" via relative paths instead of its root index.`,
+            );
+          }
+
           // AIE-104 / AIE-106: Detect SUBMODULE_DIRECT_SIBLING via specifier or physical path
           if (
             currentSubMatch &&

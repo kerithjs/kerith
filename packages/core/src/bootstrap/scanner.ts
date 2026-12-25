@@ -307,6 +307,17 @@ export async function scanOrigin(
       continue;
     }
 
+    // R009: An index file cannot declare both Domain() and Module() simultaneously
+    const hasDomainCall = calls.some((c) => c.type === 'Domain');
+    const hasModuleCall = calls.some((c) => c.type === 'Module');
+    if (hasDomainCall && hasModuleCall) {
+      throw new KerithError(
+        'INVALID_DECLARATION',
+        `Index file "${indexPath}" cannot declare both Domain() and Module() simultaneously.`,
+        `Each folder must have a single boundary entity (either Domain() or Module()).`,
+      );
+    }
+
     const identifier = calls[0]; // First one in source order is the primary identity
     const dirPath = path.dirname(indexPath);
 
@@ -330,23 +341,6 @@ export async function scanOrigin(
           shared: stringArrayOption(identifier.options.shared),
           options: identifier.options,
         });
-
-        // Inline domain check (single pass): a Module() index file may also
-        // declare a Domain() in the same file. Register it here to avoid a
-        // second glob pass over the filesystem.
-        {
-          const domainCall = calls.find(c => c.type === 'Domain');
-          if (domainCall) {
-            if (!domains.some(d => d.name === domainCall.name && normalizePath(d.dirPath) === normalizePath(dirPath))) {
-              domains.push({
-                name: domainCall.name,
-                dirPath,
-                indexPath,
-                options: domainCall.options,
-              });
-            }
-          }
-        }
         break;
       }
       case 'SubModule':
@@ -440,6 +434,20 @@ export async function scanOrigin(
 
   const resolvedSubmodules: SubModuleScanEntry[] = [];
   for (const sub of submodules) {
+    const relFromOrigin = normalizePath(path.relative(absoluteOrigin, sub.dirPath));
+    const submodulesSegments = relFromOrigin.split('/').filter((seg) => seg === 'submodules').length;
+    const normSubDir = normalizePath(sub.dirPath);
+    const hasSubModuleAncestor = submodules.some(
+      (other) => other !== sub && normSubDir.startsWith(`${normalizePath(other.dirPath)}/`),
+    );
+    if (submodulesSegments > 1 || hasSubModuleAncestor) {
+      throw new KerithError(
+        'SUBMODULE_NESTED',
+        `SubModule "${sub.name}" cannot be nested inside another SubModule.`,
+        `Path "${sub.dirPath}" has an ancestor SubModule or multiple "submodules/" segments.`,
+      );
+    }
+
     const parentModule = inferParentModule(sub.indexPath, modules);
     if (!parentModule) {
       log?.(

@@ -81,6 +81,15 @@ export function Module(name: string, options: ModuleOptions = {}): void {
   const registry = getActiveRegistry();
   const normalizedDir = normalizePath(dirPath);
 
+  // R009: A folder/index cannot declare both Module() and Domain()
+  if (registry.getAllDomains().some((d) => normalizePath(d.path) === normalizedDir)) {
+    throw new KerithError(
+      'INVALID_DECLARATION',
+      `Module "${name}" cannot be declared in the same folder as an existing Domain().`,
+      `Path: ${dirPath}. A folder can only declare a single architectural boundary entity.`,
+    );
+  }
+
   // R087: A module name cannot collide with an existing domain name.
   if (registry.getAllDomains().some((d) => d.name === name)) {
     throw new KerithError(

@@ -60,12 +60,21 @@ const rule: Rule.RuleModule = {
 
     const normFile = normalizePath(path.resolve(cwd, filename));
     const normRoot = normalizePath(moduleRoot);
+    const parentModuleName = path.basename(moduleRoot);
     const submoduleMarker = '/submodules/';
     const subIdx = normFile.indexOf(submoduleMarker);
     const isInSubmodule = subIdx !== -1 && normFile.startsWith(`${normRoot}/`);
     const fileDir = path.dirname(path.resolve(cwd, filename));
 
     const checkSpecifier = (node: Rule.Node, specifier: string) => {
+      if (isInSubmodule && specifier === `@modules/${parentModuleName}`) {
+        context.report({
+          node,
+          messageId: 'relativeBoundary',
+          data: { specifier },
+        });
+        return;
+      }
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         return;
       }

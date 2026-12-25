@@ -3,7 +3,7 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import ts from 'typescript';
 import type { ModuleGraph } from './graph-builder.js';
-import { extractRelativeCrossModuleImports } from './import-scanner.js';
+import { extractAstImports, extractRelativeCrossModuleImports } from './import-scanner.js';
 import {
   buildClassifierIndexFromGraph,
   classifyImportTarget,
@@ -58,6 +58,7 @@ export const ViolationType = {
   ALIAS_INTO_MODULE: 'alias-into-module',
   CONFLICTING_ALIAS_NAME: 'conflicting-alias-name',
   ALIAS_NPM_COLLISION: 'alias-npm-collision',
+  SUBMODULE_STALE_IDENTITY: 'submodule-stale-identity',
 } as const;
 
 export type ViolationType = typeof ViolationType[keyof typeof ViolationType];
@@ -1137,6 +1138,21 @@ export function detectViolations(
         }
       }
 
+      // 1b. SUB-055b: SubModule cannot import its parent module's index via @modules/<parent>
+      if ('parentModule' in node && imp.specifier === `@modules/${node.parentModule}`) {
+        violations.push({
+          type: ViolationType.RELATIVE_BOUNDARY_VIOLATION,
+          severity: getCheckSeverity(ViolationType.RELATIVE_BOUNDARY_VIOLATION),
+          module: node.name,
+          domain: node.domain,
+          file: path.relative(cwd, imp.file).replace(/\\/g, '/'),
+          line: imp.line,
+          import: imp.specifier,
+          hint: `PARENT_INDEX: submodule "${node.name}" cannot import parent module "${node.parentModule}" via "${imp.specifier}". Import internal files via relative paths instead.`,
+        });
+        continue;
+      }
+
       // 2. SUBMODULE_DIRECT_SIBLING (AIE-106: specifier or physical path inside another submodules/ folder)
       if ('parentModule' in node) {
         let siblingLabel: string | null = null;
@@ -1330,6 +1346,22 @@ export function detectViolations(
     }
   }
 
+  // 3c. SUBMODULE_STALE_IDENTITY (SUB-072): warn on pre-existing .kerith identity file in SubModule
+  for (const subNode of subNodes) {
+    const staleShadowPath = path.join(subNode.dirPath, '.kerith');
+    if (fs.existsSync(staleShadowPath)) {
+      violations.push({
+        type: ViolationType.SUBMODULE_STALE_IDENTITY,
+        severity: getCheckSeverity(ViolationType.SUBMODULE_STALE_IDENTITY),
+        module: subNode.name,
+        domain: subNode.domain,
+        message: `SubModule "${subNode.name}" contains an obsolete ".kerith" identity file; SubModules share their parent module's identity.`,
+        suggestion: `Remove "${path.relative(cwd, staleShadowPath).replace(/\\/g, '/')}" to clean up stale SubModule identity.`,
+        location: { file: path.relative(cwd, staleShadowPath).replace(/\\/g, '/'), line: 1 },
+      });
+    }
+  }
+
   // 4. MODULE_SPACE_CONFLICT
   const nameToDomains = new Map<string, Set<string | undefined>>();
   for (const node of nodes) {
@@ -1348,6 +1380,86 @@ export function detectViolations(
         message: `Module space conflict: "${name}" exists in both flat space and domain space.`,
         suggestion: `Rename one of the modules. Cannot exist in both flat space and domain space.`,
       });
+    }
+  }
+
+  // 4b. R421: Code outside modules (e.g. src/server.ts) can only import modules via
+  //     @modules/<name> (if flat) or @<domain> (if inside a domain) — never private internals
+  //     or @modules/<domainModule>.
+  if (fs.existsSync(cwd)) {
+    const outsideFiles = fg.sync(['**/*.{ts,tsx,js,jsx,mts,mjs}'], {
+      cwd,
+      absolute: true,
+      onlyFiles: true,
+      ignore: ['**/node_modules/**', '**/dist/**', '**/*.d.ts', '**/*.test.*', '**/*.spec.*'],
+    });
+    const domainIndexSet = new Set((graph.domains ?? []).map((d) => normalizePath(path.resolve(d.indexPath))));
+    for (const filePath of outsideFiles) {
+      const normFile = normalizePath(path.resolve(filePath));
+      if (domainIndexSet.has(normFile)) continue;
+      if (/\/_?shared(?:\/|$)/.test(normFile)) continue;
+      const insideUnit =
+        nodes.some((m) => isSameOrWithinDir(normFile, m.dirPath)) ||
+        subNodes.some((s) => isSameOrWithinDir(normFile, s.dirPath));
+      if (insideUnit) continue;
+
+      const fileImports = extractAstImports(filePath);
+      const relFile = path.relative(cwd, filePath).replace(/\\/g, '/');
+      for (const imp of fileImports) {
+        if (imp.specifier.startsWith('./') || imp.specifier.startsWith('../')) {
+          const resolvedRel = path.resolve(path.dirname(filePath), imp.specifier);
+          const targetMod = nodes.find((m) => isSameOrWithinDir(resolvedRel, m.dirPath));
+          if (targetMod) {
+            const suggestedAlias = targetMod.domain ? `@${targetMod.domain}` : `@modules/${targetMod.name}`;
+            violations.push({
+              type: ViolationType.PRIVATE_IMPORT,
+              severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+              module: targetMod.name,
+              domain: targetMod.domain,
+              message: `Outside-module import "${imp.specifier}" targets module "${targetMod.name}" via relative path instead of public alias.`,
+              suggestion: `Import from "${suggestedAlias}" instead.`,
+              location: { file: relFile, line: imp.line },
+            });
+          }
+          continue;
+        }
+
+        const physCheck = checkPhysicalPrivateImport(
+          imp.specifier,
+          path.dirname(filePath),
+          undefined,
+          graph,
+          cwd,
+          resolvedConfigAliases,
+        );
+        if (physCheck?.isPrivate) {
+          violations.push({
+            type: ViolationType.PRIVATE_IMPORT,
+            severity: getCheckSeverity(ViolationType.PRIVATE_IMPORT),
+            module: relFile,
+            message: `Outside-module import "${imp.specifier}" accesses internal files instead of public index.`,
+            suggestion: `Import only the public index: "${physCheck.suggestion}".`,
+            location: { file: relFile, line: imp.line },
+          });
+          continue;
+        }
+
+        if (imp.specifier.startsWith('@modules/')) {
+          const modName = imp.specifier.slice('@modules/'.length).split('/')[0];
+          const targetMod = nodes.find((m) => m.name === modName);
+          if (targetMod?.domain) {
+            violations.push({
+              type: ViolationType.DOMAIN_BOUNDARY_VIOLATION,
+              severity: getCheckSeverity(ViolationType.DOMAIN_BOUNDARY_VIOLATION),
+              module: relFile,
+              domain: targetMod.domain,
+              message: `Outside-module code cannot import domain module "${modName}" directly via "${imp.specifier}".`,
+              suggestion: `Import from domain facade "@${targetMod.domain}" instead.`,
+              location: { file: relFile, line: imp.line },
+            });
+          }
+        }
+      }
     }
   }
 
@@ -1373,12 +1485,17 @@ export function detectCouplingWarnings(
   // O(n×m) but the module graph is small in practice.
   const fanInMap = new Map<string, string[]>();
   const fanOutMap = new Map<string, number>();
+  for (const domain of graph.domains ?? []) {
+    const facadeKey = `@${domain.name}`;
+    if (!fanInMap.has(facadeKey)) fanInMap.set(facadeKey, []);
+  }
   for (const node of nodes) {
     const nodeKey = buildModuleKey(node.name, node.domain);
     if (!fanInMap.has(nodeKey)) fanInMap.set(nodeKey, []);
     fanOutMap.set(nodeKey, node.declaredImports.length);
     for (const imp of node.declaredImports) {
-      const impKey = buildModuleKey(imp, node.domain);
+      // R345: Domain facade imports (@<domain>) count as fan-in on the domain facade, not internal modules
+      const impKey = imp.startsWith('@') ? imp : buildModuleKey(imp, node.domain);
       if (!fanInMap.has(impKey)) fanInMap.set(impKey, []);
       fanInMap.get(impKey)!.push(nodeKey);
     }
@@ -1386,6 +1503,21 @@ export function detectCouplingWarnings(
 
   const fanOutThreshold = config?.coupling?.fanOut?.threshold ?? Number.MAX_SAFE_INTEGER;
   const fanInThreshold  = config?.coupling?.fanIn?.threshold ?? Number.MAX_SAFE_INTEGER;
+
+  for (const domain of graph.domains ?? []) {
+    const facadeKey = `@${domain.name}`;
+    const consumers = fanInMap.get(facadeKey) ?? [];
+    if (consumers.length > fanInThreshold) {
+      warnings.push({
+        type: ViolationType.FAN_IN_HIGH,
+        severity: getCheckSeverity(ViolationType.FAN_IN_HIGH),
+        module: facadeKey,
+        domain: domain.name,
+        message: `High fan-in coupling: domain facade "${facadeKey}" is consumed by ${consumers.length} modules (threshold: ${fanInThreshold}).`,
+        suggestion: `Review consumers of "${facadeKey}" or split domain responsibilities.`,
+      } satisfies StandardViolation);
+    }
+  }
 
   for (const node of nodes) {
     const nodeKey = buildModuleKey(node.name, node.domain);

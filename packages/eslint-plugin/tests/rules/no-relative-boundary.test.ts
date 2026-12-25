@@ -54,6 +54,12 @@ tester.run('no-relative-boundary', rule, {
       options: [{ projectRoot: root }],
       errors: [{ messageId: 'relativeBoundary' }],
     },
+    {
+      code: "import '@modules/users';",
+      filename: path.join(subDir, 'profile.service.ts'),
+      options: [{ projectRoot: root }],
+      errors: [{ messageId: 'relativeBoundary' }],
+    },
   ],
 });
 

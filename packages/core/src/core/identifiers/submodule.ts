@@ -92,6 +92,16 @@ export function SubModule(name: string, options: SubModuleOptions = {}): void {
   const expectedSubmodulesRoot = parentModuleEntry
     ? normalizePath(path.join(parentModuleEntry.dirPath, 'submodules'))
     : '';
+  const relFromParent = parentModuleEntry
+    ? normalizePath(path.relative(parentModuleEntry.dirPath, dirPath))
+    : '';
+  if (relFromParent.split('/').filter((seg) => seg === 'submodules').length > 1) {
+    throw new KerithError(
+      'SUBMODULE_NESTED',
+      `SubModule '${name}' cannot contain nested SubModules`,
+      `Path: ${dirPath}`,
+    );
+  }
   if (path.basename(parentDir) !== 'submodules' || parentDir !== expectedSubmodulesRoot) {
     throw new KerithError(
       'SUBMODULE_OUTSIDE_FOLDER',

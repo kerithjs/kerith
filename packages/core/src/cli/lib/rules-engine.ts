@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { findCircularDependencies } from '../../core/utils/cycle-detector.js';
 import { buildModuleKey } from '../../core/registry.js';
 import { detectDepthViolations } from './depth-checker.js';
@@ -121,7 +122,52 @@ function runCircularDetector(graph: ModuleGraph): Violation[] {
     cycle,
   }));
 
-  return [...moduleViolations, ...domainViolations];
+  // SUB-056: Sibling SubModule cycles inside each parent module (via relative imports)
+  const subModuleViolations: StandardViolation[] = [];
+  const subsByParent = new Map<string, NonNullable<ModuleGraph['submodules']>>();
+  for (const sub of graph.submodules ?? []) {
+    const parentKey = buildModuleKey(sub.parentModule, sub.domain);
+    const list = subsByParent.get(parentKey) ?? [];
+    list.push(sub);
+    subsByParent.set(parentKey, list);
+  }
+
+  for (const siblings of subsByParent.values()) {
+    if (siblings.length < 2) continue;
+    const subDepMap = new Map<string, string[]>();
+    const siblingByName = new Map(siblings.map(s => [s.name, s]));
+
+    for (const sub of siblings) {
+      const targets = new Set<string>();
+      for (const imp of sub.actualImports ?? []) {
+        if (!imp.specifier.startsWith('./') && !imp.specifier.startsWith('../')) continue;
+        const resolved = path.resolve(path.dirname(imp.file), imp.specifier).replace(/\\/g, '/');
+        for (const candidate of siblings) {
+          if (candidate.name === sub.name) continue;
+          const candDir = path.resolve(candidate.dirPath).replace(/\\/g, '/');
+          if (resolved === candDir || resolved.startsWith(`${candDir}/`)) {
+            targets.add(candidate.name);
+          }
+        }
+      }
+      subDepMap.set(sub.name, [...targets]);
+    }
+
+    for (const cycle of findCircularDependencies(subDepMap)) {
+      const first = siblingByName.get(cycle[0]);
+      subModuleViolations.push({
+        type: ViolationType.CIRCULAR_DEPENDENCY,
+        severity: getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY),
+        module: cycle[0],
+        domain: first?.domain,
+        message: `Circular dependency detected between sibling submodules of "${first?.parentModule ?? 'unknown'}": ${cycle.join(' -> ')}`,
+        suggestion: 'Extract shared logic into the parent module or another internal file to break the cycle.',
+        cycle,
+      });
+    }
+  }
+
+  return [...moduleViolations, ...domainViolations, ...subModuleViolations];
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────

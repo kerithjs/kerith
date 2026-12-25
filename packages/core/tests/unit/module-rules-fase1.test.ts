@@ -2918,4 +2918,248 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
     });
   });
+
+  it('SUB-055 / SUB-055b: SubModule cannot import parent index via relative path or @modules/<parent> in runtime and check', async () => {
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const subDir = path.join(ordersDir, 'submodules', 'alpha');
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nexport const OrderRoot = 1;\nModule('orders');\n");
+    fs.writeFileSync(path.join(subDir, 'index.ts'), "import { OrderRoot } from '@modules/orders';\nexport const x = OrderRoot;\n");
+
+    const registry = createRegistry();
+    registry.registerModule('orders', { imports: [], exports: ['OrderRoot'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders');
+    registry.registerSubModule({ name: 'alpha', parentModule: 'orders', path: subDir, exports: [] });
+
+    await expect(
+      runValidations({
+        cwd: root,
+        strict: false,
+        log: createLogger(() => {}, 'warn'),
+        registry,
+        config: { strict: false, resolvedAliases: new Map(), nits: { mode: 'off' } } as any,
+        allModules: registry.getAllModules(),
+        allProjectFiles: [path.join(ordersDir, 'index.ts'), path.join(subDir, 'index.ts')],
+      } as any),
+    ).rejects.toMatchObject({ code: 'RELATIVE_BOUNDARY_VIOLATION' });
+
+    const graph: any = {
+      domains: [],
+      modules: [
+        {
+          name: 'orders',
+          dirPath: ordersDir,
+          indexPath: path.join(ordersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: ['OrderRoot'],
+          actualImports: [],
+          internalIdentifiers: [],
+        },
+      ],
+      submodules: [
+        {
+          name: 'alpha',
+          parentModule: 'orders',
+          dirPath: subDir,
+          indexPath: path.join(subDir, 'index.ts'),
+          declaredImports: [],
+          actualImports: [{ specifier: '@modules/orders', file: path.join(subDir, 'index.ts'), line: 1 }],
+          internalIdentifiers: [],
+        },
+      ],
+    };
+
+    const checkViolations = detectViolations(graph, root);
+    expect(checkViolations.some((v) => v.type === 'relative-boundary-violation' && v.module === 'alpha')).toBe(true);
+  });
+
+  it('SUB-056 / SUB-057: allows relative sibling imports without boundary error and detects sibling cycles as CIRCULAR_DEPENDENCY', async () => {
+    const { runQualityRules } = await import('../../src/cli/lib/rules-engine.js');
+    const { DEFAULT_QUALITY_RULES } = await import('../../src/config/rules.types.js');
+    const { detectRelativeBoundaryViolations } = await import('../../src/cli/lib/violations.js');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const alphaDir = path.join(ordersDir, 'submodules', 'alpha');
+    const betaDir = path.join(ordersDir, 'submodules', 'beta');
+    fs.mkdirSync(alphaDir, { recursive: true });
+    fs.mkdirSync(betaDir, { recursive: true });
+
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('orders');\n");
+    fs.writeFileSync(path.join(alphaDir, 'index.ts'), "import { SubModule } from '@kerith/core';\nimport { B } from '../beta/index.js';\nSubModule('alpha');\nexport const A = B;\n");
+    fs.writeFileSync(path.join(betaDir, 'index.ts'), "import { SubModule } from '@kerith/core';\nimport { A } from '../alpha/index.js';\nSubModule('beta');\nexport const B = A;\n");
+
+    const graph: any = {
+      domains: [],
+      modules: [
+        {
+          name: 'orders',
+          dirPath: ordersDir,
+          indexPath: path.join(ordersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: [],
+          actualImports: [],
+          internalIdentifiers: ['OrdersService'],
+        },
+      ],
+      submodules: [
+        {
+          name: 'alpha',
+          parentModule: 'orders',
+          dirPath: alphaDir,
+          indexPath: path.join(alphaDir, 'index.ts'),
+          declaredImports: [],
+          actualImports: [{ specifier: '../beta/index.js', file: path.join(alphaDir, 'index.ts'), line: 2 }],
+          internalIdentifiers: [],
+        },
+        {
+          name: 'beta',
+          parentModule: 'orders',
+          dirPath: betaDir,
+          indexPath: path.join(betaDir, 'index.ts'),
+          declaredImports: [],
+          actualImports: [{ specifier: '../alpha/index.js', file: path.join(betaDir, 'index.ts'), line: 2 }],
+          internalIdentifiers: [],
+        },
+      ],
+    };
+
+    // SUB-056: relative sibling imports stay inside parent module boundary
+    expect(detectRelativeBoundaryViolations(graph, root)).toHaveLength(0);
+
+    // SUB-056: sibling cycle produces CIRCULAR_DEPENDENCY in check rules engine
+    const quality = runQualityRules(graph, DEFAULT_QUALITY_RULES);
+    const circular = quality.filter((v) => v.type === 'circular-dependency');
+    expect(circular.length).toBeGreaterThanOrEqual(1);
+    expect(circular[0].severity).toBe('error');
+  });
+
+  it('SUB-059b: scanner checks full ancestor chain and throws SUBMODULE_NESTED for deeply nested submodules', async () => {
+    const { scanFromConfig } = await import('../../src/bootstrap/scanner.js');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const alphaDir = path.join(ordersDir, 'submodules', 'alpha');
+    const nestedDeepDir = path.join(alphaDir, 'nested', 'submodules', 'deep');
+    fs.mkdirSync(nestedDeepDir, { recursive: true });
+
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('orders');\n");
+    fs.writeFileSync(path.join(alphaDir, 'index.ts'), "import { SubModule } from '@kerith/core';\nSubModule('alpha');\n");
+    fs.writeFileSync(path.join(nestedDeepDir, 'index.ts'), "import { SubModule } from '@kerith/core';\nSubModule('deep');\n");
+
+    await expect(scanFromConfig({ origin: 'src' }, root)).rejects.toMatchObject({
+      code: 'SUBMODULE_NESTED',
+    });
+  });
+
+  it('SUB-072: check emits SUBMODULE_STALE_IDENTITY warning when a SubModule folder has a pre-existing .kerith file', () => {
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const alphaDir = path.join(ordersDir, 'submodules', 'alpha');
+    fs.mkdirSync(alphaDir, { recursive: true });
+    fs.writeFileSync(path.join(alphaDir, '.kerith'), '{"id":"mod_stale"}\n');
+
+    const graph: any = {
+      domains: [],
+      modules: [
+        {
+          name: 'orders',
+          dirPath: ordersDir,
+          indexPath: path.join(ordersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: [],
+          actualImports: [],
+          internalIdentifiers: [],
+        },
+      ],
+      submodules: [
+        {
+          name: 'alpha',
+          parentModule: 'orders',
+          dirPath: alphaDir,
+          indexPath: path.join(alphaDir, 'index.ts'),
+          declaredImports: [],
+          actualImports: [],
+          internalIdentifiers: [],
+        },
+      ],
+    };
+
+    const violations = detectViolations(graph, root);
+    const stale = violations.filter((v) => v.type === 'submodule-stale-identity');
+    expect(stale).toHaveLength(1);
+    expect(stale[0].severity).toBe('warn');
+    expect(stale[0].module).toBe('alpha');
+  });
+
+  it('R009 / R345 / R421: rejects Domain+Module in same index (INVALID_DECLARATION), counts @<domain> facade fan-in, and validates outside-module imports', async () => {
+    const { scanFromConfig } = await import('../../src/bootstrap/scanner.js');
+    const { detectCouplingWarnings } = await import('../../src/cli/lib/violations.js');
+
+    // R009: Domain() + Module() in same index throws INVALID_DECLARATION
+    const root = makeTmpDir();
+    const bothDir = path.join(root, 'src', 'billing');
+    fs.mkdirSync(bothDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(bothDir, 'index.ts'),
+      "import { Domain, Module } from '@kerith/core';\nDomain('billing');\nModule('billing');\n",
+    );
+    await expect(scanFromConfig({ origin: 'src' }, root)).rejects.toMatchObject({
+      code: 'INVALID_DECLARATION',
+    });
+
+    // R345: @<domain> facade counts toward domain facade fanInMap, not internal modules
+    const couplingGraph: any = {
+      domains: [{ name: 'billing', dirPath: '/app/src/billing', indexPath: '/app/src/billing/index.ts', declaredExports: ['Pay'] }],
+      submodules: [],
+      modules: [
+        { name: 'invoices', domain: 'billing', dirPath: '/app/src/billing/invoices', indexPath: '/app/src/billing/invoices/index.ts', declaredImports: [], declaredExports: ['Pay'], actualImports: [], internalIdentifiers: [] },
+        { name: 'orders', domain: 'shipping', dirPath: '/app/src/shipping/orders', indexPath: '/app/src/shipping/orders/index.ts', declaredImports: ['@billing'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+        { name: 'users', dirPath: '/app/src/users', indexPath: '/app/src/users/index.ts', declaredImports: ['@billing'], declaredExports: [], actualImports: [], internalIdentifiers: [] },
+      ],
+    };
+    const { fanInMap, warnings } = detectCouplingWarnings(couplingGraph, {
+      coupling: { fanOut: { threshold: 5 }, fanIn: { threshold: 1 } },
+    });
+    expect(fanInMap.get('@billing')).toEqual(['shipping/orders', 'users']);
+    expect(fanInMap.get('billing/invoices')).toEqual([]);
+    expect(warnings.some((w) => w.module === '@billing' && w.type === 'fan-in-high')).toBe(true);
+
+    // R421: outside-module code (src/server.ts) cannot bypass @<domain> or import module internals
+    const appRoot = makeTmpDir();
+    const billingDir = path.join(appRoot, 'src', 'billing');
+    const invDir = path.join(billingDir, 'invoices');
+    const flatDir = path.join(appRoot, 'src', 'health');
+    fs.mkdirSync(invDir, { recursive: true });
+    fs.mkdirSync(flatDir, { recursive: true });
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['Inv'] });\nexport { Inv } from '@modules/invoices';\n");
+    fs.writeFileSync(path.join(invDir, 'index.ts'), "import { Module } from '@kerith/core';\nexport const Inv = 1;\nModule('invoices', { exports: ['Inv'] });\n");
+    fs.writeFileSync(path.join(flatDir, 'index.ts'), "import { Module } from '@kerith/core';\nexport const ok = true;\nModule('health', { exports: ['ok'] });\n");
+    fs.writeFileSync(path.join(flatDir, 'internal.ts'), 'export const priv = 1;\n');
+    fs.writeFileSync(
+      path.join(appRoot, 'src', 'server.ts'),
+      [
+        "import { ok } from '@modules/health';",
+        "import { Inv } from '@modules/invoices';",
+        "import { priv } from './health/internal.js';",
+        "export const run = () => [ok, Inv, priv];",
+      ].join('\n'),
+    );
+
+    const r421Graph: any = {
+      domains: [{ name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: ['Inv'] }],
+      submodules: [],
+      modules: [
+        { name: 'invoices', domain: 'billing', dirPath: invDir, indexPath: path.join(invDir, 'index.ts'), declaredImports: [], declaredExports: ['Inv'], actualImports: [], internalIdentifiers: [] },
+        { name: 'health', dirPath: flatDir, indexPath: path.join(flatDir, 'index.ts'), declaredImports: [], declaredExports: ['ok'], actualImports: [], internalIdentifiers: [] },
+      ],
+    };
+    const r421Violations = detectViolations(r421Graph, appRoot);
+    expect(r421Violations.some((v) => v.type === 'domain-boundary-violation')).toBe(true);
+    expect(r421Violations.some((v) => v.type === 'private-import')).toBe(true);
+  });
 });

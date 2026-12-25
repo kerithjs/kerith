@@ -38,7 +38,8 @@ export type CheckOnlySeverityCode =
   | 'EXPORT_STAR_FORBIDDEN'
   | 'DOMAIN_SHARED_REEXPORT'
   | 'ALIAS_INTO_MODULE'
-  | 'ALIAS_NPM_COLLISION';
+  | 'ALIAS_NPM_COLLISION'
+  | 'SUBMODULE_STALE_IDENTITY';
 
 export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
 
@@ -75,6 +76,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   UNKNOWN_CONFIG_OPTION:          { normal: 'warn',  strict: 'warn',  check: 'warn'  },
   ORIGIN_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
   PARENT_MODULE_NOT_FOUND:        { normal: 'error', strict: 'error', check: 'error' },
+  INVALID_DECLARATION:            { normal: 'error', strict: 'error', check: 'error' },
   INVALID_DOMAIN_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
   INVALID_SUBMODULE_DECLARATION:  { normal: 'error', strict: 'error', check: 'error' },
   INVALID_MODULE_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
@@ -156,6 +158,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   INDEX_HYGIENE:                  { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
   ALIAS_INTO_MODULE:              { normal: 'off',   strict: 'off',   check: 'error' },
   ALIAS_NPM_COLLISION:            { normal: 'off',   strict: 'off',   check: 'warn'  },
+  SUBMODULE_STALE_IDENTITY:       { normal: 'off',   strict: 'off',   check: 'warn'  },
 };
 
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
@@ -196,6 +199,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'alias-into-module': 'ALIAS_INTO_MODULE',
   'conflicting-alias-name': 'CONFLICTING_ALIAS_NAME',
   'alias-npm-collision': 'ALIAS_NPM_COLLISION',
+  'submodule-stale-identity': 'SUBMODULE_STALE_IDENTITY',
 };
 
 export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
