@@ -147,7 +147,14 @@ export function Module(name: string, options: ModuleOptions = {}): void {
     const invalidImport = options.imports.find((entry) => {
       if (typeof entry !== 'string') return true;
       if (entry.trim() === '') return false;
-      if (entry === '@shared' || entry.startsWith('@shared/')) return false;
+      if (
+        entry === '@shared' ||
+        entry.startsWith('@shared/') ||
+        entry === '_shared' ||
+        /^@[a-z0-9-]+\/shared(?:\/.*)?$/.test(entry)
+      ) {
+        return false;
+      }
       return !SIMPLE_IMPORT_NAME_REGEX.test(entry) && !DOMAIN_FACADE_IMPORT_REGEX.test(entry);
     });
     if (invalidImport !== undefined) {

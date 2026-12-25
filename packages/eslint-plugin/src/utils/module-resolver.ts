@@ -143,9 +143,9 @@ export function getConfiguredAliasTargets(cwd: string = process.cwd()): Map<stri
 
     try {
       const content = fs.readFileSync(configPath, 'utf8');
-      for (const match of content.matchAll(/['"](@[a-zA-Z][a-zA-Z0-9-]*)['"]\s*:\s*['"]([^'"]+)['"]/g)) {
+      for (const match of content.matchAll(/['"](@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_*-]+)*)['"]\s*:\s*['"]([^'"]+)['"]/g)) {
         const aliasKey = match[1];
-        const rawTarget = match[2];
+        const rawTarget = match[2].replace(/[/\\]\*$/, '');
         const resolved = path.isAbsolute(rawTarget) ? rawTarget : path.resolve(cwd, rawTarget);
         targets.set(aliasKey, resolved);
       }
@@ -514,6 +514,185 @@ export function getModuleName(
   } catch (_e) {
     return null;
   }
+}
+
+function isWithinDir(candidatePath: string, dirPath: string): boolean {
+  const normCandidate = normalizePath(path.resolve(candidatePath));
+  const normDir = normalizePath(path.resolve(dirPath));
+  return normCandidate === normDir || normCandidate.startsWith(`${normDir}/`);
+}
+
+function isUnitIndexPath(candidatePath: string, unitDir: string): boolean {
+  const normCandidate = normalizePath(path.resolve(candidatePath)).replace(/\.(?:ts|tsx|js|jsx|mts|mjs|cjs)$/, '');
+  const normIndex = normalizePath(path.join(path.resolve(unitDir), 'index'));
+  return normCandidate === normIndex;
+}
+
+function hasDomainDeclaration(dir: string): string | null {
+  for (const ext of INDEX_EXTENSIONS) {
+    const indexPath = path.join(dir, `index${ext}`);
+    if (fs.existsSync(indexPath)) {
+      const call = extractIdentifierCall(indexPath, 'Domain');
+      if (call) return call.name;
+    }
+  }
+  return null;
+}
+
+function findDomainDirByName(domainName: string, cwd: string, modulesDir?: string): string | null {
+  const roots = [
+    modulesDir ? path.resolve(cwd, modulesDir) : null,
+    path.resolve(cwd, 'src'),
+    path.resolve(cwd),
+  ].filter((r): r is string => Boolean(r) && fs.existsSync(r));
+
+  for (const root of roots) {
+    const direct = path.join(root, domainName);
+    if (fs.existsSync(direct) && hasDomainDeclaration(direct) === domainName) {
+      return direct;
+    }
+  }
+  return null;
+}
+
+function findOwningUnit(
+  targetPath: string,
+  cwd: string,
+  modulesDir?: string,
+): { kind: 'module' | 'domain' | 'shared'; dir: string } | null {
+  // 1. Check module root (Module())
+  const modRoot = findModuleRoot(targetPath, cwd, modulesDir);
+  if (modRoot) {
+    return { kind: 'module', dir: modRoot };
+  }
+
+  // 2. Walk upward for _shared, shared, or Domain()
+  const resolvedCwd = path.resolve(cwd);
+  let dir = fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()
+    ? path.resolve(targetPath)
+    : path.dirname(path.resolve(targetPath));
+
+  while (dir.length >= resolvedCwd.length) {
+    const base = path.basename(dir);
+    if (base === '_shared' || base === 'shared') {
+      return { kind: 'shared', dir };
+    }
+    if (hasDomainDeclaration(dir)) {
+      return { kind: 'domain', dir };
+    }
+    if (dir === resolvedCwd) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  return null;
+}
+
+/**
+ * Resolves an `@`-prefixed specifier to its physical path (when a project tree
+ * is present on disk) and verifies whether it targets an internal file of
+ * another unit (module, domain, or shared) outside its public `index`.
+ */
+export function resolvePrivateImportByPhysicalPath(
+  specifier: string,
+  importerFilePath: string,
+  cwd: string = process.cwd(),
+  modulesDir?: string,
+): { isPrivate: boolean; resolvedPath?: string } | null {
+  if (!specifier.startsWith('@')) return null;
+
+  let resolvedTarget: string | null = null;
+
+  // 1. Configured aliases in kerith.config.* (longest base first)
+  const configuredAliases = getConfiguredAliasTargets(cwd);
+  let bestAlias: { base: string; target: string } | null = null;
+  for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+    const base = aliasKey.endsWith('/*') ? aliasKey.slice(0, -2) : aliasKey;
+    if (specifier === base || specifier.startsWith(`${base}/`)) {
+      if (!bestAlias || base.length > bestAlias.base.length) {
+        bestAlias = { base, target: absTarget };
+      }
+    }
+  }
+  if (bestAlias) {
+    const sub = specifier === bestAlias.base ? '' : specifier.slice(bestAlias.base.length + 1);
+    resolvedTarget = sub ? path.resolve(bestAlias.target, sub) : path.resolve(bestAlias.target);
+  }
+
+  // 2. @modules/<name>(/<subpath>)?
+  if (!resolvedTarget && specifier.startsWith('@modules/')) {
+    const rest = specifier.slice('@modules/'.length);
+    const slashIdx = rest.indexOf('/');
+    const modName = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+    const subPath = slashIdx === -1 ? '' : rest.slice(slashIdx + 1);
+    const modIndex = findIndexForModuleName(modName, cwd, modulesDir);
+    if (modIndex) {
+      const modDir = path.dirname(modIndex);
+      resolvedTarget = subPath ? path.resolve(modDir, subPath) : modIndex;
+    }
+  }
+
+  // 3. @shared(/<subpath>)?
+  if (!resolvedTarget && (specifier === '@shared' || specifier.startsWith('@shared/'))) {
+    const subPath = specifier === '@shared' ? '' : specifier.slice('@shared/'.length);
+    const srcShared = path.resolve(cwd, 'src', 'shared');
+    const rootShared = path.resolve(cwd, 'shared');
+    const sharedDir = fs.existsSync(srcShared) ? srcShared : fs.existsSync(rootShared) ? rootShared : null;
+    if (sharedDir) {
+      resolvedTarget = subPath ? path.resolve(sharedDir, subPath) : path.join(sharedDir, 'index');
+    }
+  }
+
+  // 4. @<domain>(/shared)?(/<subpath>)?
+  if (!resolvedTarget) {
+    const slashIdx = specifier.indexOf('/');
+    if (slashIdx > 1) {
+      const domainName = specifier.slice(1, slashIdx);
+      const rest = specifier.slice(slashIdx + 1);
+      const domainDir = findDomainDirByName(domainName, cwd, modulesDir);
+      if (domainDir) {
+        if (rest === 'shared') {
+          resolvedTarget = path.join(domainDir, '_shared', 'index');
+        } else if (rest.startsWith('shared/')) {
+          resolvedTarget = path.resolve(domainDir, '_shared', rest.slice('shared/'.length));
+        } else {
+          resolvedTarget = path.resolve(domainDir, rest);
+        }
+      }
+    }
+  }
+
+  if (!resolvedTarget) return null;
+
+  // Same-module imports are allowed
+  const importerModuleRoot = findModuleRoot(importerFilePath, cwd, modulesDir);
+  if (importerModuleRoot && isWithinDir(resolvedTarget, importerModuleRoot)) {
+    return { isPrivate: false, resolvedPath: resolvedTarget };
+  }
+
+  // Shared internals check (always private unless it's the shared index)
+  if (/\/_?shared(?:\/|$)/.test(normalizePath(resolvedTarget))) {
+    const sharedMatch = normalizePath(resolvedTarget).match(/^(.*\/_?shared)(?:\/(.*))?$/);
+    if (sharedMatch) {
+      const sharedDir = sharedMatch[1];
+      if (isUnitIndexPath(resolvedTarget, sharedDir)) {
+        return { isPrivate: false, resolvedPath: resolvedTarget };
+      }
+      return { isPrivate: true, resolvedPath: resolvedTarget };
+    }
+  }
+
+  const owningUnit = findOwningUnit(resolvedTarget, cwd, modulesDir);
+  if (!owningUnit) {
+    return { isPrivate: false, resolvedPath: resolvedTarget };
+  }
+
+  if (isUnitIndexPath(resolvedTarget, owningUnit.dir)) {
+    return { isPrivate: false, resolvedPath: resolvedTarget };
+  }
+
+  return { isPrivate: true, resolvedPath: resolvedTarget };
 }
 
 export function clearDomainCache() {

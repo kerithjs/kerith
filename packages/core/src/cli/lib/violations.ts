@@ -196,6 +196,155 @@ export function isAliasChannelSpecifier(specifier: string): boolean {
   return ALIAS_CHANNEL_PREFIXES.has(specifier.slice(1).split('/')[0]);
 }
 
+function isSameOrWithinDir(candidatePath: string, dirPath: string): boolean {
+  const normCandidate = normalizePath(path.resolve(candidatePath));
+  const normDir = normalizePath(path.resolve(dirPath));
+  return normCandidate === normDir || normCandidate.startsWith(`${normDir}/`);
+}
+
+function isAllowedUnitIndex(candidatePath: string, indexPath: string): boolean {
+  const normCandidate = normalizePath(path.resolve(candidatePath)).replace(/\.(?:ts|tsx|js|jsx|mts|mjs|cjs)$/, '');
+  const normIndex = normalizePath(path.resolve(indexPath)).replace(/\.(?:ts|tsx|js|jsx|mts|mjs|cjs)$/, '');
+  return normCandidate === normIndex;
+}
+
+function resolveSpecifierToPhysicalPath(
+  specifier: string,
+  graph: ModuleGraph,
+  cwd: string,
+  resolvedConfigAliases: Map<string, string>,
+  importerDomain?: string,
+): string | null {
+  // 1. Configured aliases (exact or prefix/wildcard)
+  let bestAliasMatch: { key: string; target: string } | null = null;
+  for (const [aliasKey, absTarget] of resolvedConfigAliases.entries()) {
+    const base = aliasKey.endsWith('/*') ? aliasKey.slice(0, -2) : aliasKey;
+    const cleanTarget = absTarget.replace(/[/\\]\*$/, '');
+    if (specifier === base || specifier.startsWith(`${base}/`)) {
+      if (!bestAliasMatch || base.length > bestAliasMatch.key.length) {
+        bestAliasMatch = { key: base, target: cleanTarget };
+      }
+    }
+  }
+  if (bestAliasMatch) {
+    const sub = specifier === bestAliasMatch.key ? '' : specifier.slice(bestAliasMatch.key.length + 1);
+    return sub ? path.resolve(bestAliasMatch.target, sub) : path.resolve(bestAliasMatch.target);
+  }
+
+  // 2. @modules/<name>/<subpath>
+  if (specifier.startsWith('@modules/')) {
+    const rest = specifier.slice('@modules/'.length);
+    const slashIdx = rest.indexOf('/');
+    if (slashIdx !== -1) {
+      const modName = rest.slice(0, slashIdx);
+      const subPath = rest.slice(slashIdx + 1);
+      const targetMod =
+        graph.modules.find((m) => m.name === modName && m.domain === importerDomain) ??
+        graph.modules.find((m) => m.name === modName && m.domain === undefined) ??
+        graph.modules.find((m) => m.name === modName);
+      if (targetMod) {
+        return path.resolve(targetMod.dirPath, subPath);
+      }
+    }
+  }
+
+  // 3. @<domain>/<subpath> (excluding @<domain>/shared handled by shared-checker)
+  if (specifier.startsWith('@')) {
+    const slashIdx = specifier.indexOf('/');
+    if (slashIdx > 1) {
+      const domainName = specifier.slice(1, slashIdx);
+      const subPath = specifier.slice(slashIdx + 1);
+      const targetDomain = (graph.domains ?? []).find((d) => d.name === domainName);
+      if (targetDomain && subPath !== 'shared' && !subPath.startsWith('shared/')) {
+        return path.resolve(targetDomain.dirPath, subPath);
+      }
+    }
+  }
+
+  // 4. @shared/<subpath>
+  if (specifier.startsWith('@shared/')) {
+    const subPath = specifier.slice('@shared/'.length);
+    const srcShared = path.resolve(cwd, 'src', 'shared');
+    const rootShared = path.resolve(cwd, 'shared');
+    const baseShared = fs.existsSync(srcShared) ? srcShared : rootShared;
+    return path.resolve(baseShared, subPath);
+  }
+
+  return null;
+}
+
+function checkPhysicalPrivateImport(
+  specifier: string,
+  importerDirPath: string,
+  importerDomain: string | undefined,
+  graph: ModuleGraph,
+  cwd: string,
+  resolvedConfigAliases: Map<string, string>,
+): { isPrivate: boolean; suggestion: string } | null {
+  const resolved = resolveSpecifierToPhysicalPath(
+    specifier,
+    graph,
+    cwd,
+    resolvedConfigAliases,
+    importerDomain,
+  );
+  if (!resolved) return null;
+
+  // Allow imports inside the importer's own directory
+  if (isSameOrWithinDir(resolved, importerDirPath)) {
+    return { isPrivate: false, suggestion: '' };
+  }
+
+  // Check against other modules
+  for (const mod of graph.modules) {
+    if (isSameOrWithinDir(resolved, mod.dirPath)) {
+      if (
+        isAllowedUnitIndex(resolved, mod.indexPath) ||
+        normalizePath(path.resolve(resolved)) === normalizePath(path.resolve(mod.dirPath))
+      ) {
+        return { isPrivate: false, suggestion: '' };
+      }
+      const suggestion =
+        mod.domain && mod.domain !== importerDomain
+          ? `@${mod.domain}`
+          : `@modules/${mod.name}`;
+      return { isPrivate: true, suggestion };
+    }
+  }
+
+  // Check against domains (excluding their modules/submodules already checked above)
+  for (const dom of graph.domains ?? []) {
+    if (isSameOrWithinDir(resolved, dom.dirPath)) {
+      const sharedDir = path.join(dom.dirPath, '_shared');
+      if (isSameOrWithinDir(resolved, sharedDir)) {
+        const sharedIndex = path.join(sharedDir, 'index.ts');
+        if (isAllowedUnitIndex(resolved, sharedIndex)) {
+          return { isPrivate: false, suggestion: '' };
+        }
+        return { isPrivate: true, suggestion: `@${dom.name}/shared` };
+      }
+      if (isAllowedUnitIndex(resolved, dom.indexPath)) {
+        return { isPrivate: false, suggestion: '' };
+      }
+      return { isPrivate: true, suggestion: `@${dom.name}` };
+    }
+  }
+
+  // Check against global shared
+  const srcShared = path.resolve(cwd, 'src', 'shared');
+  const rootShared = path.resolve(cwd, 'shared');
+  for (const sharedDir of [srcShared, rootShared]) {
+    if (fs.existsSync(sharedDir) && isSameOrWithinDir(resolved, sharedDir)) {
+      if (isAllowedUnitIndex(resolved, path.join(sharedDir, 'index.ts'))) {
+        return { isPrivate: false, suggestion: '' };
+      }
+      return { isPrivate: true, suggestion: '@shared' };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Heuristic to detect private imports and extract target module names.
  * Covers: @modules/name, @domain/module, @domain patterns.
@@ -1016,7 +1165,18 @@ export function detectViolations(
         });
       }
 
-      const { isPrivate, suggestion, target: fallbackTarget } = analyzeImport(imp.specifier);
+      const physicalCheck = checkPhysicalPrivateImport(
+        imp.specifier,
+        node.dirPath,
+        node.domain,
+        graph,
+        cwd,
+        resolvedConfigAliases,
+      );
+      const heuristic = analyzeImport(imp.specifier);
+      const isPrivate = physicalCheck ? physicalCheck.isPrivate : heuristic.isPrivate;
+      const suggestion = physicalCheck?.isPrivate ? physicalCheck.suggestion : heuristic.suggestion;
+      const fallbackTarget = heuristic.target;
 
       if (isPrivate) {
         violations.push({

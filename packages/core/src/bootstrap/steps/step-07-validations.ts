@@ -121,12 +121,21 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
+  const isSharedImportIdentifier = (entry: string): boolean =>
+    entry === '_shared' ||
+    entry === '@shared' ||
+    entry.startsWith('@shared/') ||
+    /^@[a-z0-9-]+\/shared(?:\/.*)?$/.test(entry);
+
   // Step 7.0 — Validate bare domain in imports[] (AIE-066) and missing imports
   const checkDomainInImports = getRuntimeSeverity("DOMAIN_IN_IMPORTS", isStrict) !== 'off';
   const checkMissingImport = getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off';
   if (checkDomainInImports || checkMissingImport) {
     for (const mod of allModules) {
       for (const importName of mod.imports) {
+        if (isSharedImportIdentifier(importName)) {
+          continue;
+        }
         if (mod.domain && importName === `@${mod.domain}`) {
           reportOwnDomainFacade(
             mod,
@@ -246,7 +255,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
 
     for (const importEntry of rawMod.imports) {
-      if (importEntry.startsWith("@shared")) {
+      if (isSharedImportIdentifier(importEntry)) {
         reportBySeverity(
           "SHARED_IN_IMPORTS",
           `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,

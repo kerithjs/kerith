@@ -2,9 +2,9 @@ import path from 'node:path';
 import type { Rule } from 'eslint';
 import {
   findModuleRoot,
-  getConfiguredAliasTargets,
   inferCrossModuleTarget,
   isRelativeBoundaryCrossing,
+  resolvePrivateImportByPhysicalPath,
 } from '../utils/module-resolver.js';
 
 interface RuleOptions {
@@ -71,6 +71,19 @@ const rule: Rule.RuleModule = {
         return;
       }
 
+      // AIE-085: Resolve physical target path and compare against unit exposure contract
+      const physicalCheck = resolvePrivateImportByPhysicalPath(specifier, filePath, cwd, modulesDir);
+      if (physicalCheck !== null) {
+        if (physicalCheck.isPrivate) {
+          context.report({
+            node,
+            messageId: 'noPrivateImport',
+            data: { path: specifier },
+          });
+        }
+        return;
+      }
+
       if (specifier.startsWith('@modules/')) {
         const parts = specifier.split('/');
         if (parts.length > 2) {
@@ -83,32 +96,14 @@ const rule: Rule.RuleModule = {
         return;
       }
 
-      // R302: @<domain>/shared/<subpath> is a private subpath import into domain shared
-      if (/^@[^/]+\/shared\/.+/.test(specifier)) {
+      // R284 / R302: @shared/<subpath> and @<domain>/shared/<subpath> are private subpath imports
+      if (/^@shared\/.+/.test(specifier) || /^@[^/]+\/shared\/.+/.test(specifier)) {
         context.report({
           node,
           messageId: 'noPrivateImport',
           data: { path: specifier },
         });
         return;
-      }
-
-      // SHD-066: Configured aliases targeting _shared internals bypass @<domain>/shared index
-      const configuredAliases = getConfiguredAliasTargets(cwd);
-      if (specifier.startsWith('@') && configuredAliases.size > 0) {
-        for (const [aliasKey, absTarget] of configuredAliases.entries()) {
-          if (specifier !== aliasKey && !specifier.startsWith(`${aliasKey}/`)) continue;
-          const subpath = specifier === aliasKey ? '' : specifier.slice(aliasKey.length + 1);
-          const resolved = (subpath ? path.resolve(absTarget, subpath) : absTarget).replace(/\\/g, '/');
-          if (/\/_shared(?:\/|$)/.test(resolved)) {
-            context.report({
-              node,
-              messageId: 'noPrivateImport',
-              data: { path: specifier },
-            });
-            return;
-          }
-        }
       }
     };
 

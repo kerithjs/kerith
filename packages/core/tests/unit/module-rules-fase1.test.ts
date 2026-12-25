@@ -2331,4 +2331,135 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(npmCollisions).toHaveLength(2);
     expect(npmCollisions.every(v => v.severity === 'warn')).toBe(true);
   });
+
+  it('AIE-063 / AIE-064 / AIE-065 / AIE-067: imports[] contract, domain/flat resolution, and SHARED_IN_IMPORTS', async () => {
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+
+    const registry = createRegistry();
+    registry.registerDomain({ name: 'billing', path: '/app/src/billing', exports: [] });
+    registry.registerModule(
+      'orders',
+      { exports: ['OrdersService'], imports: ['invoices', 'logger'] },
+      '/app/src/billing/orders',
+      '/app/src/billing/orders/index.ts',
+      'nits-orders',
+      'billing',
+    );
+    registry.registerModule(
+      'invoices',
+      { exports: ['InvoicesService'], imports: [] },
+      '/app/src/billing/invoices',
+      '/app/src/billing/invoices/index.ts',
+      'nits-invoices',
+      'billing',
+    );
+    registry.registerModule(
+      'logger',
+      { exports: ['Logger'], imports: ['@billing'] },
+      '/app/src/logger',
+      '/app/src/logger/index.ts',
+      'nits-logger',
+    );
+
+    // AIE-064: domain module resolves same-domain module first, then flat module
+    expect(registry.getModule('invoices', 'billing')?.domain).toBe('billing');
+    expect(registry.getModule('logger', 'billing')?.domain).toBeUndefined();
+
+    // AIE-065: flat module resolves flat modules and can declare @<domain> facade
+    expect(registry.getModule('logger', undefined)?.name).toBe('logger');
+    expect(registry.getModule('invoices', undefined)).toBeUndefined();
+
+    // AIE-067: @shared, @billing/shared, and _shared in imports[] throw SHARED_IN_IMPORTS in strict mode (before MISSING_IMPORT)
+    for (const badShared of ['@shared', '@billing/shared', '_shared']) {
+      const badRegistry = createRegistry();
+      badRegistry.registerDomain({ name: 'billing', path: '/app/src/billing', exports: [] });
+      badRegistry.registerModule(
+        'orders',
+        { exports: [], imports: [badShared] },
+        '/app/src/billing/orders',
+        '/app/src/billing/orders/index.ts',
+        'nits-orders',
+        'billing',
+      );
+
+      const warnings: string[] = [];
+      const logger = createLogger((lvl, msg) => {
+        if (lvl === 'warn') warnings.push(msg);
+      }, 'warn');
+
+      await expect(
+        runValidations({
+          cwd: '/app',
+          strict: true,
+          log: logger,
+          registry: badRegistry,
+          config: { strict: true, resolvedAliases: new Map(), nits: { mode: 'off' } } as any,
+          allModules: badRegistry.getAllModules(),
+          allProjectFiles: [],
+        } as any),
+      ).rejects.toMatchObject({ code: 'SHARED_IN_IMPORTS' });
+    }
+  });
+
+  it('AIE-083: check detects PRIVATE_IMPORT via physical path resolution for domain internals and configured aliases', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-aie083-'));
+    try {
+      fs.mkdirSync(path.join(tmpRoot, 'src', 'shared'), { recursive: true });
+      fs.mkdirSync(path.join(tmpRoot, 'src', 'billing', 'orders'), { recursive: true });
+      fs.mkdirSync(path.join(tmpRoot, 'src', 'users'), { recursive: true });
+      fs.writeFileSync(path.join(tmpRoot, 'src', 'shared', 'index.ts'), 'export const s = 1;\n');
+      fs.writeFileSync(path.join(tmpRoot, 'src', 'shared', 'secret.ts'), 'export const sec = 2;\n');
+
+      const graph: any = {
+        domains: [
+          {
+            name: 'billing',
+            dirPath: path.join(tmpRoot, 'src', 'billing'),
+            indexPath: path.join(tmpRoot, 'src', 'billing', 'index.ts'),
+            declaredExports: [],
+          },
+        ],
+        modules: [
+          {
+            name: 'orders',
+            domain: 'billing',
+            dirPath: path.join(tmpRoot, 'src', 'billing', 'orders'),
+            indexPath: path.join(tmpRoot, 'src', 'billing', 'orders', 'index.ts'),
+            declaredImports: [],
+            declaredExports: [],
+            actualImports: [],
+            internalIdentifiers: [],
+          },
+          {
+            name: 'users',
+            dirPath: path.join(tmpRoot, 'src', 'users'),
+            indexPath: path.join(tmpRoot, 'src', 'users', 'index.ts'),
+            declaredImports: ['@billing'],
+            declaredExports: [],
+            actualImports: [
+              // 2-segment domain internal import (segment-counting alone missed this)
+              { specifier: '@billing/internal', file: path.join(tmpRoot, 'src', 'users', 'svc.ts'), line: 1 },
+              // Configured wildcard alias resolving into global shared internal file
+              { specifier: '@app/shared/secret.ts', file: path.join(tmpRoot, 'src', 'users', 'svc.ts'), line: 2 },
+              // Configured alias resolving into orders private file
+              { specifier: '@ordersRepo', file: path.join(tmpRoot, 'src', 'users', 'svc.ts'), line: 3 },
+            ],
+            internalIdentifiers: [],
+          },
+        ],
+        submodules: [],
+      };
+
+      const violations = detectViolations(graph, tmpRoot, {
+        '@app/*': './src/*',
+        '@ordersRepo': './src/billing/orders/repo.ts',
+      });
+      const priv = violations.filter((v) => v.type === 'private-import');
+      expect(priv.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
