@@ -2577,4 +2577,63 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('AIE-134 / AIE-147 / AIE-151: runtime allows type-only exports in Module exports[] without EXPORT_MISMATCH while catching missing value exports', async () => {
+    const { runDynamicImports } = await import('../../src/bootstrap/steps/step-06-imports.js');
+    const { createRegistry } = await import('../../src/core/registry.js');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    fs.mkdirSync(ordersDir, { recursive: true });
+    const ordersIndex = path.join(ordersDir, 'index.ts');
+    fs.writeFileSync(
+      ordersIndex,
+      [
+        'export interface OrderDTO { id: string; }',
+        'export type OrderStatus = "open" | "closed";',
+        'export const createOrder = () => ({ id: "1" });',
+      ].join('\n'),
+    );
+
+    const registry = createRegistry();
+    registry.registerModule(
+      'orders',
+      { exports: ['OrderDTO', 'OrderStatus', 'createOrder'], imports: [] },
+      ordersDir,
+      ordersIndex,
+      'id_orders',
+    );
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry,
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [{ name: 'orders', dirPath: ordersDir, indexPath: ordersIndex }],
+      } as any),
+    ).resolves.toBeUndefined();
+
+    // Missing symbol that is neither runtime value nor static type still throws EXPORT_MISMATCH
+    const badRegistry = createRegistry();
+    badRegistry.registerModule(
+      'orders',
+      { exports: ['OrderDTO', 'NonExistentExport'], imports: [] },
+      ordersDir,
+      ordersIndex,
+      'id_orders',
+    );
+
+    await expect(
+      runDynamicImports({
+        cwd: root,
+        config: { strict: true, rules: { moduleLoadTimeout: 5000 } },
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        registry: badRegistry,
+        scanResult: { domains: [], modules: [], submodules: [], shared: [] },
+        resolvedModules: [{ name: 'orders', dirPath: ordersDir, indexPath: ordersIndex }],
+      } as any),
+    ).rejects.toMatchObject({ code: 'EXPORT_MISMATCH' });
+  });
 });

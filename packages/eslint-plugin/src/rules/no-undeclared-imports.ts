@@ -3,6 +3,7 @@ import {
   getActiveKerithAliases,
   getModuleImports,
   getModuleExportsByName,
+  getDomainExportsByName,
   isKerithAlias,
   getDomainFromFilePath,
 } from '../utils/module-resolver.js';
@@ -72,6 +73,40 @@ const rule: Rule.RuleModule = {
 
         if (ownDomainFacade && specifier === ownDomainFacade) {
           return;
+        }
+
+        // Domain facade consumption (@<domain>) — AIE-164 / AIE-165
+        if (/^@[a-z0-9-]+$/.test(specifier)) {
+          const domainName = specifier.slice(1);
+          const domainExports = getDomainExportsByName(domainName, { modulesDir, cwd });
+          if (domainExports !== null) {
+            if (!declaredImports.includes(specifier) && !declaredImports.includes(domainName)) {
+              context.report({
+                node: node as Rule.Node,
+                messageId: 'undeclaredDomainImport',
+                data: { target: specifier },
+              });
+              return;
+            }
+            if ((node as any).specifiers) {
+              for (const specifierNode of (node as any).specifiers) {
+                const importedName = specifierNode.type === 'ImportDefaultSpecifier'
+                  ? 'default'
+                  : specifierNode.type === 'ImportSpecifier'
+                    ? (specifierNode.imported?.name ?? specifierNode.imported?.value)
+                    : null;
+                if (typeof importedName !== 'string') continue;
+                if (!domainExports.includes(importedName)) {
+                  context.report({
+                    node: specifierNode as unknown as Rule.Node,
+                    messageId: 'undeclaredSymbol',
+                    data: { symbol: importedName, target: specifier },
+                  });
+                }
+              }
+            }
+            return;
+          }
         }
 
         if (!isKerithAlias(specifier, activeAliases)) {

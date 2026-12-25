@@ -427,6 +427,26 @@ function findIndexForModuleName(
   return walk(cwd, 0);
 }
 
+export function getDomainExportsByName(
+  domainName: string,
+  options?: { modulesDir?: string; cwd?: string },
+): string[] | null {
+  const cwd = options?.cwd ?? process.cwd();
+  const domainDir = findDomainDirByName(domainName, cwd, options?.modulesDir);
+  if (!domainDir) return null;
+
+  for (const ext of INDEX_EXTENSIONS) {
+    const indexPath = path.join(domainDir, `index${ext}`);
+    if (fs.existsSync(indexPath)) {
+      const call = extractIdentifierCall(indexPath, 'Domain');
+      if (call) {
+        return Array.isArray(call.options.exports) ? (call.options.exports as string[]) : [];
+      }
+    }
+  }
+  return null;
+}
+
 export function getModuleExportsByName(
   moduleName: string,
   options?: { modulesDir?: string; cwd?: string },

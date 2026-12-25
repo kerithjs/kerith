@@ -83,3 +83,72 @@ describe('file outside a Kerith module', () => {
     invalid: [],
   });
 });
+
+describe('domain facade imports[] and exports[] validation (AIE-164 / AIE-165)', () => {
+  it('validates @<domain> declaration and Domain().exports[] symbols on real filesystem', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    moduleResolver.clearAllResolverCaches();
+    vi.restoreAllMocks();
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-eslint-aie164-'));
+    try {
+      const billingDir = path.join(tmpRoot, 'src', 'billing');
+      const ordersDir = path.join(tmpRoot, 'src', 'orders');
+      const shippingDir = path.join(tmpRoot, 'src', 'shipping');
+      fs.mkdirSync(billingDir, { recursive: true });
+      fs.mkdirSync(ordersDir, { recursive: true });
+      fs.mkdirSync(shippingDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(billingDir, 'index.ts'),
+        "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\n",
+      );
+      fs.writeFileSync(
+        path.join(ordersDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('orders', { imports: ['@billing'] });\n",
+      );
+      fs.writeFileSync(
+        path.join(shippingDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('shipping', { imports: [] });\n",
+      );
+
+      const { Linter } = await import('eslint');
+      const linter = new Linter({ cwd: tmpRoot });
+      const config = {
+        files: ['**/*.ts'],
+        languageOptions: { parser: tsParser, ecmaVersion: 'latest' as const, sourceType: 'module' as const },
+        plugins: { kerith: { rules: { 'no-undeclared-imports': rule } } },
+        rules: { 'kerith/no-undeclared-imports': ['error', { projectRoot: tmpRoot }] },
+      };
+
+      const validRes = linter.verify(
+        "import { InvoiceService } from '@billing';",
+        config as any,
+        path.join(ordersDir, 'service.ts'),
+      );
+      expect(validRes).toHaveLength(0);
+
+      const undeclaredSymbolRes = linter.verify(
+        "import { SecretHelper } from '@billing';",
+        config as any,
+        path.join(ordersDir, 'service.ts'),
+      );
+      expect(undeclaredSymbolRes).toHaveLength(1);
+      expect(undeclaredSymbolRes[0].message).toContain('SecretHelper');
+
+      const undeclaredFacadeRes = linter.verify(
+        "import { InvoiceService } from '@billing';",
+        config as any,
+        path.join(shippingDir, 'service.ts'),
+      );
+      expect(undeclaredFacadeRes).toHaveLength(1);
+      expect(undeclaredFacadeRes[0].message).toContain('@billing');
+    } finally {
+      moduleResolver.clearAllResolverCaches();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+});

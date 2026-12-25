@@ -168,11 +168,15 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
     const actualExports = Object.keys(imported).filter(
       (key) => key !== "default",
     );
+    const staticTypeExports = fs.existsSync(mod.indexPath)
+      ? readIndexExports(mod.indexPath).typeOnlyNames
+      : [];
+    const actualAndTypeExports = new Set([...actualExports, ...staticTypeExports]);
     const declaredExports = registeredMod.exports || [];
 
     const exportMismatchSev = getRuntimeSeverity("EXPORT_MISMATCH", Boolean(config.strict));
     for (const declared of declaredExports) {
-      if (!actualExports.includes(declared)) {
+      if (!actualAndTypeExports.has(declared)) {
         if (exportMismatchSev === 'error') {
           throw new KerithError(
             "EXPORT_MISMATCH",
