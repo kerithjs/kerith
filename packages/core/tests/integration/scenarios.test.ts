@@ -1060,7 +1060,7 @@ describe("Integration Tests", () => {
           import { Module } from '{{SOURCE}}';
           Module('parent');
         `,
-          "src/modules/parent/child/index.ts": `
+          "src/modules/parent/submodules/child/index.ts": `
           import { SubModule } from '{{SOURCE}}';
           SubModule('child');
         `,

@@ -26,7 +26,7 @@ describe('SubModule()', () => {
   ) => {
     const billingDir = path.join(tmpDir, 'billing');
     const paymentsDir = path.join(billingDir, 'payments');
-    const trialDir = path.join(paymentsDir, 'trial');
+    const trialDir = path.join(paymentsDir, 'submodules', 'trial');
     fs.mkdirSync(trialDir, { recursive: true });
 
     fs.writeFileSync(
@@ -68,8 +68,8 @@ describe('SubModule()', () => {
   it('throws when nested inside another sub-module', async () => {
     const billingDir = path.join(tmpDir, 'billing');
     const paymentsDir = path.join(billingDir, 'payments');
-    const trialDir = path.join(paymentsDir, 'trial');
-    const nestedDir = path.join(trialDir, 'nested');
+    const trialDir = path.join(paymentsDir, 'submodules', 'trial');
+    const nestedDir = path.join(trialDir, 'submodules', 'nested');
     fs.mkdirSync(nestedDir, { recursive: true });
 
     fs.writeFileSync(

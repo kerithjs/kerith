@@ -59,6 +59,22 @@ export function assertValidDomainName(name: string): void {
   }
 }
 
+/**
+ * Validates that a SubModule name matches the canonical lowercase kebab-case
+ * format enforced by `create-submodule` (SUB-035).
+ */
+export function assertValidSubModuleName(name: string): void {
+  assertNotReservedName(name, 'Module');
+
+  if (!MODULE_NAME_REGEX.test(name)) {
+    throw new KerithError(
+      'INVALID_SUBMODULE_DECLARATION',
+      `Invalid submodule name "${name}". SubModule names must be lowercase and contain only letters, numbers, or hyphens.`,
+      `Rename the submodule folder and SubModule() call to match /^[a-z0-9-]+$/.`,
+    );
+  }
+}
+
 export function assertNameMatchesFolder(
   name: string,
   dirPath: string,

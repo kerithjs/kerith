@@ -11,7 +11,7 @@ import {
   type ModuleEntry,
 } from '../utils/domain-inference.js';
 import type { SubModuleOptions } from '../types/hierarchy.js';
-import { assertCalledFromIndex, assertNameMatchesFolder } from './validation.js';
+import { assertCalledFromIndex, assertNameMatchesFolder, assertValidSubModuleName } from './validation.js';
 
 function toDomainEntries(
   domains: { name: string; path: string }[],
@@ -34,15 +34,32 @@ export function SubModule(name: string, options: SubModuleOptions = {}): void {
     throw new TypeError(`SubModule name must be a string, received ${typeof name}`);
   }
 
+  if (options && typeof options === 'object') {
+    const rawOpts = options as Record<string, unknown>;
+    if ('imports' in rawOpts || 'exports' in rawOpts) {
+      throw new KerithError(
+        'INVALID_SUBMODULE_DECLARATION',
+        `SubModule("${name}") cannot declare "imports" or "exports"; only "description" is allowed.`,
+        `Remove "imports" / "exports" from SubModule("${name}"). Dependencies are inherited from the parent Module().`,
+      );
+    }
+  }
+
+  assertValidSubModuleName(name);
+
   const { filePath: indexPath, dirPath } = getModuleCallerInfo('SubModule()');
 
   assertNameMatchesFolder(name, dirPath, 'INVALID_SUBMODULE_DECLARATION', 'SubModule');
   assertCalledFromIndex(indexPath, 'INVALID_SUBMODULE_DECLARATION', 'SubModule');
 
   const registry = getActiveRegistry();
+  const normalizedDir = normalizePath(dirPath);
   const parentDir = normalizePath(path.dirname(dirPath));
 
-  if (registry.isSubModulePath(parentDir)) {
+  if (
+    registry.isSubModulePath(parentDir) ||
+    registry.getAllSubModules().some((s) => normalizedDir.startsWith(`${normalizePath(s.path)}/`))
+  ) {
     throw new KerithError(
       'SUBMODULE_NESTED',
       `SubModule '${name}' cannot contain nested SubModules`,
@@ -51,9 +68,9 @@ export function SubModule(name: string, options: SubModuleOptions = {}): void {
   }
 
   const domainEntries = toDomainEntries(registry.getAllDomains());
+  const registeredModules = registry.getAllModules();
   const moduleEntries = toModuleEntries(
-    registry
-      .getAllModules()
+    registeredModules
       .map((m) => {
         const raw = registry.getRawModule(m.name, m.domain);
         if (!raw) return null;
@@ -68,6 +85,18 @@ export function SubModule(name: string, options: SubModuleOptions = {}): void {
       'PARENT_MODULE_NOT_FOUND',
       `SubModule '${name}' has no parent module in the registry.`,
       `Register the parent module before calling SubModule(). Path: ${dirPath}`,
+    );
+  }
+
+  const parentModuleEntry = moduleEntries.find((m) => m.name === parentModule);
+  const expectedSubmodulesRoot = parentModuleEntry
+    ? normalizePath(path.join(parentModuleEntry.dirPath, 'submodules'))
+    : '';
+  if (path.basename(parentDir) !== 'submodules' || parentDir !== expectedSubmodulesRoot) {
+    throw new KerithError(
+      'SUBMODULE_OUTSIDE_FOLDER',
+      `SubModule "${name}" must live directly under "${parentModule}/submodules/${name}/".`,
+      `Move "${dirPath}" into "${parentModuleEntry?.dirPath ?? parentModule}/submodules/${name}".`,
     );
   }
 

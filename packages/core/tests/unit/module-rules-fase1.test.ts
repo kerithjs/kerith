@@ -2822,4 +2822,100 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(cfg.nits?.similarityThreshold).toBeUndefined();
     expect(warnings.some((w) => w.includes('similarityThreshold'))).toBe(true);
   });
+
+  it('R312 / R322 / R323 / R324: SubModule rejects imports/exports options, allows relative sibling imports, and warns SUBMODULE_DOMAIN_BYPASS', async () => {
+    const { SubModule } = await import('../../src/core/identifiers/submodule.js');
+    const { createRegistry, registryContext } = await import('../../src/core/registry.js');
+
+    const root = makeTmpDir();
+    const billingDir = path.join(root, 'src', 'billing');
+    const ordersDir = path.join(billingDir, 'orders');
+    const subAlphaDir = path.join(ordersDir, 'submodules', 'alpha');
+    const subBetaDir = path.join(ordersDir, 'submodules', 'beta');
+    fs.mkdirSync(subAlphaDir, { recursive: true });
+    fs.mkdirSync(subBetaDir, { recursive: true });
+
+    fs.writeFileSync(path.join(billingDir, 'index.ts'), "import { Domain } from '@kerith/core';\nDomain('billing');\n");
+    fs.writeFileSync(path.join(ordersDir, 'index.ts'), "import { Module } from '@kerith/core';\nModule('orders', { imports: [] });\n");
+    fs.writeFileSync(path.join(subAlphaDir, 'index.ts'), "import { Foo } from '../beta/helper.js';\nimport { Bar } from '@billing';\nexport const x = [Foo, Bar];\n");
+    fs.writeFileSync(path.join(subBetaDir, 'index.ts'), "export const b = 1;\n");
+    fs.writeFileSync(path.join(subBetaDir, 'helper.ts'), "export const Foo = 1;\n");
+
+    // R312: SubModule() rejects imports / exports
+    const r = createRegistry();
+    await registryContext.run(r, async () => {
+      expect(() => SubModule('alpha', { imports: ['users'] } as any)).toThrow(/cannot declare "imports" or "exports"/);
+      expect(() => SubModule('alpha', { exports: ['Foo'] } as any)).toThrow(/cannot declare "imports" or "exports"/);
+    });
+
+    // R322 / R323 / R324: relative sibling allowed in check, @<domain> warns SUBMODULE_DOMAIN_BYPASS without adding edge
+    const graph: any = {
+      domains: [{ name: 'billing', dirPath: billingDir, indexPath: path.join(billingDir, 'index.ts'), declaredExports: [] }],
+      modules: [
+        {
+          name: 'orders',
+          domain: 'billing',
+          dirPath: ordersDir,
+          indexPath: path.join(ordersDir, 'index.ts'),
+          declaredImports: [],
+          declaredExports: [],
+          actualImports: [],
+          internalIdentifiers: [],
+        },
+      ],
+      submodules: [
+        {
+          name: 'alpha',
+          parentModule: 'orders',
+          domain: 'billing',
+          dirPath: subAlphaDir,
+          indexPath: path.join(subAlphaDir, 'index.ts'),
+          declaredImports: [],
+          actualImports: [
+            { specifier: '../beta/helper.js', file: path.join(subAlphaDir, 'index.ts'), line: 1 },
+            { specifier: '@billing', file: path.join(subAlphaDir, 'index.ts'), line: 2 },
+          ],
+          internalIdentifiers: [],
+        },
+      ],
+    };
+
+    const violations = detectViolations(graph, root);
+    const bypass = violations.filter((v) => v.type === 'submodule-domain-bypass');
+    expect(bypass).toHaveLength(1);
+    expect(bypass[0].severity).toBe('warn');
+    expect(violations.some((v) => v.type === 'submodule-direct-sibling')).toBe(false);
+  });
+
+  it('SUB-007 / SUB-026 / SUB-035: SubModule rejects nested submodules, folders outside submodules/, and invalid names', async () => {
+    const { SubModule } = await import('../../src/core/identifiers/submodule.js');
+    const { createRegistry, registryContext } = await import('../../src/core/registry.js');
+    const { pathToFileURL } = await import('node:url');
+
+    const root = makeTmpDir();
+    const ordersDir = path.join(root, 'src', 'orders');
+    const outsideDir = path.join(ordersDir, 'outside');
+    const invalidNameDir = path.join(ordersDir, 'submodules', 'InvalidName');
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.mkdirSync(invalidNameDir, { recursive: true });
+
+    const coreIndexUrl = pathToFileURL(path.resolve(process.cwd(), 'src/index.ts')).href;
+    fs.writeFileSync(
+      path.join(outsideDir, 'index.ts'),
+      `import { SubModule } from '${coreIndexUrl}';\nSubModule('outside');\n`,
+    );
+
+    const r = createRegistry();
+    r.registerModule('orders', { imports: [], exports: [] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders');
+
+    await registryContext.run(r, async () => {
+      // SUB-035: invalid name format
+      expect(() => SubModule('InvalidName')).toThrow(/Invalid submodule name/);
+
+      // SUB-026: SubModule outside <module>/submodules/<name> throws SUBMODULE_OUTSIDE_FOLDER
+      await expect(
+        import(pathToFileURL(path.join(outsideDir, 'index.ts')).href + `?t=${Date.now()}`),
+      ).rejects.toMatchObject({ code: 'SUBMODULE_OUTSIDE_FOLDER' });
+    });
+  });
 });
