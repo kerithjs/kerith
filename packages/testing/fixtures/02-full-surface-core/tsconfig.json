@@ -17,44 +17,17 @@
       "@ecommerce": [
         "./src/modules/ecommerce/index.ts"
       ],
-      "@ecommerce/*": [
-        "./src/modules/ecommerce/*"
-      ],
       "@modules/catalog": [
         "./src/modules/ecommerce/catalog/index.ts"
-      ],
-      "@modules/catalog/*": [
-        "./src/modules/ecommerce/catalog/*"
-      ],
-      "@modules/ecommerce": [
-        "./src/modules/ecommerce/index.ts"
-      ],
-      "@modules/ecommerce/*": [
-        "./src/modules/ecommerce/*"
       ],
       "@modules/health": [
         "./src/modules/health/index.ts"
       ],
-      "@modules/health/*": [
-        "./src/modules/health/*"
-      ],
       "@modules/orders": [
         "./src/modules/ecommerce/orders/index.ts"
       ],
-      "@modules/orders/*": [
-        "./src/modules/ecommerce/orders/*"
-      ],
       "@modules/products": [
         "./src/modules/ecommerce/catalog/products/index.ts"
-      ],
-      "@modules/products/*": [
-        "./src/modules/ecommerce/catalog/products/*"
-      ],
-      "@modules/shared": [
-        "./src/shared/index.ts"
-      ],
-      "@modules/shared/*": [
-        "./src/shared/*"
       ],
       "@shared": [
         "./src/shared/index.ts"

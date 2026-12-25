@@ -1,4 +1,4 @@
 // @ts-ignore
-import moduleA from '@modules/module-a/index.js';
+import moduleA from '@modules/module-a';
 
 console.log(moduleA);

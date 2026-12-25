@@ -1,6 +1,6 @@
 import { Controller } from '@kerith/core';
 import { Router } from 'express';
-import { ProductsService } from '@modules/catalog/index.js';
+import { ProductsService } from '@modules/catalog';
 
 Controller('/orders');
 

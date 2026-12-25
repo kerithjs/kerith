@@ -13,11 +13,22 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@ecommerce': resolve(__dirname, '../src/modules/ecommerce'),
+    '@ecommerce': resolve(__dirname, '../src/modules/ecommerce/index.ts'),
     '@shared': resolve(__dirname, '../src/shared/index.ts'),
-    '@modules/health': resolve(__dirname, '../src/modules/health'),
-    '@modules/catalog': resolve(__dirname, '../src/modules/ecommerce/catalog'),
-    '@modules/orders': resolve(__dirname, '../src/modules/ecommerce/orders'),
+    '@modules/health': resolve(__dirname, '../src/modules/health/index.ts'),
+    '@modules/catalog': resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'),
+    '@modules/orders': resolve(__dirname, '../src/modules/ecommerce/orders/index.ts'),
+  },
+  contextual: {
+    manualAliases: [],
+    domains: [
+      { name: 'ecommerce', path: resolve(__dirname, '../src/modules/ecommerce') },
+    ],
+    modules: [
+      { name: 'health', indexPath: resolve(__dirname, '../src/modules/health/index.ts'), dirPath: resolve(__dirname, '../src/modules/health') },
+      { name: 'catalog', domain: 'ecommerce', indexPath: resolve(__dirname, '../src/modules/ecommerce/catalog/index.ts'), dirPath: resolve(__dirname, '../src/modules/ecommerce/catalog') },
+      { name: 'orders', domain: 'ecommerce', indexPath: resolve(__dirname, '../src/modules/ecommerce/orders/index.ts'), dirPath: resolve(__dirname, '../src/modules/ecommerce/orders') },
+    ],
   },
   aliasTable: {},
   preloaded: true,
@@ -27,7 +38,7 @@ const KERITH_PRELOAD_CONFIG = {
 globalThis.__KERITH_PRELOAD_CONFIG__ = KERITH_PRELOAD_CONFIG;
 
 // Create resolve hook with precomputed alias structures at top-level
-const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases);
+const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases, KERITH_PRELOAD_CONFIG.contextual);
 
 // Register the hook directly with registerHooks()
 registerHooks({
