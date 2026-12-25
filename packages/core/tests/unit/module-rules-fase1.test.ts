@@ -291,7 +291,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     fs.writeFileSync(usersFile, "import { OrderService } from '@billing';\nexport class UsersService {}\n");
 
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['OrderService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['OrderService'], registeredAt: new Date().toISOString() });
     registry.registerAlias('@billing', billingDir);
     registry.registerModule('orders', { exports: ['OrderService'] }, ordersDir, path.join(ordersDir, 'index.ts'), 'id_orders', 'billing');
     registry.registerModule('users', { imports: ['@billing'] }, usersDir, path.join(usersDir, 'index.ts'), 'id_users');
@@ -405,8 +405,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     );
 
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, registeredAt: new Date() });
-    registry.registerDomain({ name: 'auth', path: authDir, exports: ['AuthService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, registeredAt: new Date().toISOString() });
+    registry.registerDomain({ name: 'auth', path: authDir, exports: ['AuthService'], registeredAt: new Date().toISOString() });
     registry.registerAlias('@billing', billingDir);
     registry.registerAlias('@auth', authDir);
     registry.registerAlias('@modules', path.join(root, 'src', 'modules'));
@@ -1291,8 +1291,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     fs.writeFileSync(path.join(flatModDir, 'index.ts'), "export const AuthService = {};\n");
 
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['CartService', 'AuthService'], registeredAt: new Date() });
-    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['CartService', 'AuthService'], registeredAt: new Date().toISOString() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date().toISOString() });
     registry.registerModule('invoices', { imports: [], exports: ['InvoiceService'], shared: [] }, billingModDir, path.join(billingModDir, 'index.ts'), 'id_invoices', 'billing');
     registry.registerModule('cart', { imports: [], exports: ['CartService'], shared: [] }, ordersModDir, path.join(ordersModDir, 'index.ts'), 'id_cart', 'orders');
     registry.registerModule('auth', { imports: [], exports: ['AuthService'], shared: [] }, flatModDir, path.join(flatModDir, 'index.ts'), 'id_auth');
@@ -1415,8 +1415,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     );
 
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, exports: [], registeredAt: new Date() });
-    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: [], registeredAt: new Date().toISOString() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date().toISOString() });
     registry.registerAlias('@billing', billingDir);
     registry.registerAlias('@orders', ordersDir);
     registry.registerModule('invoices', { imports: [], exports: ['SecretHelper'], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
@@ -1577,7 +1577,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     );
 
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'InvoiceService'], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'InvoiceService'], registeredAt: new Date().toISOString() });
 
     await expect(
       runDynamicImports({
@@ -1596,7 +1596,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     ).resolves.toBeUndefined();
 
     const registryMissing = createRegistry();
-    registryMissing.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'MissingType'], registeredAt: new Date() });
+    registryMissing.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceDTO', 'MissingType'], registeredAt: new Date().toISOString() });
 
     await expect(
       runDynamicImports({
@@ -1645,8 +1645,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
 
     // DOM-112 / DOM-115: unauthorized module importing @billing fails in runtime even in non-strict mode
     const registry = createRegistry();
-    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceService'], registeredAt: new Date() });
-    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date() });
+    registry.registerDomain({ name: 'billing', path: billingDir, exports: ['InvoiceService'], registeredAt: new Date().toISOString() });
+    registry.registerDomain({ name: 'orders', path: ordersDir, exports: [], registeredAt: new Date().toISOString() });
     registry.registerAlias('@billing', billingDir);
     registry.registerAlias('@orders', ordersDir);
     registry.registerModule('invoices', { imports: [], exports: ['InvoiceService', 'SecretHelper'], shared: [] }, invoicesDir, path.join(invoicesDir, 'index.ts'), 'id_invoices', 'billing');
@@ -2244,6 +2244,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
 
     await runAliasActivation({
       cwd: root,
+      options: {},
       config: {
         resolveAliases: true,
         resolvedAliases: new Map(),
@@ -2458,6 +2459,120 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       });
       const priv = violations.filter((v) => v.type === 'private-import');
       expect(priv.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('AIE-104 / AIE-106 / AIE-111: SubModule inherits parent imports in check and warns SUBMODULE_DIRECT_SIBLING in runtime & check', async () => {
+    const { buildModuleGraph } = await import('../../src/cli/lib/graph-builder.js');
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-aie111-'));
+    try {
+      const ordersDir = path.join(tmpRoot, 'src', 'orders');
+      const subADir = path.join(ordersDir, 'submodules', 'alpha');
+      const subBDir = path.join(ordersDir, 'submodules', 'beta');
+      const usersDir = path.join(tmpRoot, 'src', 'users');
+
+      fs.mkdirSync(subADir, { recursive: true });
+      fs.mkdirSync(subBDir, { recursive: true });
+      fs.mkdirSync(usersDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(usersDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nexport class UsersSvc {}\nModule('users', { exports: ['UsersSvc'] });\n",
+      );
+      fs.writeFileSync(
+        path.join(ordersDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('orders', { imports: ['users'] });\n",
+      );
+      fs.writeFileSync(
+        path.join(subADir, 'index.ts'),
+        [
+          "import { SubModule } from '@kerith/core';",
+          "import { UsersSvc } from '@modules/users';",
+          "import { BetaSvc } from '@betaAlias';",
+          "SubModule('alpha');",
+          "export const use = () => [UsersSvc, BetaSvc];",
+        ].join('\n'),
+      );
+      fs.writeFileSync(
+        path.join(subBDir, 'index.ts'),
+        "import { SubModule } from '@kerith/core';\nexport class BetaSvc {}\nSubModule('beta');\n",
+      );
+
+      // AIE-111: buildModuleGraph + detectViolations inherits parent's imports: ['users']
+      const graph = await buildModuleGraph(
+        { origin: './src', aliases: { '@betaAlias': './src/orders/submodules/beta/index.ts' } } as any,
+        tmpRoot,
+      );
+      const subNode = graph.submodules.find((s) => s.name === 'alpha');
+      expect(subNode?.declaredImports).toEqual(['users']);
+
+      const checkViolations = detectViolations(graph, tmpRoot, {
+        '@betaAlias': './src/orders/submodules/beta/index.ts',
+      });
+      expect(checkViolations.filter((v) => v.type === 'undeclared-import')).toHaveLength(0);
+      expect(checkViolations.some((v) => v.type === 'submodule-direct-sibling')).toBe(true);
+
+      // AIE-104 / AIE-106: runtime warns SUBMODULE_DIRECT_SIBLING via physical alias resolution
+      const registry = createRegistry();
+      registry.registerModule(
+        'users',
+        { exports: ['UsersSvc'], imports: [] },
+        usersDir,
+        path.join(usersDir, 'index.ts'),
+        'nits-users',
+      );
+      registry.registerModule(
+        'orders',
+        { exports: [], imports: ['users'] },
+        ordersDir,
+        path.join(ordersDir, 'index.ts'),
+        'nits-orders',
+      );
+      registry.registerSubModule({
+        name: 'alpha',
+        parentModule: 'orders',
+        path: subADir,
+        exports: [],
+      });
+      registry.registerSubModule({
+        name: 'beta',
+        parentModule: 'orders',
+        path: subBDir,
+        exports: ['BetaSvc'],
+      });
+      registry.registerAlias('@betaAlias', path.join(subBDir, 'index.ts'));
+
+      const warnCodes: string[] = [];
+      const logger = createLogger((lvl, _msg, meta) => {
+        if (lvl === 'warn' && meta?.code) warnCodes.push(String(meta.code));
+      }, 'warn');
+
+      await runValidations({
+        cwd: tmpRoot,
+        strict: false,
+        log: logger,
+        registry,
+        config: {
+          strict: false,
+          resolvedAliases: new Map([['@betaAlias', path.join(subBDir, 'index.ts')]]),
+          nits: { mode: 'off' },
+        } as any,
+        allModules: registry.getAllModules(),
+        allProjectFiles: [
+          path.join(usersDir, 'index.ts'),
+          path.join(ordersDir, 'index.ts'),
+          path.join(subADir, 'index.ts'),
+          path.join(subBDir, 'index.ts'),
+        ],
+      } as any);
+
+      expect(warnCodes).toContain('SUBMODULE_DIRECT_SIBLING');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

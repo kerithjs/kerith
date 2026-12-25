@@ -141,7 +141,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
   PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
-  SUBMODULE_DIRECT_SIBLING:       { normal: 'off',   strict: 'off',   check: 'warn'  },
+  SUBMODULE_DIRECT_SIBLING:       { normal: 'warn',  strict: 'warn',  check: 'warn'  },
   SUBMODULE_DOMAIN_BYPASS:        { normal: 'warn',  strict: 'warn',  check: 'warn',  lint: 'warn'  },
   UNDECLARED_ALIAS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
   ALIAS_CYCLE:                    { normal: 'off',   strict: 'error', check: 'error' },
@@ -225,7 +225,7 @@ export function getSeverity(code: SeverityCode, context: SeverityContext): Sever
 
 /** Returns the runtime severity (`'error' | 'warn' | 'off'`) for a code given `strict` mode. */
 export function getRuntimeSeverity(
-  code: KerithErrorCode | 'UNDECLARED_EXPORT',
+  code: KerithErrorCode | 'UNDECLARED_EXPORT' | 'SUBMODULE_DIRECT_SIBLING',
   strict: boolean,
 ): SeverityLevel {
   return getSeverity(code, strict ? 'strict' : 'normal');

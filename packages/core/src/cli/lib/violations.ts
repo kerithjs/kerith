@@ -1012,9 +1012,16 @@ export function detectViolations(
   }
 
   for (const node of allNodes) {
+    const parentNode = 'parentModule' in node
+      ? nodes.find(m => m.name === node.parentModule && m.domain === node.domain)
+      : undefined;
+    const effectiveDeclaredImports = parentNode
+      ? Array.from(new Set([...(node.declaredImports ?? []), ...(parentNode.declaredImports ?? [])]))
+      : (node.declaredImports ?? []);
+
     if (
       node.domain &&
-      node.declaredImports?.includes(`@${node.domain}`) &&
+      effectiveDeclaredImports.includes(`@${node.domain}`) &&
       !node.actualImports.some(imp => imp.specifier === `@${node.domain}`)
     ) {
       violations.push({
@@ -1116,19 +1123,43 @@ export function detectViolations(
         }
       }
 
-      // 2. SUBMODULE_DIRECT_SIBLING
-      if (imp.specifier.includes('/submodules/')) {
-        const parts = imp.specifier.split('/submodules/');
-        const sibling = parts[1];
-        if ('parentModule' in node && sibling) {
-          const parentAlias = parts[0];
+      // 2. SUBMODULE_DIRECT_SIBLING (AIE-106: specifier or physical path inside another submodules/ folder)
+      if ('parentModule' in node) {
+        let siblingLabel: string | null = null;
+        let parentLabel = `@modules/${node.parentModule}`;
+        if (imp.specifier.includes('/submodules/')) {
+          const parts = imp.specifier.split('/submodules/');
+          if (parts[1]) {
+            parentLabel = parts[0];
+            siblingLabel = parts[1];
+          }
+        } else {
+          const resolvedForSub = resolveSpecifierToPhysicalPath(
+            imp.specifier,
+            graph,
+            cwd,
+            resolvedConfigAliases,
+            node.domain,
+          );
+          if (
+            resolvedForSub &&
+            !isSameOrWithinDir(resolvedForSub, node.dirPath) &&
+            /\/submodules\/([^/]+)/.test(normalizePath(resolvedForSub))
+          ) {
+            const match = normalizePath(resolvedForSub).match(/\/submodules\/([^/]+)/);
+            if (match?.[1]) {
+              siblingLabel = match[1];
+            }
+          }
+        }
+        if (siblingLabel) {
           violations.push({
             type: ViolationType.SUBMODULE_DIRECT_SIBLING,
             severity: getCheckSeverity(ViolationType.SUBMODULE_DIRECT_SIBLING),
             module: node.name,
             domain: node.domain,
-            message: `Direct sibling access: submodule "${node.name}" directly imports sibling submodule "${sibling}".`,
-            suggestion: `Access '${sibling}' through the parent module '${parentAlias}'`,
+            message: `Direct sibling access: submodule "${node.name}" directly imports sibling submodule "${siblingLabel}".`,
+            suggestion: `Access '${siblingLabel}' through the parent module '${parentLabel}'`,
             location: { file: imp.file, line: imp.line },
           });
         }
@@ -1205,10 +1236,10 @@ export function detectViolations(
           target = fallbackTarget;
         }
 
-        if (target && target !== node.name) {
+        if (target && target !== node.name && target !== parentNode?.name) {
           const targetKey = buildModuleKey(target, targetDomain);
           if (moduleKeys.has(targetKey)) {
-            if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
+            if (!effectiveDeclaredImports.includes(target) && !effectiveDeclaredImports.includes(targetKey)) {
               violations.push({
                 type: ViolationType.UNDECLARED_IMPORT,
                 severity: getCheckSeverity(ViolationType.UNDECLARED_IMPORT),
@@ -1220,7 +1251,7 @@ export function detectViolations(
               });
             }
 
-            if (!node.declaredImports.includes(target) && !node.declaredImports.includes(targetKey)) {
+            if (!effectiveDeclaredImports.includes(target) && !effectiveDeclaredImports.includes(targetKey)) {
               continue;
             }
 

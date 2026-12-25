@@ -148,13 +148,14 @@ export async function buildModuleGraph(config: KerithConfig, cwd: string): Promi
   for (let i = 0; i < scanResult.submodules.length; i++) {
     const sub = scanResult.submodules[i];
     const { actualImports, internalIdentifiers } = subNodeDataResults[i];
+    const parentNode = nodes.find(m => m.name === sub.parentModule && m.domain === sub.domain);
     subNodes.push({
       name: sub.name,
       dirPath: sub.dirPath,
       indexPath: sub.indexPath,
       parentModule: sub.parentModule,
       domain: sub.domain,
-      declaredImports: [], // SubModules do not declare imports
+      declaredImports: parentNode?.declaredImports ?? [], // AIE-111: SubModules inherit parent module imports[]
       actualImports,
       internalIdentifiers,
     });

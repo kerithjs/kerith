@@ -265,18 +265,18 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
+  const subModulesByPath = registry
+    .getAllSubModules()
+    .map((sub) => ({
+      sub,
+      normPath: normalizePath(sub.path),
+      parentPath: registry.getModule(sub.parentModule, sub.domain)?.path,
+    }))
+    .sort((a, b) => b.normPath.length - a.normPath.length);
+
   // Step 7.4 — Validate relative boundary violations (R225, R229)
   if (getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict) !== 'off') {
     const allSourceFiles = allProjectFiles.filter((f) => !f.endsWith(".cjs"));
-    const subModulesByPath = registry
-      .getAllSubModules()
-      .map((sub) => ({
-        sub,
-        normPath: normalizePath(sub.path),
-        parentPath: registry.getModule(sub.parentModule, sub.domain)?.path,
-      }))
-      .sort((a, b) => b.normPath.length - a.normPath.length);
-
     const groupedForRelative = groupFilesByModulePath(
       allSourceFiles,
       sortedModulePaths,
@@ -322,7 +322,8 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     getRuntimeSeverity("SHARED_SCOPE_VIOLATION", isStrict) !== 'off' ||
     getRuntimeSeverity("UNDECLARED_IMPORT", isStrict) !== 'off' ||
     getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off' ||
-    getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off';
+    getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off' ||
+    getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict) !== 'off';
   const domainEntries = registry.getAllDomains().map((d) => ({
     name: d.name,
     dirPath: d.path,
@@ -375,7 +376,53 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
       );
 
       for (const { file, actualImports } of allActualImports) {
+        const normFile = normalizePath(file);
+        const currentSubMatch = subModulesByPath.find(
+          (entry) =>
+            normFile === entry.normPath ||
+            normFile.startsWith(`${entry.normPath}/`),
+        );
+
         for (const imp of actualImports) {
+          // AIE-104 / AIE-106: Detect SUBMODULE_DIRECT_SIBLING via specifier or physical path
+          if (
+            currentSubMatch &&
+            getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict) !== 'off'
+          ) {
+            let siblingName: string | null = null;
+            if (imp.specifier.includes('/submodules/')) {
+              siblingName = imp.specifier.split('/submodules/')[1] || null;
+            } else if (imp.specifier.startsWith('@') && configuredAliases.size > 0) {
+              for (const [aliasKey, absTarget] of configuredAliases.entries()) {
+                const base = aliasKey.endsWith('/*') ? aliasKey.slice(0, -2) : aliasKey;
+                const cleanTarget = absTarget.replace(/[/\\]\*$/, '');
+                if (imp.specifier !== base && !imp.specifier.startsWith(`${base}/`)) continue;
+                const subpath = imp.specifier === base ? '' : imp.specifier.slice(base.length + 1);
+                const resolved = normalizePath(subpath ? path.resolve(cleanTarget, subpath) : cleanTarget);
+                if (
+                  resolved !== currentSubMatch.normPath &&
+                  !resolved.startsWith(`${currentSubMatch.normPath}/`)
+                ) {
+                  const subMatch = resolved.match(/\/submodules\/([^/]+)/);
+                  if (subMatch?.[1]) {
+                    siblingName = subMatch[1];
+                    break;
+                  }
+                }
+              }
+            }
+            if (siblingName) {
+              log.warn(
+                `Direct sibling access: submodule "${currentSubMatch.sub.name}" directly imports sibling submodule "${siblingName}".`,
+                {
+                  _module: "bootstrap",
+                  code: "SUBMODULE_DIRECT_SIBLING",
+                  details: `File: ${path.normalize(file)}:${imp.line} — Access '${siblingName}' through parent module "@modules/${currentSubMatch.sub.parentModule}" or via relative path.`,
+                },
+              );
+            }
+          }
+
           const classified = classifyImportTarget(imp.specifier, classifierIndex);
           const isDeclaredFacade =
             classified.kind === 'domain-root' &&
