@@ -1,7 +1,6 @@
 // src/index.ts
 import { setInfrastructureOptions } from './runtime/infrastructure-context.js'
 import { registerIdentifierMetadata } from '@kerith/core/extension'
-// @ts-ignore
 import { IDENTIFIER_CATALOG, getBindingPlugins } from '@kerith/identifiers'
 import { createApp as coreCreateApp, type CreateAppOptions, type KerithApp } from '@kerith/core'
 
@@ -85,7 +84,7 @@ export async function createApp(app: any, options: AppCreateAppOptions = {}): Pr
 // Re-export the full public surface.
 // Note: our explicit createApp export above overrides the one from @kerith/core.
 export * from '@kerith/core'
-// @ts-ignore
+// @ts-expect-error -- AliasIdentifierOptions and Logger are also exported from @kerith/core
 export * from '@kerith/identifiers'
 export type { IdentifierCategory, IdentifierMetadata } from '@kerith/core'
 

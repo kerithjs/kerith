@@ -42,6 +42,8 @@ export interface SharedEntry {
   alias: string;
   /** Absolute path to the shared directory. */
   path: string;
+  /** Absolute path to the resolved index file (when discovered by scanner). */
+  indexPath?: string;
   /** Present only for domain-scoped shared roots. */
   domain?: string;
 }

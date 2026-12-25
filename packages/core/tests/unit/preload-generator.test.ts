@@ -141,10 +141,9 @@ describe('Preload Generator (preload-generator.ts)', () => {
       // Generic fallback must still exist
       expect(output).toContain("'@modules':");
 
-      // Exact per-module entries must now be present — these are what the
-      // preload hook's exactAliasMap picks up (highest priority).
-      expect(output).toContain("'@modules/alpha': resolve(__dirname, '../src/alpha')");
-      expect(output).toContain("'@modules/beta': resolve(__dirname, '../src/beta')");
+      // Exact per-module entries must now be present — pointing to index.ts (AIE-013 / AIE-047).
+      expect(output).toContain("'@modules/alpha': resolve(__dirname, '../src/alpha/index.ts')");
+      expect(output).toContain("'@modules/beta': resolve(__dirname, '../src/beta/index.ts')");
     });
 
     it('emits exact @modules/<name> aliases for modules nested under src/modules/', async () => {
@@ -161,12 +160,12 @@ describe('Preload Generator (preload-generator.ts)', () => {
       const config = { ...mockConfig, origin: 'src' };
       const output = await generatePreloadFile(config, version, fakeCwd);
 
-      // Exact per-module entries must point to src/modules/<name>, NOT src/<name>
-      expect(output).toContain("'@modules/alpha': resolve(__dirname, '../src/modules/alpha')");
-      expect(output).toContain("'@modules/beta': resolve(__dirname, '../src/modules/beta')");
+      // Exact per-module entries must point to src/modules/<name>/index.ts, NOT src/<name>
+      expect(output).toContain("'@modules/alpha': resolve(__dirname, '../src/modules/alpha/index.ts')");
+      expect(output).toContain("'@modules/beta': resolve(__dirname, '../src/modules/beta/index.ts')");
 
       // Sanity: a wrong resolution (e.g. '../src/alpha') must NOT appear for @modules/alpha
-      expect(output).not.toContain("'@modules/alpha': resolve(__dirname, '../src/alpha')");
+      expect(output).not.toContain("'@modules/alpha': resolve(__dirname, '../src/alpha");
     });
 
     it('emits exact @modules/<name> aliases for modules inside a domain (src/<domain>/<name>)', async () => {
@@ -189,11 +188,11 @@ describe('Preload Generator (preload-generator.ts)', () => {
       const config = { ...mockConfig, origin: 'src' };
       const output = await generatePreloadFile(config, version, fakeCwd);
 
-      // Must resolve to the real domain-nested path
-      expect(output).toContain("'@modules/payments': resolve(__dirname, '../src/billing/payments')");
+      // Must resolve to the real domain-nested index path
+      expect(output).toContain("'@modules/payments': resolve(__dirname, '../src/billing/payments/index.ts')");
 
       // Must NOT resolve to the origin root (the old buggy behaviour)
-      expect(output).not.toContain("'@modules/payments': resolve(__dirname, '../src/payments')");
+      expect(output).not.toContain("'@modules/payments': resolve(__dirname, '../src/payments");
     });
 
     it('generic @modules fallback still present when modules list is empty', async () => {

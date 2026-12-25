@@ -1,5 +1,5 @@
 import express from 'express';
-import { Controller } from '../../../../../../src/index.js';
+import { Controller } from '@kerith/core';
 import { UsersService } from './users.service.js';
 import { validate } from '@middleware/validate.js';
 

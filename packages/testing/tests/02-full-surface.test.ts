@@ -33,7 +33,7 @@ function normalizeSnapshot(snapshot: RegistrySnapshot, type: 'global' | 'domain'
   };
   walk(clone);
 
-  // Strip volatile fields from the flat records array.
+  // Strip volatile fields from the flat records array and sort deterministically.
   if (Array.isArray(clone.records)) {
     for (const record of clone.records) {
       delete record.lastSeen;
@@ -41,6 +41,9 @@ function normalizeSnapshot(snapshot: RegistrySnapshot, type: 'global' | 'domain'
         delete record.createdAt;
       }
     }
+    clone.records.sort((a: any, b: any) =>
+      String(a.name ?? a.id ?? '').localeCompare(String(b.name ?? b.id ?? '')),
+    );
   }
 
   // Also strip from the raw modules dict (same data, different shape).
@@ -59,11 +62,18 @@ function normalizeSnapshot(snapshot: RegistrySnapshot, type: 'global' | 'domain'
 function assertIdsAndTimestamps(boot1: RegistrySnapshot, boot2: RegistrySnapshot, type: 'global' | 'domain') {
   const ids = new Set<string>();
 
-  expect(boot1.records.length).toBe(boot2.records.length);
+  const sortRecords = (records: any[]) =>
+    [...records].sort((a, b) =>
+      String(a.name ?? a.id ?? '').localeCompare(String(b.name ?? b.id ?? '')),
+    );
+  const records1 = sortRecords(boot1.records);
+  const records2 = sortRecords(boot2.records);
 
-  for (let i = 0; i < boot1.records.length; i++) {
-    const r1 = boot1.records[i];
-    const r2 = boot2.records[i];
+  expect(records1.length).toBe(records2.length);
+
+  for (let i = 0; i < records1.length; i++) {
+    const r1 = records1[i];
+    const r2 = records2[i];
 
     // Assert ID format (SubModules don't have IDs in DomainRegistry, they might have type instead, but wait, the typings: DomainSubModuleRecord has no id)
     if (r1.id) {

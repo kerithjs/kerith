@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadKerithConfig } from '../../src/config/kerith-config.js';
+import { loadConfig } from '../../src/core/config.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -82,6 +84,13 @@ describe('loadKerithConfig', () => {
   it('throws ALIAS_RESERVED when the config defines @shared', async () => {
     writeConfig(tmpDir, 'kerith.config.js', 'export default { aliases: { "@shared": "./custom" } };');
     await expect(loadKerithConfig(tmpDir)).rejects.toMatchObject({ code: 'ALIAS_RESERVED' });
+  });
+
+  it('AIE-027: throws ALIAS_RESERVED for @modules/*, @shared/*, and @<domain>/shared namespaces', async () => {
+    for (const reserved of ['@modules/*', '@shared/*', '@billing/shared', '@billing/shared/*']) {
+      writeConfig(tmpDir, 'kerith.config.js', `export default { aliases: { "${reserved}": "./custom" } };`);
+      await expect(loadKerithConfig(tmpDir)).rejects.toMatchObject({ code: 'ALIAS_RESERVED' });
+    }
   });
 
   // ── Missing target path (warn, don't throw) ────────────────────────────────
@@ -187,5 +196,56 @@ describe('loadKerithConfig', () => {
     expect(result.moduleLoadTimeoutMs).toBe(15000);
     expect(result.requirePreloader).toBe(true);
     expect(result.resolveAliases).toBe(false);
+  });
+
+  it('CFG-008: emits NON_STATIC_CONFIG warning for async/non-deterministic constructs', async () => {
+    const log = vi.fn();
+    writeConfig(
+      tmpDir,
+      'kerith.config.js',
+      'const seed = Math.random();\nexport default { prefix: `/v${seed}` };\n',
+    );
+    await loadKerithConfig(tmpDir, log);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('[NON_STATIC_CONFIG]'),
+      expect.any(Object),
+    );
+  });
+
+  it('CFG-009: emits UNKNOWN_CONFIG_OPTION warning for unrecognized root keys', async () => {
+    const log = vi.fn();
+    writeConfig(
+      tmpDir,
+      'kerith.config.js',
+      'export default { prefix: "/api", unknownRootKey: 123 };\n',
+    );
+    await loadKerithConfig(tmpDir, log);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('[UNKNOWN_CONFIG_OPTION]'),
+      expect.objectContaining({ option: 'unknownRootKey' }),
+    );
+  });
+
+  it('CFG-008 & CFG-009: loadConfig() routes warnings through defaultLogHandler when no custom logger is passed', async () => {
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: warnSpy,
+      error: vi.fn(),
+    } as any);
+
+    writeConfig(
+      tmpDir,
+      'kerith.config.js',
+      'const r = Math.random();\nexport default { prefix: `/v${r}`, unknownRootKey: true };\n',
+    );
+
+    await loadConfig();
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.any(Object), expect.stringContaining('[NON_STATIC_CONFIG]'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.any(Object), expect.stringContaining('[UNKNOWN_CONFIG_OPTION]'));
   });
 });

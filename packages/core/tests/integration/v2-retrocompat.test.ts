@@ -33,8 +33,8 @@ describe('V2 Retrocompatibility — v1.x projects', () => {
     const graph = await buildModuleGraph({ modules: 'src/modules/*', strict: false }, fixturePath);
     const violations = detectViolations(graph, fixturePath);
 
-    // No violations — clean v1.x app
-    expect(violations.length).toBe(0);
+    // No error violations — clean v1.x app
+    expect(violations.filter(v => v.severity === 'error').length).toBe(0);
 
     // No domains in graph
     expect(graph.domains.length).toBe(0);

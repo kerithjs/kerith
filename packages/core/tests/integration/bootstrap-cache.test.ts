@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApp } from "../../src/bootstrap/createApp.js";
+import { resetBootstrapGuard } from "../../src/bootstrap/steps/step-00-guard.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -212,6 +213,7 @@ describe("Bootstrap Cache Integration", () => {
   it("6.2.1-6.2.3 — El primer boot escribe shared[] correctamente en el cache", async () => {
     await runInTmpApp({
       "kerith.config.js": "export default { strict: true };",
+      "src/shared/index.ts": "export const a = 1;",
       "src/shared/utils.ts": "export const a = 1;",
       "src/modules/app/index.ts": `
         import { Module } from '{{SOURCE}}';
@@ -239,6 +241,7 @@ describe("Bootstrap Cache Integration", () => {
   it("6.2.4 — El segundo boot (cache hit) carga shared[] en el registry", async () => {
     await runInTmpApp({
       "kerith.config.js": "export default { strict: true };",
+      "src/shared/index.ts": "export const a = 1;",
       "src/shared/utils.ts": "export const a = 1;",
       "src/modules/app/index.ts": `
         import { Module } from '{{SOURCE}}';
@@ -293,6 +296,113 @@ describe("Bootstrap Cache Integration", () => {
       expect(sharedEntry).toBeDefined();
       expect(sharedEntry?.type).toBe('global');
       expect(normalizePath(sharedEntry?.path as string)).toBe(normalizePath(sharedPath));
+    });
+  });
+
+  it("SHG-060 / SHG-061: full cache hit detects created and deleted global shared folder between boots", async () => {
+    await runInTmpApp({
+      "kerith.config.js": "export default { strict: true };",
+      "src/modules/app/index.ts": `
+        import { Module } from '{{SOURCE}}';
+        Module('app');
+      `,
+    }, async (tmpDir, app) => {
+      // Boot 1: no shared/ folder
+      const boot1 = await createApp(app as any);
+      expect((boot1.registry as any).getShared('@shared')).toBeUndefined();
+      expect((boot1.registry as any).resolveAlias('@shared')).toBeUndefined();
+      resetBootstrapGuard();
+
+      // Create src/shared/index.ts between boots (no module files changed -> full cache hit)
+      const sharedDir = path.join(tmpDir, "src", "shared");
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.writeFileSync(path.join(sharedDir, "index.ts"), "export const v = 1;\n");
+
+      const boot2 = await createApp(makeMockApp() as any);
+      expect((boot2.registry as any).getShared('@shared')).toBeDefined();
+      expect((boot2.registry as any).resolveAlias('@shared')).toBe(path.join(sharedDir, "index.ts"));
+      resetBootstrapGuard();
+
+      // Delete src/shared/ between boots (full cache hit)
+      fs.rmSync(sharedDir, { recursive: true, force: true });
+
+      const boot3 = await createApp(makeMockApp() as any);
+      expect((boot3.registry as any).getShared('@shared')).toBeUndefined();
+      expect((boot3.registry as any).resolveAlias('@shared')).toBeUndefined();
+      resetBootstrapGuard();
+    });
+  });
+
+  it("SHG-062: strict boot with valid cache throws UNDECLARED_SHARED if global shared disappears while modules declare @shared", async () => {
+    await runInTmpApp({
+      "kerith.config.js": "export default { strict: true };",
+      "src/shared/index.ts": "export const v = 1;",
+      "src/modules/app/index.ts": `
+        import { Module } from '{{SOURCE}}';
+        Module('app', { shared: ['@shared'] });
+      `,
+    }, async (tmpDir, app) => {
+      // Boot 1: succeeds and writes cache
+      const boot1 = await createApp(app as any);
+      expect((boot1.registry as any).getShared('@shared')).toBeDefined();
+      resetBootstrapGuard();
+
+      // Delete src/shared/ while app still declares shared: ['@shared']
+      fs.rmSync(path.join(tmpDir, "src", "shared"), { recursive: true, force: true });
+
+      // Boot 2 (strict + cache hit): must fail with UNDECLARED_SHARED
+      await expect(createApp(makeMockApp() as any)).rejects.toMatchObject({
+        code: "UNDECLARED_SHARED",
+      });
+      resetBootstrapGuard();
+    });
+  });
+
+  it("SHD-060 / SHD-061: cache rescans domain when _shared is created/deleted and populates derived shared metadata in domain registry", async () => {
+    await runInTmpApp({
+      "kerith.config.js": "export default { strict: true };",
+      "src/billing/index.ts": `
+        import { Domain } from '{{SOURCE}}';
+        Domain('billing');
+      `,
+      "src/billing/orders/index.ts": `
+        import { Module } from '{{SOURCE}}';
+        Module('orders');
+      `,
+    }, async (tmpDir, app) => {
+      // Boot 1: no _shared yet
+      const boot1 = await createApp(app as any);
+      expect((boot1.registry as any).getShared('@billing/shared')).toBeUndefined();
+      const { loadDomainRegistry } = await import("../../src/nits/domain-store.js");
+      const domReg1 = await loadDomainRegistry(path.join(tmpDir, "src", "billing"));
+      expect(domReg1?.shared).toMatchObject({
+        alias: '@billing/shared',
+        exists: false,
+      });
+      resetBootstrapGuard();
+
+      // Create src/billing/_shared/index.ts between boots
+      const billingShared = path.join(tmpDir, "src", "billing", "_shared");
+      fs.mkdirSync(billingShared, { recursive: true });
+      fs.writeFileSync(path.join(billingShared, "index.ts"), "export const tax = 0.21;\n");
+
+      const boot2 = await createApp(makeMockApp() as any);
+      expect((boot2.registry as any).getShared('@billing/shared')).toBeDefined();
+      expect((boot2.registry as any).resolveAlias('@billing/shared')).toBe(path.join(billingShared, "index.ts"));
+      const domReg2 = await loadDomainRegistry(path.join(tmpDir, "src", "billing"));
+      expect(domReg2?.shared).toMatchObject({
+        alias: '@billing/shared',
+        exists: true,
+      });
+      resetBootstrapGuard();
+
+      // Delete src/billing/_shared between boots
+      fs.rmSync(billingShared, { recursive: true, force: true });
+
+      const boot3 = await createApp(makeMockApp() as any);
+      expect((boot3.registry as any).getShared('@billing/shared')).toBeUndefined();
+      expect((boot3.registry as any).resolveAlias('@billing/shared')).toBeUndefined();
+      resetBootstrapGuard();
     });
   });
 });

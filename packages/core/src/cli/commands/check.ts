@@ -11,6 +11,7 @@ import {
   isHardViolation,
   type StandardViolation,
 } from '../lib/violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import { runQualityRules } from '../lib/rules-engine.js';
 import { printCheckReport, AYU, type CheckReportData } from '../lib/check-reporter.js';
 import { loadNitsRegistry, saveNitsRegistry, initNitsRegistry, inferProjectName, scanShadowFiles } from '../../nits/nits-store.js';
@@ -62,9 +63,10 @@ export function aliasScanErrorToViolation(err: unknown): StandardViolation {
       ? (err as { details?: string }).details
       : undefined;
 
+  const type = isCycle ? ViolationType.ALIAS_CYCLE : ViolationType.ALIAS_SCAN_ERROR;
   const violation: StandardViolation = {
-    type: isCycle ? ViolationType.ALIAS_CYCLE : ViolationType.ALIAS_SCAN_ERROR,
-    severity: 'error',
+    type,
+    severity: getCheckSeverity(type),
     module: '',
     message,
     suggestion: details
@@ -225,15 +227,27 @@ export function checkCommand(): Command {
 
         // Build registry for shared checking
         const registry = createRegistry();
-        const scanResult = await scanFromConfig(config, cwd);
+        const scanResult = await scanFromConfig({ ...config, strict: false }, cwd);
         registryContext.run(registry, () => {
           registerEntitiesFromScan(registry, scanResult);
         });
 
-        let systemViolations = detectViolations(graph, cwd);
-        
+        let systemViolations = detectViolations(graph, cwd, config.aliases);
+
+        const globalSharedDirHint = config.origin
+          ? path.resolve(cwd, config.origin, 'shared')
+          : config.modules
+            ? path.resolve(cwd, path.dirname(config.modules.split('*')[0].replace(/\/$/, '')) || '.', 'shared')
+            : undefined;
+
         // Add shared access violations (system level)
-        const sharedViolations = await checkSharedAccess(graph, registry, cwd);
+        const sharedViolations = await checkSharedAccess(
+          graph,
+          registry,
+          cwd,
+          config.aliases,
+          globalSharedDirHint,
+        );
         systemViolations = [...systemViolations, ...sharedViolations];
 
         // Add alias-channel violations (Fase 3 / 7.1). When `resolveAliases`
@@ -300,11 +314,21 @@ export function checkCommand(): Command {
           }
         }
 
+        if (options.strict) {
+          for (const v of systemViolations) {
+            if (v.type === ViolationType.UNUSED_IMPORT) {
+              v.severity = 'error';
+            }
+          }
+        }
+
         // System violations → always exit 1.
+        // Quality errors    → always exit 1 (e.g. CIRCULAR_DEPENDENCY).
         // Quality warnings  → exit 0 normally, exit 1 with --strict.
         const hasSystemErrors = systemViolations.some(v => isHardViolation(v));
+        const hasQualityErrors = qualityWarnings.some(v => isHardViolation(v));
         const hasQualityIssues = qualityWarnings.length > 0;
-        const hasBlockingViolations = hasSystemErrors || (options.strict && hasQualityIssues);
+        const hasBlockingViolations = hasSystemErrors || hasQualityErrors || (options.strict && hasQualityIssues);
 
         if (options.format === 'json') {
           const couplingJson: Record<string, { fanOut: number; fanIn: number }> = {};

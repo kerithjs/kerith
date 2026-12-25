@@ -1,5 +1,6 @@
 import fg from 'fast-glob';
 import { ViolationType, type Violation } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 
 /** Minimal shape required — satisfied by both ModuleScanEntry and ModuleNode. */
@@ -14,7 +15,7 @@ export function getModuleDepth(moduleDirPath: string): number {
     const files = fg.sync('**/*.{ts,js,mts,mjs}', {
       cwd: moduleDirPath,
       onlyFiles: true,
-      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts'],
+      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/_shared/**', '**/shared/**'],
     });
 
     let maxDepth = 0;
@@ -38,7 +39,7 @@ export function getDeepestPath(moduleDirPath: string): string | null {
     const files = fg.sync('**/*.{ts,js,mts,mjs}', {
       cwd: moduleDirPath,
       onlyFiles: true,
-      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts'],
+      ignore: ['**/*.test.*', '**/*.spec.*', '**/*.d.ts', '**/_shared/**', '**/shared/**'],
     });
 
     if (files.length === 0) return null;
@@ -80,7 +81,7 @@ export function detectDepthViolations(
         suggestion: deepestPath
           ? `Consider moving the code from '${deepestPath}' into a SubModule`
           : `Consider splitting '${mod.name}' into SubModules`,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.MODULE_DEPTH_EXCEEDED),
       });
     }
   }

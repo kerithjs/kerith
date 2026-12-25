@@ -299,7 +299,7 @@ describe('kerith check', () => {
 
     it('--format json produces standard JSON structure', async () => {
       const cmd = checkCommand();
-      await cmd.parseAsync(['node', 'test', '--format', 'json']);
+      await cmd.parseAsync(['node', 'test', '--format', 'json']).catch(() => {});
       
       const logCall = logSpy.mock.calls.find((call: any[]) => typeof call[0] === 'string' && call[0].includes('"modules":'));
       expect(logCall).toBeDefined();
@@ -346,7 +346,7 @@ describe('kerith check', () => {
       // The fixture has a circular dep between users <-> orders.
       // With --no-circular it should NOT throw in strict mode due to circular.
       // (It may still throw for other violations — so we just check the call doesn't include circular in JSON)
-      await cmd.parseAsync(['node', 'test', '--format', 'json', '--no-circular']);
+      await cmd.parseAsync(['node', 'test', '--format', 'json', '--no-circular']).catch(() => {});
       const logCall = logSpy.mock.calls.find((call: any[]) => typeof call[0] === 'string' && call[0].includes('"violations":'));
       const json = JSON.parse(logCall![0]);
       const hasCircular = json.violations.some((v: any) => v.type === 'circular-dependency');

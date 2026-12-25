@@ -1,4 +1,7 @@
 export default {
   modules: 'src/modules/*',
-  strict: false
+  strict: false,
+  rules: {
+    unusedExports: false,
+  },
 }

@@ -29,12 +29,19 @@ export type BootConfig = ResolvedConfig & {
   resolvedRules: ResolvedQualityRules;
 };
 
+export function normalizePrefix(prefix?: string): string {
+  if (!prefix) return '';
+  const trimmed = prefix.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
 export const loadConfig = async (
   options: { logger?: LogHandler } = {}
 ): Promise<BootConfig> => {
   const cwd = process.cwd();
   
-  const fileConfig = await loadKerithConfig(cwd, options.logger);
+  const fileConfig = await loadKerithConfig(cwd, options.logger ?? defaultLogHandler);
 
   let finalOrigin = fileConfig.origin;
   let finalModules = fileConfig.modules;
@@ -53,7 +60,7 @@ export const loadConfig = async (
     ...fileConfig,
     modules:             finalModules,
     origin:              finalOrigin,
-    prefix:              fileConfig.prefix              ?? DEFAULTS.prefix,
+    prefix:              normalizePrefix(fileConfig.prefix ?? DEFAULTS.prefix),
     strict:              fileConfig.strict              ?? DEFAULTS.strict,
     resolveAliases:      fileConfig.resolveAliases      ?? DEFAULTS.resolveAliases,
     aliases:             fileConfig.aliases             ?? {},

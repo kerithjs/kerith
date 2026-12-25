@@ -86,7 +86,9 @@ describe('scanner', () => {
   it('scanOrigin detects domain-scoped and global shared folders', async () => {
     const root = setupTree({
       'billing/index.ts': `import { Domain } from '@kerith/core'; Domain('billing');`,
+      'billing/_shared/index.ts': `export {};`,
       'billing/_shared/permissions/index.ts': `export {};`,
+      'shared/index.ts': `export {};`,
       'shared/utils.ts': `export {};`,
     });
 
@@ -94,17 +96,19 @@ describe('scanner', () => {
 
     expect(result.shared).toEqual(
       expect.arrayContaining([
-        {
+        expect.objectContaining({
           type: 'global',
           alias: '@shared',
           path: path.join(root, 'shared'),
-        },
-        {
+          indexPath: path.join(root, 'shared', 'index.ts'),
+        }),
+        expect.objectContaining({
           type: 'domain-scoped',
           alias: '@billing/shared',
           path: path.join(root, 'billing', '_shared'),
+          indexPath: path.join(root, 'billing', '_shared', 'index.ts'),
           domain: 'billing',
-        },
+        }),
       ]),
     );
   });

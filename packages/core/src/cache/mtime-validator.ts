@@ -308,6 +308,26 @@ export const MtimeValidator = {
       toRescanSet.add(domainKey);
     }
 
+    // Fifth pass (SHD-060): domain _shared directory created/deleted or index changed.
+    const cachedDomainShared = new Map<string, string>();
+    for (const s of cache.data!.shared ?? []) {
+      if (s.type === 'domain-scoped' && s.domain) {
+        cachedDomainShared.set(s.domain, s.path);
+      }
+    }
+    for (const domain of cache.data!.domains ?? []) {
+      if (!domain.dirPath) continue;
+      const sharedDir = path.join(domain.dirPath, '_shared');
+      const hasSharedOnDisk = fs.existsSync(sharedDir) && fs.statSync(sharedDir).isDirectory();
+      const hasSharedIndex = hasSharedOnDisk && ['index.ts', 'index.js', 'index.mts', 'index.mjs'].some((f) =>
+        fs.existsSync(path.join(sharedDir, f)),
+      );
+      const wasCached = cachedDomainShared.has(domain.name);
+      if (hasSharedIndex !== wasCached) {
+        toRescanSet.add(domain.name);
+      }
+    }
+
     return {
       toRescan: Array.from(toRescanSet),
     };

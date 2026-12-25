@@ -7,7 +7,11 @@ import { scanFromConfig } from '../../bootstrap/scanner.js';
 export async function generatePathAliases(config: KerithConfig, cwd: string, logger?: any): Promise<Record<string, string[]>> {
   const pathsObj: Record<string, string[]> = {};
 
-  // 1. Register base modules generated paths
+  const scanResult = await scanFromConfig(config, cwd);
+  const domainDirSet = new Set(scanResult.domains.map((d) => path.resolve(d.dirPath)));
+  const sharedDirSet = new Set(scanResult.shared.map((s) => path.resolve(s.path)));
+
+  // 1. Register base modules generated paths (AIE-056: exact @modules/<name> to index only, no /* wildcard)
   let moduleDirs: string[] = [];
   if (config.origin) {
     const globPattern = `${config.origin.replace(/\\/g, '/')}/**/index.{ts,js,mts,mjs}`;
@@ -25,19 +29,17 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
     moduleDirs.sort();
 
     for (const dirPath of moduleDirs) {
+      const resolvedDir = path.resolve(dirPath);
+      if (domainDirSet.has(resolvedDir) || sharedDirSet.has(resolvedDir)) continue;
+
       const modName = path.basename(dirPath);
       const aliasKey = `@modules/${modName}`;
-      
-      let indexPath = path.join(dirPath, 'index.ts');
-      if (!fs.existsSync(indexPath)) {
-        indexPath = path.join(dirPath, 'index.js');
-      }
 
-      let relativeDirPath = path.relative(cwd, dirPath).replace(/\\/g, '/');
-      if (!relativeDirPath.startsWith('./') && !relativeDirPath.startsWith('../')) {
-        relativeDirPath = './' + relativeDirPath;
-      }
-      
+      const indexPath =
+        ['index.ts', 'index.js', 'index.mts', 'index.mjs']
+          .map((file) => path.join(dirPath, file))
+          .find((candidate) => fs.existsSync(candidate)) ?? path.join(dirPath, 'index.ts');
+
       if (fs.existsSync(indexPath)) {
         let relativeIndexPath = path.relative(cwd, indexPath).replace(/\\/g, '/');
         if (!relativeIndexPath.startsWith('./') && !relativeIndexPath.startsWith('../')) {
@@ -45,12 +47,9 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         }
         pathsObj[aliasKey] = [relativeIndexPath];
       }
-      
-      // Always provide directory wildcard
-      pathsObj[`${aliasKey}/*`] = [`${relativeDirPath}/*`];
     }
 
-    // 2. Detect domains using scanner (Fase 7)
+    // 2. Detect domains using scanner (Fase 7 — AIE-057: exact @<domain> to index only, no /* wildcard)
     let packageJson: any = null;
     try {
       packageJson = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'));
@@ -64,7 +63,6 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
       ...Object.keys(packageJson?.peerDependencies || {})
     ]);
 
-    const scanResult = await scanFromConfig(config, cwd);
     for (const domain of scanResult.domains) {
       const aliasKey = `@${domain.name}`;
 
@@ -76,15 +74,10 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         }
       }
 
-      let indexPath = path.join(domain.dirPath, 'index.ts');
-      if (!fs.existsSync(indexPath)) {
-        indexPath = path.join(domain.dirPath, 'index.js');
-      }
-
-      let relativeDirPath = path.relative(cwd, domain.dirPath).replace(/\\/g, '/');
-      if (!relativeDirPath.startsWith('./') && !relativeDirPath.startsWith('../')) {
-        relativeDirPath = './' + relativeDirPath;
-      }
+      const indexPath =
+        ['index.ts', 'index.js', 'index.mts', 'index.mjs']
+          .map((file) => path.join(domain.dirPath, file))
+          .find((candidate) => fs.existsSync(candidate)) ?? path.join(domain.dirPath, 'index.ts');
 
       if (fs.existsSync(indexPath)) {
         let relativeIndexPath = path.relative(cwd, indexPath).replace(/\\/g, '/');
@@ -93,8 +86,6 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         }
         pathsObj[aliasKey] = [relativeIndexPath];
       }
-
-      pathsObj[`${aliasKey}/*`] = [`${relativeDirPath}/*`];
     }
 
     // 3. Add shared aliases from scanResult
@@ -109,10 +100,10 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         relativeDirPath = './' + relativeDirPath;
       }
 
-      let indexPath = path.join(sharedEntry.path, 'index.ts');
-      if (!fs.existsSync(indexPath)) {
-        indexPath = path.join(sharedEntry.path, 'index.js');
-      }
+      const indexPath =
+        ['index.ts', 'index.js', 'index.mts', 'index.mjs']
+          .map((file) => path.join(sharedEntry.path, file))
+          .find((candidate) => fs.existsSync(candidate)) ?? path.join(sharedEntry.path, 'index.ts');
 
       if (fs.existsSync(indexPath)) {
         let relativeIndexPath = path.relative(cwd, indexPath).replace(/\\/g, '/');
@@ -124,8 +115,6 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         // Folder exists but no index file — map to the directory itself
         pathsObj[aliasKey] = [relativeDirPath];
       }
-
-      pathsObj[`${aliasKey}/*`] = [`${relativeDirPath}/*`];
     }
   // 3. Register manual custom aliases 
   if (config.aliases) {

@@ -13,9 +13,9 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@shared': resolve(__dirname, '../src/shared'),
-    '@modules/health': resolve(__dirname, '../src/modules/health'),
+    '@shared': resolve(__dirname, '../src/shared/index.ts'),
     '@modules/home': resolve(__dirname, '../src/modules/home'),
+    '@modules/health': resolve(__dirname, '../src/modules/health'),
   },
   aliasTable: {
   "config/database": {

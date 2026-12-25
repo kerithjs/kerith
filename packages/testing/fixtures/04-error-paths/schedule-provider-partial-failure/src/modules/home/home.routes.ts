@@ -1,6 +1,6 @@
 import { Controller } from '@kerith/app'
 import { Router } from 'express'
-import { GOOD_PROVIDER_RAN } from '../../infrastructure/mixed.providers.js'
+import { GOOD_PROVIDER_RAN } from '@infra/mixed.providers.js'
 
 Controller('/')
 

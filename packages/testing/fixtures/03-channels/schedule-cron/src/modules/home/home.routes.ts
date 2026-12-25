@@ -1,6 +1,6 @@
 import { Controller } from '@kerith/app'
 import { Router } from 'express'
-import { COUNTER } from '../../infrastructure/counter.cron.js'
+import { COUNTER } from '@infra/counter.cron.js'
 
 Controller('/')
 

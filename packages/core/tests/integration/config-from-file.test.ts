@@ -112,8 +112,7 @@ describe("Integration: Config From File", () => {
       );
     });
 
-    it("skips import scanner in strict: false and does not warn about undeclared cross-module imports", async () => {
-      const loggerSpy = vi.fn();
+    it("rejects with UNDECLARED_IMPORT in strict: false for undeclared cross-module imports (R140/R164)", async () => {
       await runInTmpApp(
         {
           "kerith.config.js": "export default { strict: false };",
@@ -131,14 +130,9 @@ describe("Integration: Config From File", () => {
           `
         },
         async (_, app) => {
-          const result = await createApp(app as any, { logger: loggerSpy });
-          expect(result.modules).toHaveLength(2);
-          
-          expect(loggerSpy).not.toHaveBeenCalledWith(
-            "warn",
-            expect.stringContaining("but it is not declared in imports[]"),
-            expect.any(Object)
-          );
+          await expect(createApp(app as any)).rejects.toMatchObject({
+            code: "UNDECLARED_IMPORT",
+          });
         }
       );
     });

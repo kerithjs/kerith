@@ -1,5 +1,6 @@
 import type { ModuleGraph } from './graph-builder.js';
 import { ViolationType, type Violation } from './violations.js';
+import { getCheckSeverity } from '../../core/severity-table.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 
 /**
@@ -32,7 +33,7 @@ export function detectUnusedExports(
           type: ViolationType.UNUSED_EXPORT,
           module: mod.name,
           domain: mod.domain,
-          severity: 'warn',
+          severity: getCheckSeverity(ViolationType.UNUSED_EXPORT),
           message: `'${exportedId}' is declared in exports[] but no module imports it`,
           suggestion: `Consider removing '${exportedId}' from exports[] or verify that the consuming module declares it in imports[]`,
         });
@@ -63,7 +64,7 @@ export function detectEmptyModules(
         type: ViolationType.EMPTY_MODULE,
         module: mod.name,
         domain: mod.domain,
-        severity: 'warn',
+        severity: getCheckSeverity(ViolationType.EMPTY_MODULE),
         message: `'${mod.name}' has no registered identifiers`,
         suggestion: `Add at least one Service(), Repository(), or Controller() to the module`,
       });

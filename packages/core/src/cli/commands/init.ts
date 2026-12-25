@@ -260,7 +260,9 @@ export function generateProjectStructure(projectName: string, ext: string, port:
   files[`src/modules/${homeName}/.kerith`] = JSON.stringify(homeShadowRecord, null, 2);
   
   files['src/modules/.gitkeep'] = '';
-  files['src/shared/.gitkeep'] = '';
+  files[`src/shared/index.${ext}`] =
+    `// @shared — global shared resources of the project\n` +
+    `export {};\n`;
   files['.gitignore'] = generateGitignore();
   files['README.md'] = generateReadme(projectName);
 

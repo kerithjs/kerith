@@ -204,14 +204,18 @@ Declares a domain boundary. Must be called from the domain's `index.ts`; `name` 
 ```ts
 // src/billing/index.ts
 import { Domain } from "@kerith/core";
-Domain("billing", { description: "Billing and payments domain" });
+Domain("billing", {
+  exports: ["TrialService"],
+  description: "Billing and payments domain",
+});
 ```
 
-| Option        | Type     | Description                             |
-| ------------- | -------- | --------------------------------------- |
-| `description` | `string` | Documentation only — no runtime effect. |
+| Option        | Type       | Description                                                                                              |
+| ------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `exports`     | `string[]` | Public facade symbols. `kerith check` enforces this for SubModule symbols reexported by a domain module. |
+| `description` | `string`   | Documentation only — no runtime effect.                                                                 |
 
-`Domain()` does not accept an `imports`/`exports` option — domains are pure filesystem groupings, not dependency units.
+`Domain()` does not accept `imports`; domains are not dependency units. Domain-wide export validation beyond the SubModule reexport path is not yet implemented.
 
 ### `Module(name, options?)`
 
@@ -234,12 +238,14 @@ export { createOrderSchema } from "./orders.schema.js";
 
 | Option        | Type       | Description                                                                                                                                                                                       |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `imports`     | `string[]` | Modules this module depends on (within the same domain).                                                                                                                                          |
-| `exports`     | `string[]` | Public API — validated against real `index.ts` exports at bootstrap.                                                                                                                              |
+| `imports`     | `string[]` | Module names and, for another domain's public facade, `@<domain>`. Bare domain names, module aliases (`@modules/<name>`), and domain-module alias subpaths are rejected at declaration. Shared aliases are validated separately. |
+| `exports`     | `string[]` | Public API — validated against real `index.ts` exports by `kerith check`, ESLint, and runtime bootstrap validation.                |
 | `shared`      | `string[]` | Global shared resources this module uses. Only accepts `'@shared'` or subpaths of it (`'@shared/utils'`). Access to `'@{domain}/shared'` is **implicit** for domain members — never list it here. |
 | `description` | `string`   | Documentation only.                                                                                                                                                                               |
 
 > The domain a module belongs to is **always inferred from its filesystem location**, never passed as an option.
+
+The module index is the public boundary: every named symbol it exports must appear in `exports[]`, and every name in `exports[]` must be re-exported by that index. Omitting `exports` is equivalent to an empty public contract. To expose a type or function implemented in a SubModule, re-export it from the parent module's `index.ts` and list it in the parent's `exports[]`; SubModules are not directly addressable. Adding an export preserves existing consumers; removing or renaming one is a breaking change. Avoid exposing implementation details such as database entities or temporary schemas.
 
 ### `SubModule(name, options?)`
 
@@ -1091,7 +1097,7 @@ npx kerith clean --cache          # deletes .kerith/bootstrap-cache.json
 | `circular-dependency`         | 🟡 warn  | A dependency cycle exists between modules.                                                               |
 | `module-space-conflict`       | 🟡 warn  | A module name exists in both flat space and domain space.                                                |
 | `submodule-direct-sibling`    | 🟡 warn  | A submodule imports a sibling submodule directly instead of through the parent module.                   |
-| `submodule-domain-bypass`     | 🟡 warn  | A submodule imports its own domain root directly, bypassing its parent module.                           |
+| `submodule-domain-bypass`     | 🟡 warn  | A module or SubModule declares or imports its own domain facade; the facade is excluded from dependencies. |
 | `fan-out-high`                | 🟡 warn  | A module imports from more distinct modules than `rules.fanOutThreshold`.                                |
 | `fan-in-high`                 | 🟡 warn  | A module is consumed by more modules than `rules.fanInThreshold` (`_shared` modules excluded by design). |
 | `module-depth-exceeded`       | 🟡 warn  | A module's folder structure exceeds `rules.maxModuleDepth`.                                              |

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { registerHooks } from 'node:module';
 import type { Logger } from '../types/index.js';
-import { createAliasMatcher } from './matcher.js';
+import { createAliasMatcher, type ContextualAliasOptions } from './matcher.js';
 import { registerVirtualAliasHooks, isVirtualAliasHookRegistered } from './virtual-hooks.js';
 
 // Node.js Customization Hooks types (re-exported for back-compat)
@@ -61,7 +61,12 @@ function mergeAliasesIntoPreloadConfig(aliases: Record<string, string>): void {
  * @param log            - Logger instance
  * @returns Promise that resolves when the hook is registered
  */
-export async function activateAliasResolver(moduleAliases: Record<string, string>, folderAliases: Record<string, string>, log: Logger): Promise<void> {
+export async function activateAliasResolver(
+  moduleAliases: Record<string, string>,
+  folderAliases: Record<string, string>,
+  log: Logger,
+  contextual?: ContextualAliasOptions,
+): Promise<void> {
   // Normalize paths before merging and hashing to ensure absolute paths are used in the loader
   const normalizedModuleAliases: Record<string, string> = {};
   for (const [alias, target] of Object.entries(moduleAliases)) {
@@ -76,8 +81,13 @@ export async function activateAliasResolver(moduleAliases: Record<string, string
   Object.assign(accumulatedModuleAliases, normalizedModuleAliases);
   Object.assign(accumulatedFolderAliases, normalizedFolderAliases);
 
+  const manualAliasKeys = Object.keys(normalizedFolderAliases);
+  const effectiveContextual: ContextualAliasOptions = {
+    ...contextual,
+    manualAliases: manualAliasKeys,
+  };
   const combinedAliases = { ...accumulatedModuleAliases, ...accumulatedFolderAliases };
-  const serialisedAliases = JSON.stringify(combinedAliases);
+  const serialisedAliases = JSON.stringify({ combinedAliases, contextual: effectiveContextual });
 
   if (globalThis.__KERITH_PRELOAD_CONFIG__?.preloaded === true) {
     mergeAliasesIntoPreloadConfig(combinedAliases);
@@ -114,7 +124,7 @@ export async function activateAliasResolver(moduleAliases: Record<string, string
       // BUG-02 fix (A1.2): use createAliasMatcher instead of the inline loop so
       // that resolution order is exact → wildcard-longest → prefix-longest,
       // independent of insertion order in combinedAliases.
-      const resolveAlias = createAliasMatcher(combinedAliases);
+      const resolveAlias = createAliasMatcher(combinedAliases, effectiveContextual);
       activeHookRegistration = registerHooks({ resolve: resolveAlias as any });
 
       // If virtual alias hook was active, re-register it so it sits at the top (LIFO precedence)

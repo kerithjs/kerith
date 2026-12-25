@@ -96,12 +96,68 @@ describe('createAliasMatcher (BUG-02 / A1.2)', () => {
       expect(next).toHaveBeenCalledWith(fileUrl('/abs/config.ts'), CTX);
     });
 
-    it('implicit prefix: @shared/utils resolves via @shared prefix', () => {
+    it('implicit prefix: manual alias @lib/utils resolves via @lib prefix (AIE-041)', () => {
       const next = makeNext();
-      const resolve = createAliasMatcher({ '@shared': '/abs/shared' });
-      resolve('@shared/utils', CTX, next);
-      const expected = path.resolve('/abs/shared', 'utils');
+      const resolve = createAliasMatcher({ '@lib': '/abs/lib' });
+      resolve('@lib/utils', CTX, next);
+      const expected = path.resolve('/abs/lib', 'utils');
       expect(next).toHaveBeenCalledWith(fileUrl(expected), CTX);
+    });
+
+    it('AIE-041: automatic aliases (@shared, @<domain>/shared, @modules) do NOT act as implicit prefixes', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher(
+        {
+          '@shared': '/abs/shared',
+          '@billing': '/abs/billing',
+          '@billing/shared': '/abs/billing/_shared',
+          '@modules': '/abs/modules',
+          '@modules/users': '/abs/modules/users/index.ts',
+          '@custom': '/abs/custom',
+        },
+        { manualAliases: ['@custom'] },
+      );
+
+      resolve('@shared/utils', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@shared/utils', CTX);
+
+      resolve('@billing/internal', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@billing/internal', CTX);
+
+      resolve('@billing/shared/helper', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@billing/shared/helper', CTX);
+
+      resolve('@modules/users/private', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@modules/users/private', CTX);
+
+      resolve('@custom/helper', CTX, next);
+      expect(next).toHaveBeenLastCalledWith(fileUrl(path.resolve('/abs/custom', 'helper')), CTX);
+    });
+
+    it('AIE-040: manual wildcard blocks path traversal and private module access', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher(
+        { '@src/*': '/app/src/*' },
+        {
+          manualAliases: ['@src/*'],
+          modules: [
+            {
+              name: 'users',
+              indexPath: '/app/src/users/index.ts',
+              dirPath: '/app/src/users',
+            },
+          ],
+        },
+      );
+
+      // Path traversal escaping target passes through (does not resolve outside /app/src)
+      resolve('@src/../../etc/passwd', CTX, next);
+      expect(next).toHaveBeenLastCalledWith('@src/../../etc/passwd', CTX);
+
+      // Private module file access from outside throws ALIAS_INVALID
+      expect(() =>
+        resolve('@src/users/secret.ts', { conditions: [], parentURL: fileUrl('/app/src/server.ts') }, next),
+      ).toThrow(/resolves inside private module/);
     });
 
     it('non-alias specifier passes through unchanged', () => {
@@ -219,40 +275,35 @@ describe('createAliasMatcher (BUG-02 / A1.2)', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // BUG-04 (known, not fixed here): bare aliases like @billing return dir
-  // ---------------------------------------------------------------------------
-
-  describe('BUG-04 — bare alias returns directory (known, ruta B)', () => {
-    it.fails('@billing bare resolves to a file (not a directory) — BUG-04 unfixed', () => {
+  describe('BUG-04 fixed — bare aliases map to exact index files without implicit subpaths', () => {
+    it('@billing bare resolves to its exact index file when registered', () => {
       const next = makeNext();
       const resolve = createAliasMatcher({
-        '@billing':   '/src/billing',
-        '@billing/*': '/src/billing/*',
+        '@billing': '/src/billing/index.ts',
       });
 
       resolve('@billing', CTX, next);
 
-      // This would require index-file discovery; that's BUG-04.
-      // The resolver currently returns the bare directory path, which
-      // Node cannot import as-is → this assertion will fail.
       expect(next).toHaveBeenCalledWith(
         fileUrl('/src/billing/index.ts'),
         CTX
       );
     });
 
-    it.fails('@shared bare resolves to a file (not a directory) — BUG-04 unfixed', () => {
+    it('@shared bare resolves to its exact index file when registered', () => {
       const next = makeNext();
-      const resolve = createAliasMatcher({ '@shared': '/src/shared' });
+      const resolve = createAliasMatcher({ '@shared': '/src/shared/index.ts' });
       resolve('@shared', CTX, next);
       expect(next).toHaveBeenCalledWith(fileUrl('/src/shared/index.ts'), CTX);
     });
+
+    it('private module subpaths like @modules/orders/bill pass through unchanged (AIE-041 / AIE-082)', () => {
+      const next = makeNext();
+      const resolve = createAliasMatcher({
+        '@modules/orders': '/src/billing/orders/index.ts',
+      });
+      resolve('@modules/orders/bill', CTX, next);
+      expect(next).toHaveBeenCalledWith('@modules/orders/bill', CTX);
+    });
   });
-
-  // ---------------------------------------------------------------------------
-  // Roadmap §12 — todo items
-  // ---------------------------------------------------------------------------
-
-  it.todo('@billing/orders/bill without extension in plain Node — not yet tested (roadmap §12)');
 });

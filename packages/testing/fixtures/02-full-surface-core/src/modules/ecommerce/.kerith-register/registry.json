@@ -13,8 +13,8 @@
       "domain": "ecommerce",
       "hash": "067bd46d35",
       "status": "active",
-      "createdAt": "2026-12-02T01:51:29.456Z",
-      "lastSeen": "2026-12-02T01:51:29.456Z",
+      "createdAt": "2026-12-25T23:28:07.483Z",
+      "lastSeen": "2026-12-25T23:28:07.483Z",
       "identifiers": [
         "ProductSchema",
         "ProductsRepository",
@@ -29,12 +29,17 @@
       "domain": "ecommerce",
       "hash": "61982f9112",
       "status": "active",
-      "createdAt": "2026-12-02T01:51:29.456Z",
-      "lastSeen": "2026-12-02T01:51:29.456Z",
+      "createdAt": "2026-12-25T23:28:07.483Z",
+      "lastSeen": "2026-12-25T23:28:07.483Z",
       "identifiers": [],
       "shadowFileId": "mod_f22bdc2d"
     }
   },
   "submodules": [],
-  "lastCheck": "2026-12-02T01:51:29.458Z"
+  "shared": {
+    "path": "/home/kevin/Projects/KerithJS/kerith/packages/testing/fixtures/02-full-surface-core/src/modules/ecommerce/_shared",
+    "alias": "@ecommerce/shared",
+    "exists": false
+  },
+  "lastCheck": "2026-12-25T23:28:07.484Z"
 }

@@ -13,7 +13,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { KerithError } from "../../core/errors.js";
 import {
   writeTsconfigKerith,
   ensureTsconfigExtends,
@@ -63,13 +62,13 @@ export async function runSetupPhase(ctx: BootstrapContext): Promise<void> {
     }
   }
 
-  // ── 3. Origin Validation ──────────────────────────────────────────────────
+  // ── 3. Origin Validation (CFG-017) ────────────────────────────────────────
   if (config.origin) {
     const originAbsolutePath = path.resolve(cwd, config.origin);
     if (!fs.existsSync(originAbsolutePath)) {
-      throw new KerithError(
-        "ORIGIN_NOT_FOUND",
-        `origin '${config.origin}' not found. Set origin in kerith.config.js`,
+      log.warn(
+        `origin '${config.origin}' not found; continuing with empty catalog. Set origin in kerith.config.js.`,
+        { _module: "boot", code: "ORIGIN_NOT_FOUND" },
       );
     }
   }

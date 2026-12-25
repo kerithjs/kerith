@@ -274,6 +274,7 @@ describe('createApp', () => {
   it('should support aliases pointing to individual files end-to-end (P3/P6)', async () => {
     const appWithFileAlias = {
       ...validAppStructure,
+      'src/shared/index.ts': 'export {};',
       'src/shared/database.ts': 'export const db = {};'
     };
 

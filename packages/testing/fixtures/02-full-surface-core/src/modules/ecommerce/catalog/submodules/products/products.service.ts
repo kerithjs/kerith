@@ -1,6 +1,6 @@
 import { Service } from '@kerith/core';
 import { ProductsRepository } from './products.repository.js';
-import { getSharedPrefix } from '@shared/utils.js';
+import { getSharedPrefix } from '@shared';
 
 Service('ProductsService');
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import pc from 'picocolors';
 import { initDomainRegistry, saveDomainRegistry } from '../../nits/domain-store.js';
 import { KerithError } from '../../core/errors.js';
+import { loadKerithConfig } from '../../config/kerith-config.js';
 
 export function createDomainCommand() {
   return new Command('create-domain')
@@ -30,7 +31,9 @@ export function createDomainCommand() {
         ext = hasTsConfig ? 'ts' : 'js';
       }
 
-      const domainPath = path.resolve(process.cwd(), `src/${name}`);
+      const config = await loadKerithConfig(process.cwd());
+      const originDir = config.origin || 'src';
+      const domainPath = path.resolve(process.cwd(), originDir, name);
 
       if (fs.existsSync(domainPath)) {
         throw new KerithError('CLI_ERROR', pc.red(`\nError: The directory "${domainPath}" already exists. Cannot scaffold domain here.\n`));
@@ -48,7 +51,7 @@ Domain('${name}')
       const domainRegistry = initDomainRegistry(name, undefined);
       await saveDomainRegistry(domainPath, domainRegistry);
 
-      console.log(pc.green(`\n✔ Domain '${name}' created at src/${name}/`));
+      console.log(pc.green(`\n✔ Domain '${name}' created at ${originDir}/${name}/`));
       console.log(`  ${pc.cyan(`index.${ext}`)}`);
 
       if (options.shared) {
