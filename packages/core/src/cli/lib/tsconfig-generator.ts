@@ -198,3 +198,73 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
 
   return pathsObj;
 }
+
+export interface DomainTsconfigEntry {
+  domain: string;
+  domainDir: string;
+  tsconfigPath: string;
+  extendsPath: string;
+  paths: Record<string, string[]>;
+}
+
+/**
+ * Generates per-domain `tsconfig.json` path overrides when multiple domains share
+ * a module name (e.g. `billing/orders` and `shipping/orders`). Root `tsconfig.json`
+ * omits the ambiguous `@modules/<name>` key, while each domain's `tsconfig.json`
+ * extends the root tsconfig and maps `@modules/<name>` to its own module index.
+ */
+export async function generateDomainTsconfigs(
+  config: KerithConfig,
+  cwd: string,
+  rootTsconfigPath: string = 'tsconfig.json',
+): Promise<DomainTsconfigEntry[]> {
+  const scanResult = await scanFromConfig(config, cwd);
+  const nameCounts = new Map<string, number>();
+  for (const mod of scanResult.modules) {
+    nameCounts.set(mod.name, (nameCounts.get(mod.name) ?? 0) + 1);
+  }
+
+  const collidingNames = new Set(
+    Array.from(nameCounts.entries())
+      .filter(([, count]) => count > 1)
+      .map(([name]) => name),
+  );
+
+  if (collidingNames.size === 0) {
+    return [];
+  }
+
+  const absRootTsconfig = path.resolve(cwd, rootTsconfigPath);
+  const entriesByDomain = new Map<string, DomainTsconfigEntry>();
+
+  for (const domain of scanResult.domains) {
+    const domainModules = scanResult.modules.filter(
+      (m) => m.domain === domain.name && collidingNames.has(m.name),
+    );
+    if (domainModules.length === 0) continue;
+
+    const domainPaths: Record<string, string[]> = {};
+    for (const mod of domainModules) {
+      let relIndex = path.relative(domain.dirPath, mod.indexPath).replace(/\\/g, '/');
+      if (!relIndex.startsWith('./') && !relIndex.startsWith('../')) {
+        relIndex = './' + relIndex;
+      }
+      domainPaths[`@modules/${mod.name}`] = [relIndex];
+    }
+
+    let extendsPath = path.relative(domain.dirPath, absRootTsconfig).replace(/\\/g, '/');
+    if (!extendsPath.startsWith('./') && !extendsPath.startsWith('../')) {
+      extendsPath = './' + extendsPath;
+    }
+
+    entriesByDomain.set(domain.name, {
+      domain: domain.name,
+      domainDir: domain.dirPath,
+      tsconfigPath: path.join(domain.dirPath, 'tsconfig.json'),
+      extendsPath,
+      paths: domainPaths,
+    });
+  }
+
+  return Array.from(entriesByDomain.values());
+}

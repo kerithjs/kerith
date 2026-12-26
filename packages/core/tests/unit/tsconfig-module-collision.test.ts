@@ -4,13 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import { pathToFileURL } from 'node:url';
-import { generatePathAliases } from '../../src/cli/lib/tsconfig-generator.js';
+import { generatePathAliases, generateDomainTsconfigs } from '../../src/cli/lib/tsconfig-generator.js';
 import { generatePreloadFile } from '../../src/cli/lib/preload-generator.js';
 import { detectViolations } from '../../src/cli/lib/violations.js';
 import { createAliasMatcher } from '../../src/aliases/matcher.js';
 
 function createTwoDomainProject(): string {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-b-collision-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-d16-collision-'));
 
   fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ type: 'module' }));
   fs.writeFileSync(
@@ -18,9 +18,9 @@ function createTwoDomainProject(): string {
     `export default { origin: './src', prefix: '/api', strict: false };\n`,
   );
 
-  // Domain 1: billing (orders + checkout)
+  // Domain 1: billing (orders + payments)
   fs.mkdirSync(path.join(tmpDir, 'src/billing/orders'), { recursive: true });
-  fs.mkdirSync(path.join(tmpDir, 'src/billing/checkout'), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'src/billing/payments'), { recursive: true });
   fs.writeFileSync(
     path.join(tmpDir, 'src/billing/index.ts'),
     `import { Domain } from '@kerith/core';\nDomain('billing');\n`,
@@ -30,8 +30,8 @@ function createTwoDomainProject(): string {
     `import { Module } from '@kerith/core';\nModule('orders');\nexport const fromBilling = true;\n`,
   );
   fs.writeFileSync(
-    path.join(tmpDir, 'src/billing/checkout/index.ts'),
-    `import { Module } from '@kerith/core';\nimport '@modules/orders';\nModule('checkout');\n`,
+    path.join(tmpDir, 'src/billing/payments/index.ts'),
+    `import { Module } from '@kerith/core';\nimport '@modules/orders';\nModule('payments', { imports: ['orders'] });\n`,
   );
 
   // Domain 2: shipping (orders + dispatch)
@@ -47,13 +47,13 @@ function createTwoDomainProject(): string {
   );
   fs.writeFileSync(
     path.join(tmpDir, 'src/shipping/dispatch/index.ts'),
-    `import { Module } from '@kerith/core';\nimport '@modules/orders';\nModule('dispatch');\n`,
+    `import { Module } from '@kerith/core';\nimport '@modules/orders';\nModule('dispatch', { imports: ['orders'] });\n`,
   );
 
   return tmpDir;
 }
 
-describe('Block B: @modules/x collision between domains', () => {
+describe('Block B (D-16): Contextual @modules/x + per-domain tsconfig', () => {
   const dirsToClean: string[] = [];
 
   afterEach(() => {
@@ -64,49 +64,45 @@ describe('Block B: @modules/x collision between domains', () => {
     }
   });
 
-  it('B1/B2: tsc and runtime never resolve @modules/orders to different files, and ambiguous key is omitted with both paths reported', async () => {
+  it('resolves @modules/orders contextually in runtime and via per-domain tsconfig in tsc', async () => {
     const tmpDir = createTwoDomainProject();
     dirsToClean.push(tmpDir);
 
     const warnMock = vi.fn();
     const logger = { warn: warnMock, error: warnMock, info: vi.fn(), debug: vi.fn() };
 
-    const pathsObj = await generatePathAliases({ origin: './src' } as any, tmpDir, logger);
+    const rootPaths = await generatePathAliases({ origin: './src' } as any, tmpDir, logger);
+    // Root tsconfig omits ambiguous @modules/orders
+    expect(rootPaths['@modules/orders']).toBeUndefined();
 
-    // 1. Ambiguous @modules/orders must NOT be emitted in tsconfig paths
-    expect(pathsObj['@modules/orders']).toBeUndefined();
+    // Per-domain tsconfigs are generated for billing and shipping
+    const domainTsconfigs = await generateDomainTsconfigs({ origin: './src' } as any, tmpDir, 'tsconfig.json');
+    expect(domainTsconfigs.length).toBe(2);
 
-    // 2. A warning/error mentioning both colliding paths must be emitted
-    expect(warnMock).toHaveBeenCalled();
-    const allMessages = warnMock.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(allMessages).toContain('@modules/orders');
-    expect(allMessages).toContain('billing/orders');
-    expect(allMessages).toContain('shipping/orders');
+    const billingTsconfig = domainTsconfigs.find((d) => d.domain === 'billing');
+    const shippingTsconfig = domainTsconfigs.find((d) => d.domain === 'shipping');
+    expect(billingTsconfig?.paths['@modules/orders']).toEqual(['./orders/index.ts']);
+    expect(shippingTsconfig?.paths['@modules/orders']).toEqual(['./orders/index.ts']);
 
-    // 3. Compare tsc resolution vs runtime resolution from billing/checkout/index.ts
-    const tsconfig = {
-      compilerOptions: {
-        module: ts.ModuleKind.NodeNext,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        baseUrl: tmpDir,
-        paths: pathsObj,
-      },
+    // Compare tsc resolution using billing's tsconfig vs runtime resolution from billing/payments/index.ts
+    const billingImporter = path.join(tmpDir, 'src/billing/payments/index.ts');
+    const billingCompilerOpts: ts.CompilerOptions = {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      baseUrl: path.join(tmpDir, 'src/billing'),
+      paths: billingTsconfig!.paths,
     };
-    const billingImporter = path.join(tmpDir, 'src/billing/checkout/index.ts');
     const tscResolved = ts.resolveModuleName(
       '@modules/orders',
       billingImporter,
-      tsconfig.compilerOptions,
+      billingCompilerOpts,
       ts.sys,
     );
-    const tscFile = tscResolved.resolvedModule?.resolvedFileName
-      ? path.resolve(tscResolved.resolvedModule.resolvedFileName)
-      : undefined;
+    const tscFile = path.resolve(tscResolved.resolvedModule!.resolvedFileName);
 
-    // Runtime matcher with contextual domains/modules
     const resolve = createAliasMatcher(
       Object.fromEntries(
-        Object.entries(pathsObj).map(([k, v]) => [k, path.resolve(tmpDir, v[0])]),
+        Object.entries(rootPaths).map(([k, v]) => [k, path.resolve(tmpDir, v[0])]),
       ),
       {
         domains: [
@@ -131,41 +127,16 @@ describe('Block B: @modules/x collision between domains', () => {
     );
 
     const next = vi.fn((u: string) => ({ shortCircuit: true, url: u }));
-    let runtimeFile: string | undefined;
-    let runtimeThrew = false;
-    try {
-      const res = resolve('@modules/orders', { conditions: ['import'], parentURL: pathToFileURL(billingImporter).href }, next);
-      runtimeFile = res?.url;
-    } catch {
-      runtimeThrew = true;
-    }
-
-    // Neither tsc nor runtime should resolve @modules/orders to different files:
-    // tscFile is undefined (unresolved) and runtime must throw (not silently resolve to billing while tsc would resolve to shipping)
-    expect(tscFile).toBeUndefined();
-    expect(runtimeThrew).toBe(true);
-    expect(runtimeFile).toBeUndefined();
+    const runtimeRes = resolve(
+      '@modules/orders',
+      { conditions: ['import'], parentURL: pathToFileURL(billingImporter).href },
+      next,
+    );
+    expect(runtimeRes.url).toBe(pathToFileURL(tscFile).href);
+    expect(tscFile).toBe(path.join(tmpDir, 'src/billing/orders/index.ts'));
   });
 
-  it('B3: preload generator omits ambiguous @modules/orders and does not silently overwrite', async () => {
-    const tmpDir = createTwoDomainProject();
-    dirsToClean.push(tmpDir);
-
-    const warnMock = vi.fn();
-    const content = await generatePreloadFile({ origin: './src' } as any, '2.0.0', tmpDir, {
-      warn: warnMock,
-      writeTable: false,
-    });
-
-    expect(content).not.toContain("'@modules/orders':");
-    expect(warnMock).toHaveBeenCalled();
-    const warnOutput = warnMock.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(warnOutput).toContain('@modules/orders');
-    expect(warnOutput).toContain('billing/orders');
-    expect(warnOutput).toContain('shipping/orders');
-  });
-
-  it('B3: check (detectViolations) reports an error when importing ambiguous @modules/orders', () => {
+  it('kerith check (detectViolations) allows billing/payments importing @modules/orders when declared in imports[]', () => {
     const violations = detectViolations({
       modules: [
         {
@@ -189,14 +160,14 @@ describe('Block B: @modules/x collision between domains', () => {
           internalIdentifiers: [],
         },
         {
-          name: 'checkout',
+          name: 'payments',
           domain: 'billing',
-          dirPath: '/app/src/billing/checkout',
-          indexPath: '/app/src/billing/checkout/index.ts',
+          dirPath: '/app/src/billing/payments',
+          indexPath: '/app/src/billing/payments/index.ts',
           declaredImports: ['orders'],
           declaredExports: [],
           actualImports: [
-            { specifier: '@modules/orders', file: '/app/src/billing/checkout/index.ts', line: 2 },
+            { specifier: '@modules/orders', file: '/app/src/billing/payments/index.ts', line: 2 },
           ],
           internalIdentifiers: [],
         },
@@ -209,16 +180,26 @@ describe('Block B: @modules/x collision between domains', () => {
       ],
     } as any);
 
-    const collisionViolation = violations.find((v) =>
-      v.message.includes('@modules/orders') &&
-      v.message.includes('billing/orders') &&
-      v.message.includes('shipping/orders'),
-    );
-    expect(collisionViolation).toBeDefined();
-    expect(collisionViolation?.severity).toBe('error');
+    const conflictErrors = violations.filter((v) => v.type === 'conflicting-alias-name');
+    expect(conflictErrors).toHaveLength(0);
   });
 
-  it('B4: never silently overwrites any alias key in tsconfig-generator, warns with both paths', async () => {
+  it('preload generator omits global @modules/orders but preserves contextual.modules for runtime domain resolution', async () => {
+    const tmpDir = createTwoDomainProject();
+    dirsToClean.push(tmpDir);
+
+    const warnMock = vi.fn();
+    const content = await generatePreloadFile({ origin: './src' } as any, '2.0.0', tmpDir, {
+      warn: warnMock,
+      writeTable: false,
+    });
+
+    expect(content).not.toContain("'@modules/orders':");
+    expect(content).toContain("name: 'orders', domain: 'billing'");
+    expect(content).toContain("name: 'orders', domain: 'shipping'");
+  });
+
+  it('never silently overwrites any alias key in tsconfig-generator, warns with both paths', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-b4-overwrite-'));
     dirsToClean.push(tmpDir);
     fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ type: 'module' }));
@@ -242,7 +223,6 @@ describe('Block B: @modules/x collision between domains', () => {
       logger,
     );
 
-    // Must not silently overwrite @billing without warning with both paths
     expect(warnMock).toHaveBeenCalled();
     const messages = warnMock.mock.calls.map((c) => String(c[0])).join('\n');
     expect(messages).toContain('@billing');

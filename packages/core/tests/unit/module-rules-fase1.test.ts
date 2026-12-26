@@ -1032,7 +1032,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     ).rejects.toMatchObject({ code: 'DOMAIN_NESTED' });
   });
 
-  it('DOM-036b: rejects ambiguous @modules/<name> when multiple domains or flat modules share the same name', () => {
+  it('DOM-036b: resolves @modules/<name> contextually to the importer domain before other domains or flat map', () => {
     const root = makeTmpDir();
     const billingDir = path.join(root, 'src', 'billing');
     const shippingDir = path.join(root, 'src', 'shipping');
@@ -1041,7 +1041,9 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     const flatOrdersIdx = path.join(root, 'src', 'modules', 'orders', 'index.ts');
 
     const resolve = createAliasMatcher(
-      {},
+      {
+        '@modules/orders': shippingOrdersIdx,
+      },
       {
         domains: [
           { name: 'billing', path: billingDir },
@@ -1056,20 +1058,25 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     );
 
     const next = (url: string) => ({ shortCircuit: true, url });
-    expect(() =>
-      resolve(
-        '@modules/orders',
-        { conditions: ['node'], parentURL: pathToFileURL(path.join(billingDir, 'invoices', 'service.ts')).href },
-        next,
-      ),
-    ).toThrow(/Ambiguous module alias "@modules\/orders"/);
-    expect(() =>
-      resolve(
-        '@modules/orders',
-        { conditions: ['node'], parentURL: pathToFileURL(path.join(shippingDir, 'dispatch', 'service.ts')).href },
-        next,
-      ),
-    ).toThrow(/Ambiguous module alias "@modules\/orders"/);
+    const fromBilling = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(billingDir, 'invoices', 'service.ts')).href },
+      next,
+    );
+    const fromShipping = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(shippingDir, 'dispatch', 'service.ts')).href },
+      next,
+    );
+    const fromFlat = resolve(
+      '@modules/orders',
+      { conditions: ['node'], parentURL: pathToFileURL(path.join(root, 'src', 'modules', 'users', 'service.ts')).href },
+      next,
+    );
+
+    expect(fromBilling.url).toBe(pathToFileURL(billingOrdersIdx).href);
+    expect(fromShipping.url).toBe(pathToFileURL(shippingOrdersIdx).href);
+    expect(fromFlat.url).toBe(pathToFileURL(flatOrdersIdx).href);
   });
 
   it('DOM-043: resolves @<domain>/shared to <domain>/_shared/index.{ts,js,mts,mjs} in runtime', async () => {
