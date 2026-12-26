@@ -6,6 +6,48 @@ import { scanFromConfig } from '../../bootstrap/scanner.js';
 
 export async function generatePathAliases(config: KerithConfig, cwd: string, logger?: any): Promise<Record<string, string[]>> {
   const pathsObj: Record<string, string[]> = {};
+  const seenAliases = new Map<string, string>();
+  const collidedModuleKeys = new Set<string>();
+
+  const emitCollisionWarning = (message: string): void => {
+    if (logger?.warn) {
+      logger.warn(message, { _module: 'alias' });
+    } else {
+      console.warn(`[Kerith] ${message}`);
+    }
+  };
+
+  const setPathAlias = (key: string, relPath: string): void => {
+    if (collidedModuleKeys.has(key)) {
+      return;
+    }
+
+    const existingPath = seenAliases.get(key);
+    if (existingPath !== undefined) {
+      if (existingPath === relPath) {
+        return;
+      }
+
+      if (key.startsWith('@modules/')) {
+        collidedModuleKeys.add(key);
+        delete pathsObj[key];
+        emitCollisionWarning(
+          `[Kerith] Ambiguous module alias "${key}" matches multiple modules (${existingPath} and ${relPath}). ` +
+          `Omitting "${key}" from tsconfig paths; use a relative path or rename one of the modules.`,
+        );
+        return;
+      }
+
+      emitCollisionWarning(
+        `[Kerith] Alias "${key}" collision between "${existingPath}" and "${relPath}". ` +
+        `Keeping "${existingPath}" and ignoring "${relPath}".`,
+      );
+      return;
+    }
+
+    seenAliases.set(key, relPath);
+    pathsObj[key] = [relPath];
+  };
 
   const scanResult = await scanFromConfig(config, cwd);
   const domainDirSet = new Set(scanResult.domains.map((d) => path.resolve(d.dirPath)));
@@ -45,7 +87,7 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         if (!relativeIndexPath.startsWith('./') && !relativeIndexPath.startsWith('../')) {
           relativeIndexPath = './' + relativeIndexPath;
         }
-        pathsObj[aliasKey] = [relativeIndexPath];
+        setPathAlias(aliasKey, relativeIndexPath);
       }
     }
 
@@ -84,7 +126,7 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         if (!relativeIndexPath.startsWith('./') && !relativeIndexPath.startsWith('../')) {
           relativeIndexPath = './' + relativeIndexPath;
         }
-        pathsObj[aliasKey] = [relativeIndexPath];
+        setPathAlias(aliasKey, relativeIndexPath);
       }
     }
 
@@ -110,10 +152,10 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         if (!relativeIndexPath.startsWith('./') && !relativeIndexPath.startsWith('../')) {
           relativeIndexPath = './' + relativeIndexPath;
         }
-        pathsObj[aliasKey] = [relativeIndexPath];
+        setPathAlias(aliasKey, relativeIndexPath);
       } else {
         // Folder exists but no index file — map to the directory itself
-        pathsObj[aliasKey] = [relativeDirPath];
+        setPathAlias(aliasKey, relativeDirPath);
       }
     }
   // 3. Register manual custom aliases 
@@ -137,19 +179,19 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         // Base mapping: prioritize index file for better IDE resolution
         if (fs.existsSync(tsIndex)) {
             const relIndex = path.relative(cwd, tsIndex).replace(/\\/g, '/');
-            pathsObj[cleanAlias] = [relIndex.startsWith('.') ? relIndex : './' + relIndex];
+            setPathAlias(cleanAlias, relIndex.startsWith('.') ? relIndex : './' + relIndex);
         } else if (fs.existsSync(jsIndex)) {
             const relIndex = path.relative(cwd, jsIndex).replace(/\\/g, '/');
-            pathsObj[cleanAlias] = [relIndex.startsWith('.') ? relIndex : './' + relIndex];
+            setPathAlias(cleanAlias, relIndex.startsWith('.') ? relIndex : './' + relIndex);
         } else {
-            pathsObj[cleanAlias] = [relativeTarget];
+            setPathAlias(cleanAlias, relativeTarget);
         }
         
         // Wildcard mapping for sub-path resolution
-        pathsObj[`${cleanAlias}/*`] = [`${relativeTarget}/*`];
+        setPathAlias(`${cleanAlias}/*`, `${relativeTarget}/*`);
       } else {
         // It's a file or doesn't exist yet (we still map it for TS)
-        pathsObj[cleanAlias] = [relativeTarget];
+        setPathAlias(cleanAlias, relativeTarget);
       }
     }
   }

@@ -1139,6 +1139,27 @@ export function detectViolations(
         }
       }
 
+      // 1a-bis. Ambiguous @modules/<name> across multiple domains
+      if (imp.specifier.startsWith('@modules/')) {
+        const modName = imp.specifier.slice('@modules/'.length).split('/')[0];
+        const matchingMods = nodes.filter((m) => m.name === modName);
+        if (matchingMods.length > 1) {
+          const pathsList = matchingMods
+            .map((m) => (m.domain ? `${m.domain}/${m.name}` : m.indexPath))
+            .join(' and ');
+          violations.push({
+            type: ViolationType.CONFLICTING_ALIAS_NAME,
+            severity: getCheckSeverity(ViolationType.CONFLICTING_ALIAS_NAME),
+            module: node.name,
+            domain: node.domain,
+            message: `Ambiguous module alias "@modules/${modName}" matches multiple modules (${pathsList}).`,
+            suggestion: `Use a relative path or rename one of the modules instead of "@modules/${modName}".`,
+            location: { file: path.relative(cwd, imp.file).replace(/\\/g, '/'), line: imp.line },
+          });
+          continue;
+        }
+      }
+
       // 1b. SUB-055b: SubModule cannot import its parent module's index via @modules/<parent>
       if ('parentModule' in node && imp.specifier === `@modules/${node.parentModule}`) {
         violations.push({

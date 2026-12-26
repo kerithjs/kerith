@@ -124,6 +124,16 @@ function resolveContextualModuleSpecifier(
     }
   }
 
+  const matchingModules = contextual.modules.filter((m) => m.name === modName);
+  if (matchingModules.length > 1) {
+    const paths = matchingModules.map((m) => m.indexPath).join(' and ');
+    throw new KerithError(
+      'CONFLICTING_ALIAS_NAME',
+      `Ambiguous module alias "@modules/${modName}" matches multiple modules (${paths}). Use a relative path or rename one of the modules.`,
+      `Colliding modules: ${paths}`,
+    );
+  }
+
   const sameDomainMatch = contextual.modules.find(
     (m) => m.name === modName && m.domain === importerDomain,
   );
