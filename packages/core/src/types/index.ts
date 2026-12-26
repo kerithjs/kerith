@@ -300,6 +300,7 @@ export interface ResolvedConfig {
   };
 
   requirePreloader: boolean;
+  shutdownTimeoutMs: number;
   rules: {
     moduleLoadTimeout: number;
     stalePurgeCycles: number;

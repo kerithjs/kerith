@@ -65,7 +65,7 @@ describe('Shutdown Manager', () => {
 
     expect(mockServer.close).toHaveBeenCalled();
     expect(mockLogger.warn).toHaveBeenCalledWith('Error closing HTTP server: Server close error', expect.any(Object));
-    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it('should call the onShutdown hook if provided', async () => {
@@ -104,7 +104,7 @@ describe('Shutdown Manager', () => {
 
     expect(hookSpy).toHaveBeenCalled();
     expect(mockLogger.error).toHaveBeenCalledWith('onShutdown hook threw an error: Hook failed', expect.any(Object));
-    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it('should log an error if onShutdown hook throws a string', async () => {
@@ -114,7 +114,7 @@ describe('Shutdown Manager', () => {
 
     expect(hookSpy).toHaveBeenCalled();
     expect(mockLogger.error).toHaveBeenCalledWith('onShutdown hook threw an error: String error', expect.any(Object));
-    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it('should not run the shutdown sequence more than once concurrently', async () => {
@@ -166,6 +166,110 @@ describe('Shutdown Manager', () => {
       hook2.unregister();
       hook3.unregister();
       expect(process.listenerCount('SIGINT')).toBe(initialSigint);
+    });
+  });
+
+  describe('Block D: Timeout, keep-alive connections, exit codes, and repeated signals (L-3, L-4)', () => {
+    it('D1/D3: calls closeIdleConnections() on shutdown and closeAllConnections() + exit(1) when keep-alive/close exceeds timeoutMs', async () => {
+      const closeIdleConnections = vi.fn();
+      const closeAllConnections = vi.fn();
+      const mockServer = {
+        close: vi.fn(), // never invokes callback (simulates stuck keep-alive/open socket)
+        closeIdleConnections,
+        closeAllConnections,
+      } as unknown as Server;
+
+      const shutdown = registerShutdown({
+        logger: mockLogger,
+        server: mockServer,
+        timeoutMs: 30,
+      });
+
+      await shutdown();
+
+      expect(closeIdleConnections).toHaveBeenCalledTimes(1);
+      expect(closeAllConnections).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('D1/D2: exits with code 1 when onShutdown hook never resolves before timeoutMs', async () => {
+      const hangingHook = vi.fn(() => new Promise<void>(() => {}));
+      const shutdown = registerShutdown({
+        logger: mockLogger,
+        onShutdown: hangingHook,
+        timeoutMs: 30,
+      });
+
+      await shutdown();
+
+      expect(hangingHook).toHaveBeenCalledTimes(1);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.stringContaining('timed out'),
+        expect.any(Object),
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('D1/D5: second SIGINT forces exit(130) and second SIGTERM forces exit(143) with explicit log', async () => {
+      onSpy.mockRestore();
+
+      const hangingHook = vi.fn(() => new Promise<void>(() => {}));
+      const hook = registerShutdown({
+        logger: mockLogger,
+        onShutdown: hangingHook,
+        timeoutMs: 5000,
+      });
+
+      try {
+        process.emit('SIGINT', 'SIGINT');
+        // Second SIGINT while shutdown is in progress
+        process.emit('SIGINT', 'SIGINT');
+        expect(exitSpy).toHaveBeenCalledWith(130);
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('SIGINT'),
+          expect.any(Object),
+        );
+      } finally {
+        hook.unregister();
+      }
+
+      exitSpy.mockClear();
+
+      const hook2 = registerShutdown({
+        logger: mockLogger,
+        onShutdown: hangingHook,
+        timeoutMs: 5000,
+      });
+
+      try {
+        process.emit('SIGTERM', 'SIGTERM');
+        process.emit('SIGTERM', 'SIGTERM');
+        expect(exitSpy).toHaveBeenCalledWith(143);
+      } finally {
+        hook2.unregister();
+      }
+    });
+
+    it('D6: loads shutdownTimeoutMs from KerithConfig with default 10000', async () => {
+      const { loadConfig } = await import('../../src/core/config.js');
+      const fs = await import('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
+
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-d6-config-'));
+      fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ type: 'module' }));
+      fs.writeFileSync(
+        path.join(tmpDir, 'kerith.config.js'),
+        `export default { shutdownTimeoutMs: 4500 };\n`,
+      );
+      vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+
+      try {
+        const cfg = await loadConfig();
+        expect(cfg.shutdownTimeoutMs).toBe(4500);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
   });
 });
