@@ -46,7 +46,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   // Ensure required context variables exist.
   // config and log are guaranteed to be defined at this point by step-01,
   // resolvedModules by step-02.
-  const { config, log, registry, resolvedModules, cwd } = ctx;
+  const { config, log, registry, resolvedModules } = ctx;
   if (!config || !resolvedModules || !log) return;
 
   const pureModuleAliases: Record<string, string> = {};
@@ -65,8 +65,23 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
     registry.registerAlias(domainAlias, domainTarget);
   }
 
+  const moduleNameGroups = new Map<string, typeof resolvedModules>();
   for (const mod of resolvedModules) {
-    const aliasKey = `@modules/${mod.name}`;
+    const list = moduleNameGroups.get(mod.name) ?? [];
+    list.push(mod);
+    moduleNameGroups.set(mod.name, list);
+  }
+
+  for (const [modName, mods] of moduleNameGroups) {
+    const aliasKey = `@modules/${modName}`;
+    if (mods.length > 1) {
+      log.warn(
+        `[Kerith] Ambiguous module alias "${aliasKey}" matches multiple modules (${mods.map((m) => m.indexPath).join(' and ')}). Omitting "${aliasKey}"; use a relative path or rename one of the modules.`,
+        { _module: "alias" },
+      );
+      continue;
+    }
+    const mod = mods[0]!;
     pureModuleAliases[aliasKey] = mod.indexPath;
     registry.registerAlias(aliasKey, mod.indexPath);
   }
@@ -91,7 +106,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
 
   const normalizedConfigAliases: Record<string, string> = {};
   for (const [alias, absPath] of config.resolvedAliases) {
-    registry.registerAlias(alias, absPath);
+    registry.registerAlias(alias, absPath, { source: 'config' });
     normalizedConfigAliases[alias] = absPath;
     if (log) {
       log.debug(`Alias registered: ${alias} → ${absPath}`, {
@@ -101,14 +116,6 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
         _module: "alias",
       });
     }
-  }
-
-  // Registrar @modules como alias built-in
-  if (config.modules) {
-    const modulesDir = config.modules.replace(/\/\*$/, "");
-    registry.registerAlias("@modules", path.resolve(cwd, modulesDir));
-  } else if (config.origin) {
-    registry.registerAlias("@modules", path.resolve(cwd, config.origin));
   }
 
   await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log, {

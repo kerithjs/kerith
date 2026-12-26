@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kerith sync-preload` and `kerith build` now generate `.kerith/alias-table.json` and initialize the virtual alias hooks from it. The table maps source declarations to compiled output paths for production; it must be deployed alongside `dist/`.
 - **`kerith check` alias rules**: new `undeclared-alias` and `alias-cycle` violations, with "did you mean" hints for typos. Alias-channel imports are excluded from domain/module boundary checks and validated by the new rules instead.
 - **`kerith sync-types` type inference**: generated alias declarations infer the factory return type (including awaited async and generic factories) and fall back to `unknown` when a type cannot be referenced safely. The generated file no longer depends on `@kerith/app` being resolvable.
+- **Lifecycle & Process Management**:
+  - Read-only `app.state` lifecycle getter (`'booting' | 'booted' | 'stopping' | 'failed'`) on `KerithApp`.
+  - Configurable `shutdownTimeoutMs` (default `10000` ms) in `KerithConfig`, closing idle keep-alive connections (`closeIdleConnections()`) on shutdown and forcing `closeAllConnections()` on timeout.
+  - Opt-in `handleProcessErrors` (`false` by default) in `KerithConfig` to handle `uncaughtException` and `unhandledRejection`, logging under `[system]` or `[app]`, running graceful shutdown, and exiting with code `1`.
 
 ### Changed
 
@@ -35,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renamed imports (`import { Client as K }`) now emit the v1 warning from the scanner itself; the warning no longer fires for third-party libraries with the same identifier name.
 - `extractMultipleIdentifierCalls()` honours `strictLiteralName: false` (skip non-literal calls instead of throwing).
 - Documented static-scan limitations (no transitive modules, no computed specifiers) and the runtime timeout fallback; `ALIAS_INVALID` is no longer listed as a reserved/unused error code.
+- **Bootstrap Rollback (L-1)**: `createApp()` now awaits all in-flight eager aliases via `Promise.allSettled()`, runs `disposeAll()` in `catch`, resets extension/alias state so a subsequent `createApp()` succeeds, attaches rollback errors to `err.rollbackError` without masking the original error, and executes `bind()` after `runValidations()`.
+- **Ambiguous `@modules/<name>` Collision Handling**: `tsconfig-generator`, `preload-generator`, `step-05-aliases`, `createAliasMatcher`, and `kerith check` omit ambiguous `@modules/<name>` aliases across domains and report both colliding paths instead of silently overwriting.
+- **Scoped `Service` / `Repository` / `Schema` (E1-D1)**: File-level identifiers are now scoped by `domain + module`, infer their owning module by file path from the registry, include both paths in `DUPLICATE_*` errors, and support `{ domain?, module? }` in `getService()`, `getRepository()`, and `getSchema()`.
+- **Graceful Shutdown & Signal Handling (L-3, L-4)**: Exits with code `1` when any shutdown step fails or times out, and handles a second `SIGINT`/`SIGTERM` by forcing immediate exit (`130`/`143`).
+- **Audit Remnants (E1-D5)**: `getAliases({ includeConfigAliases: false })` now excludes only `kerith.config` aliases while preserving domain and shared aliases; removed bare `@modules` registration; mapped `kerith/no-deep-imports` to its own `DEEP_IMPORT` severity code; hook errors in `after-bootstrap`, `on-listen`, `on-shutdown`, and `onShutdown` log under `[app]` (or `[system]` for `KerithError`).
+- **Deferred**: NITS module hashing on FAT32/NFS (`E1-D6`) is deferred to `v2.1.0`.
 
 ### Base 2.0.0-alpha.1 Architecture & Breaking Changes
 

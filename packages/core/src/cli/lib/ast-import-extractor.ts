@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as acorn from 'acorn';
 import * as ts from 'typescript';
 import type { LogHandler } from '../../types/index.js';
+import { getOrExtractSync, getOrExtractAsync } from '../../cache/extraction-cache.js';
 
 export interface ImportedSymbol {
   /** Exported name in the target module (e.g. `'Foo'`, `'default'`, `'*'`). */
@@ -383,19 +384,21 @@ export function extractAstImports(
   filePath: string,
   log?: LogHandler,
 ): AstImportRecord[] {
-  try {
-    const code = fs.readFileSync(filePath, 'utf-8');
-    return extractAstImportsFromCode(code, filePath, log) ?? [];
-  } catch (error: unknown) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === 'ENOENT') {
+  return getOrExtractSync('ast-imports', filePath, () => {
+    try {
+      const code = fs.readFileSync(filePath, 'utf-8');
+      return extractAstImportsFromCode(code, filePath, log) ?? [];
+    } catch (error: unknown) {
+      const err = error as NodeJS.ErrnoException;
+      if (err.code === 'ENOENT') {
+        return [];
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
+      emitLog(log, 'debug', `  Detail: ${message}`);
       return [];
     }
-    const message = err instanceof Error ? err.message : String(err);
-    emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-    emitLog(log, 'debug', `  Detail: ${message}`);
-    return [];
-  }
+  });
 }
 
 export interface NonLiteralDynamicImport {
@@ -453,17 +456,19 @@ export async function extractAstImportsAsync(
   filePath: string,
   log?: LogHandler,
 ): Promise<AstImportRecord[]> {
-  try {
-    const code = await fs.promises.readFile(filePath, 'utf-8');
-    return extractAstImportsFromCode(code, filePath, log) ?? [];
-  } catch (error: unknown) {
-    const err = error as NodeJS.ErrnoException;
-    if (err.code === 'ENOENT') {
+  return getOrExtractAsync('ast-imports', filePath, async () => {
+    try {
+      const code = await fs.promises.readFile(filePath, 'utf-8');
+      return extractAstImportsFromCode(code, filePath, log) ?? [];
+    } catch (error: unknown) {
+      const err = error as NodeJS.ErrnoException;
+      if (err.code === 'ENOENT') {
+        return [];
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
+      emitLog(log, 'debug', `  Detail: ${message}`);
       return [];
     }
-    const message = err instanceof Error ? err.message : String(err);
-    emitLog(log, 'warn', `[System] [NITS Parser] Warning: Failed to parse imports in "${filePath}".`);
-    emitLog(log, 'debug', `  Detail: ${message}`);
-    return [];
-  }
+  });
 }
