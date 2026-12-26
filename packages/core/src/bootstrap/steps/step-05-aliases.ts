@@ -46,7 +46,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
   // Ensure required context variables exist.
   // config and log are guaranteed to be defined at this point by step-01,
   // resolvedModules by step-02.
-  const { config, log, registry, resolvedModules, cwd } = ctx;
+  const { config, log, registry, resolvedModules } = ctx;
   if (!config || !resolvedModules || !log) return;
 
   const pureModuleAliases: Record<string, string> = {};
