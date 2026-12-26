@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Domain facade validation in `no-undeclared-imports`**: Checks `@<domain>` declarations in `Module().imports[]` and validates imported symbols against `Domain().exports[]`.
+- **Physical path resolution in `no-private-imports`**: Resolves `@modules/*`, `@shared/*`, `@<domain>/*`, and configured `kerith.config.*` aliases (including wildcards) to physical files to enforce unit `index` boundaries regardless of segment depth.
+
+### Changed
+- **`no-relative-boundary`**: Now blocks `@modules/<parent>` imports from inside SubModules (`PARENT_INDEX`).
+- **`no-shared-scope-violation`**: Supports wildcard aliases in `kerith.config.*` and real `src/<domain>/` layouts when detecting cross-domain `_shared` access.
+
 ## [2.0.0-alpha.1] - 2026-06-04
 
 ### Added

@@ -11,10 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Black-Box Modules, Domains & SubModules (Phases 1–9)**:
+  - Exact single-entrypoint alias resolution (`@modules/<name>`, `@<domain>`, `@shared`, `@<domain>/shared`) in runtime (`createAliasMatcher`), `preload.js` (`createResolveHook`), and `tsconfig.json` (`generatePathAliases`), with no automatic `/*` wildcards or implicit prefixes.
+  - Runtime boundary protection in `createAliasMatcher()` blocking path traversal and private module access via manual wildcard/prefix aliases (`ALIAS_INVALID`), plus static config validation in `loadKerithConfig` (`ALIAS_RESERVED`) and `kerith check` (`ALIAS_INTO_MODULE`, `CONFLICTING_ALIAS_NAME`, `ALIAS_NPM_COLLISION`).
+  - Complete Global & Domain Shared enforcement (`SHARED_IMPORTS_BUSINESS`, `SHARED_SCOPE_VIOLATION`, `SHARED_MISSING_INDEX`, `SHARED_CONTAINS_IDENTIFIER`, `SHARED_IN_IMPORTS`), separate `type: 'shared'` file analysis graph, and Mtime/cache revalidation for shared folders.
+  - `Domain()` facade contract enforcement (`FACADE_EXPORT_MISMATCH`, `DOMAIN_MISSING_FACADE`, `INVALID_DECLARATION` when mixing `Domain()` + `Module()` in one index), type-only export support (`export type` / `export interface`) in runtime and `check`, and domain-facade coupling metrics (`fanInMap` on `@<domain>`).
+  - SubModule boundary & lifecycle rules across runtime and `kerith check`: inherited parent `imports[]`, `SUBMODULE_OUTSIDE_FOLDER`, full ancestor-chain `SUBMODULE_NESTED`, `SUBMODULE_DIRECT_SIBLING`, `PARENT_INDEX` (`@modules/<parent>`), internal sibling cycle detection, and `SUBMODULE_STALE_IDENTITY`.
+  - Added `UNUSED_IMPORT` detection in `kerith check`, physical-path `PRIVATE_IMPORT` resolution, outside-module import checks (`R421`), opt-in `rules.maxModuleExports` (`TOO_MANY_EXPORTS`, disabled by default), `prefix` normalization, non-fatal missing `origin` handling, `nits.similarityThreshold` range validation, and adaptive similarity thresholds.
 - **Static alias discovery (Phase 3 / 7.1)**: `scanAliasDeclarations()` scans `origin` for `Config()`, `Client()`, `Store()`, `Provider()` and `Adapter()` imported from `@kerith/app` / `@kerith/identifiers`. Step 05b injects the resulting `key → file` table into the alias runtime before dynamic imports run, so `@prefix/name` works without the declaring file having been evaluated first. Duplicate declarations and dependency cycles (`ALIAS_CIRCULAR`, with the full chain and declaring files) fail fast before Step 06.
 - `kerith sync-preload` and `kerith build` now generate `.kerith/alias-table.json` and initialize the virtual alias hooks from it. The table maps source declarations to compiled output paths for production; it must be deployed alongside `dist/`.
 - **`kerith check` alias rules**: new `undeclared-alias` and `alias-cycle` violations, with "did you mean" hints for typos. Alias-channel imports are excluded from domain/module boundary checks and validated by the new rules instead.
 - **`kerith sync-types` type inference**: generated alias declarations infer the factory return type (including awaited async and generic factories) and fall back to `unknown` when a type cannot be referenced safely. The generated file no longer depends on `@kerith/app` being resolvable.
+
+### Changed
+
+- `DEFAULT_QUALITY_RULES.unusedExports` is now `false` by default until symbol-level reimplementation; `rules.circularDependency` is now also honoured during runtime validation (`step-07-validations.ts`).
+- `SUBMODULE_DIRECT_SIBLING` now emits a warning in both runtime (`normal`/`strict`) and `kerith check`.
 
 ### Fixed
 

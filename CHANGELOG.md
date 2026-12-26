@@ -14,11 +14,28 @@ For full technical details, see the individual package changelogs:
 
 ### `@kerith/core`
 
+- **Black-Box Modules, Domains & SubModules**:
+  - Enforced strict single-entry-point resolution (`@modules/<name>`, `@<domain>`, `@shared`, `@<domain>/shared`) pointing directly to `index` files without automatic `/*` wildcards or implicit prefixes in runtime hooks, `preload.js`, and `tsconfig.json`.
+  - Unified runtime (`createAliasMatcher`) and pre-loader (`createResolveHook`) resolution precedence with path-traversal and private-module boundary guards (`ALIAS_INVALID`), plus static config alias checks (`ALIAS_RESERVED`, `ALIAS_INTO_MODULE`, `CONFLICTING_ALIAS_NAME`, `ALIAS_NPM_COLLISION`).
+  - Added full Shared isolation and lifecycle rules (`SHARED_IMPORTS_BUSINESS`, `SHARED_SCOPE_VIOLATION`, `SHARED_MISSING_INDEX`, `SHARED_CONTAINS_IDENTIFIER`), dedicated shared file analysis graph, and Mtime/cache revalidation for global and domain `_shared`.
+  - Enforced `Domain()` facade contracts (`FACADE_EXPORT_MISMATCH`, `DOMAIN_MISSING_FACADE`, `INVALID_DECLARATION`), type-only export support (`export type` / `export interface`) in runtime and `check`, and domain-facade coupling metrics (`fanInMap` on `@<domain>`).
+  - Aligned SubModule analysis across runtime and `kerith check`: inherited parent `imports[]`, `SUBMODULE_OUTSIDE_FOLDER`, full ancestor `SUBMODULE_NESTED`, `SUBMODULE_DIRECT_SIBLING`, `PARENT_INDEX` (`@modules/<parent>`), sibling cycle detection, and `SUBMODULE_STALE_IDENTITY`.
+  - Added `UNUSED_IMPORT` detection and opt-in `rules.maxModuleExports` (`TOO_MANY_EXPORTS`, disabled by default) in `kerith check`, disabled `unusedExports` by default until symbol-level reimplementation, and added `prefix` normalization, `origin`-missing tolerance, and adaptive `nits.similarityThreshold`.
 - Completed Phase 3 alias-channel discovery: static scan under `origin`, `key → file` table injected at bootstrap Step 05b, duplicate detection and dependency-cycle detection (`ALIAS_CIRCULAR`) before dynamic imports.
 - `kerith check` now reports undeclared `@prefix/name` imports and alias cycles, and no longer treats alias-channel imports as module/domain boundary violations.
 - Fixed alias-channel imports being invisible to the CLI module graph, `resolveAliases: false` being ignored by `check`, and fatal scan errors crashing the command instead of becoming blocking violations.
 - Renamed-import warnings now originate from the scanner, `strictLiteralName: false` is honoured, and the static-scan limitations are documented.
 - `kerith sync-types` now infers factory return types (including awaited async and generic factories) and falls back to `unknown` when a type cannot be referenced safely.
+
+### `@kerith/eslint-plugin`
+
+- Upgraded `no-private-imports` to resolve physical target paths (including configured `kerith.config.*` wildcard/exact aliases and `@shared/*` / `@<domain>/shared/*` subpaths) against unit exposure contracts instead of segment counting.
+- Enhanced `no-undeclared-imports` to validate `@<domain>` facade declarations in `imports[]` and imported symbols against `Domain().exports[]`.
+- Updated `no-relative-boundary` to block `@modules/<parent>` inside SubModules (`PARENT_INDEX`), and enhanced `no-shared-scope-violation` and `no-shared-imports-business` to handle wildcard aliases and real `src/<domain>/` layouts.
+
+### `@kerith/testing`
+
+- Updated E2E fixtures (`02-full-surface-core`, `04-error-paths/circular-dependency`) to use exact `@modules/<name>` entrypoints and the `<module>/submodules/<name>/` SubModule layout, and sorted NITS registry snapshots deterministically in `02-full-surface.test.ts`.
 
 ### `@kerith/app`
 
@@ -38,7 +55,6 @@ For full technical details, see the individual package changelogs:
 
 - **Automated Monorepo Publishing with Changesets**: Migrated the publication strategy to Changesets (`@changesets/cli`) to support independent versioning and selective package publication (`core`, `identifiers`, `eslint-plugin`, `app`, `create-kerith`).
 - **Main-only Release Pipeline**: Configured `.github/workflows/publish.yml` to trigger exclusively on `push` to `main`, generating automatic "Version Packages" pull requests when changesets exist and publishing only modified packages to npm with `--provenance`. `develop` branch remains reserved for validation and pre-release integration.
-
 
 > **Note:** v1.0.0 - v1.8.1 were developed under the `Nodulus` repository
 > prior to the KerithJS rebranding. Full history is preserved below for reference.
