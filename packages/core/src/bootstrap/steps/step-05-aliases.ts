@@ -106,7 +106,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
 
   const normalizedConfigAliases: Record<string, string> = {};
   for (const [alias, absPath] of config.resolvedAliases) {
-    registry.registerAlias(alias, absPath);
+    registry.registerAlias(alias, absPath, { source: 'config' });
     normalizedConfigAliases[alias] = absPath;
     if (log) {
       log.debug(`Alias registered: ${alias} → ${absPath}`, {
@@ -116,14 +116,6 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
         _module: "alias",
       });
     }
-  }
-
-  // Registrar @modules como alias built-in
-  if (config.modules) {
-    const modulesDir = config.modules.replace(/\/\*$/, "");
-    registry.registerAlias("@modules", path.resolve(cwd, modulesDir));
-  } else if (config.origin) {
-    registry.registerAlias("@modules", path.resolve(cwd, config.origin));
   }
 
   await activateAliasResolver(pureModuleAliases, normalizedConfigAliases, log, {

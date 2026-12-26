@@ -27,18 +27,19 @@ describe('P4 getAliases and resolveAlias', () => {
       expect(aliases['@shared']).toBe('/abs/path/to/shared');
     });
 
-    it('should exclude config aliases when includeConfigAliases is false', async () => {
+    it('should exclude config aliases when includeConfigAliases is false while preserving shared', async () => {
       const aliases = await getAliases({ includeConfigAliases: false });
       expect(aliases).toHaveProperty('@modules/users');
       expect(aliases).toHaveProperty('@modules/users/*');
-      expect(aliases).not.toHaveProperty('@shared');
+      expect(aliases).toHaveProperty('@shared');
       expect(aliases).not.toHaveProperty('@config');
     });
 
     it('should respect includeFolders as a legacy alias for includeConfigAliases', async () => {
       const aliases = await getAliases({ includeFolders: false });
       expect(aliases).toHaveProperty('@modules/users');
-      expect(aliases).not.toHaveProperty('@shared');
+      expect(aliases).toHaveProperty('@shared');
+      expect(aliases).not.toHaveProperty('@config');
     });
 
     it('should prioritize includeConfigAliases over includeFolders', async () => {

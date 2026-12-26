@@ -23,6 +23,7 @@ export type CheckOnlySeverityCode =
   | 'ALIAS_SCAN_ERROR'
   | 'FAN_OUT_HIGH'
   | 'FAN_IN_HIGH'
+  | 'DEEP_IMPORT'
   | 'MODULE_DEPTH_EXCEEDED'
   | 'MODULE_TOO_LARGE'
   | 'TOO_MANY_SUBMODULES'
@@ -151,6 +152,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   ALIAS_SCAN_ERROR:               { normal: 'off',   strict: 'off',   check: 'error' },
   FAN_OUT_HIGH:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
   FAN_IN_HIGH:                    { normal: 'off',   strict: 'off',   check: 'warn'  },
+  DEEP_IMPORT:                    { normal: 'off',   strict: 'off',   check: 'off',  lint: 'warn'  },
   MODULE_DEPTH_EXCEEDED:          { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'warn'  },
   MODULE_TOO_LARGE:               { normal: 'off',   strict: 'off',   check: 'warn'  },
   TOO_MANY_SUBMODULES:            { normal: 'off',   strict: 'off',   check: 'warn'  },
@@ -214,7 +216,7 @@ export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-undeclared-shared': 'UNDECLARED_SHARED',
   'kerith/no-shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
   'kerith/no-shared-imports-business': 'SHARED_IMPORTS_BUSINESS',
-  'kerith/no-deep-imports': 'MODULE_DEPTH_EXCEEDED',
+  'kerith/no-deep-imports': 'DEEP_IMPORT',
   'kerith/no-module-non-literal-options': 'MODULE_NON_LITERAL_OPTIONS',
   'kerith/no-export-default': 'EXPORT_DEFAULT_FORBIDDEN',
   'kerith/no-export-star': 'EXPORT_STAR_FORBIDDEN',

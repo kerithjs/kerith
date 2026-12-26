@@ -81,8 +81,9 @@ export interface InternalRegistry extends KerithRegistryAdvanced {
   hasModuleById(nitsId: string): boolean;
   getModuleById(nitsId: string): RegisteredModule | undefined;
   getModuleByPath(dirPath: string): RegisteredModule | undefined;
-  registerAlias(alias: string, path: string, options?: { virtual?: boolean }): void;
+  registerAlias(alias: string, path: string, options?: { virtual?: boolean; source?: 'config' | 'structural' | 'virtual' }): void;
   isVirtualAlias(alias: string): boolean;
+  isConfigAlias(alias: string): boolean;
   registerShared(entry: SharedEntry, log?: LogHandler): boolean;
   getShared(alias: string): SharedEntry | undefined;
   getAllShared(): SharedEntry[];
@@ -206,6 +207,7 @@ export function createRegistry(): InternalRegistry {
 
   const aliases = new Map<string, string>();
   const virtualAliases = new Set<string>();
+  const configAliases = new Set<string>();
   const shared = new Map<string, SharedEntry>();
   const controllers = new Map<string, ControllerEntry>();
   const services = new Map<string, ServiceEntry>();
@@ -504,15 +506,22 @@ export function createRegistry(): InternalRegistry {
       return 'module';
     },
 
-    registerAlias(alias: string, targetPath: string, options?: { virtual?: boolean }): void {
+    registerAlias(alias: string, targetPath: string, options?: { virtual?: boolean; source?: 'config' | 'structural' | 'virtual' }): void {
       aliases.set(alias, targetPath);
       if (options?.virtual || targetPath.startsWith('kerith-alias:')) {
         virtualAliases.add(alias);
+      }
+      if (options?.source === 'config') {
+        configAliases.add(alias);
       }
     },
 
     isVirtualAlias(alias: string): boolean {
       return virtualAliases.has(alias) || aliases.get(alias)?.startsWith('kerith-alias:') === true;
+    },
+
+    isConfigAlias(alias: string): boolean {
+      return configAliases.has(alias);
     },
 
     registerShared(entry: SharedEntry, log?: LogHandler): boolean {
@@ -625,6 +634,7 @@ export function createRegistry(): InternalRegistry {
       submodulesByPath.clear();
       aliases.clear();
       virtualAliases.clear();
+      configAliases.clear();
       shared.clear();
       controllers.clear();
       services.clear();
