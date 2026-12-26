@@ -3,6 +3,7 @@ import type { Logger } from '../types/index.js';
 import { KerithError } from './errors.js';
 import { getRegisteredScheduleProviders } from '../extension/store.js';
 import { getAliasRuntime } from '../aliases/runtime.js';
+import { markStopping } from '../bootstrap/steps/step-00-guard.js';
 
 // ─── Shutdown Manager ─────────────────────────────────────────────────────────
 //
@@ -78,6 +79,7 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
     // Prevent double-execution if SIGINT and SIGTERM fire at the same time.
     if (isShuttingDown) return;
     isShuttingDown = true;
+    markStopping();
 
     logger.info('Graceful shutdown initiated...', { _module: 'shutdown' });
 
@@ -112,7 +114,10 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
         } catch (err: unknown) {
           hasFailure = true;
           const message = err instanceof Error ? err.message : String(err);
-          logger.error(`Extension schedule ${schedule.name} threw an error during shutdown: ${message}`, { _module: 'shutdown' });
+          logger.error(`Extension schedule ${schedule.name} threw an error during shutdown: ${message}`, {
+            _module: 'shutdown',
+            service: err instanceof KerithError ? 'system' : 'app',
+          });
         }
       }
 
@@ -124,7 +129,10 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
         } catch (err: unknown) {
           hasFailure = true;
           const message = err instanceof Error ? err.message : String(err);
-          logger.error(`onShutdown hook threw an error: ${message}`, { _module: 'shutdown' });
+          logger.error(`onShutdown hook threw an error: ${message}`, {
+            _module: 'shutdown',
+            service: err instanceof KerithError ? 'system' : 'app',
+          });
         }
       }
 

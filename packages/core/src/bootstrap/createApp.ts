@@ -13,11 +13,11 @@ import { getRegisteredScheduleProviders, getRegisteredAliasProviders, getRegiste
 import { getAliasRuntime } from "../aliases/runtime.js";
 import { updateAliasCache, clearAliasCache } from "../aliases/cache.js";
 import { clearAliasResolverOptions } from "../aliases/resolver.js";
-import type { CreateAppOptions, KerithApp } from "../types/index.js";
+import type { CreateAppOptions, KerithApp, KerithAppState } from "../types/index.js";
 
 // Bootstrap
 import type { BootstrapContext } from "./context.js";
-import { runGuard, markBootstrapped, releaseBootstrap } from "./steps/step-00-guard.js";
+import { runGuard, markBootstrapped, releaseBootstrap, getAppState } from "./steps/step-00-guard.js";
 import { runConfigLoad } from "./steps/step-01-config.js";
 import { runSetupPhase } from "./steps/step-01b-setup.js";
 import { runCacheAndScan } from "./steps/step-02-cache-scan.js";
@@ -203,7 +203,10 @@ export async function createApp(
           await schedule.execute();
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
-          log.error(`Extension schedule ${schedule.name} threw an error during after-bootstrap: ${message}`, { _module: 'boot' });
+          log.error(`Extension schedule ${schedule.name} threw an error during after-bootstrap: ${message}`, {
+            _module: 'boot',
+            service: err instanceof KerithError ? 'system' : 'app',
+          });
         }
       }
 
@@ -211,6 +214,9 @@ export async function createApp(
       markBootstrapped();
 
       return {
+        get state(): KerithAppState {
+          return getAppState() as KerithAppState;
+        },
         modules: safeRegisteredModules,
         routes: mountedRoutes,
         registry,
@@ -227,7 +233,10 @@ export async function createApp(
               await schedule.execute();
             } catch (err: unknown) {
               const message = err instanceof Error ? err.message : String(err);
-              log.error(`Extension schedule ${schedule.name} threw an error during on-listen: ${message}`, { _module: 'boot' });
+              log.error(`Extension schedule ${schedule.name} threw an error during on-listen: ${message}`, {
+                _module: 'boot',
+                service: err instanceof KerithError ? 'system' : 'app',
+              });
             }
           }
 

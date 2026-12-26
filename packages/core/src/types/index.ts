@@ -366,7 +366,10 @@ export interface ListenOptions {
   onShutdown?: () => void | Promise<void>;
 }
 
+export type KerithAppState = 'booting' | 'booted' | 'stopping' | 'failed';
+
 export interface KerithApp {
+  readonly state: KerithAppState;
   modules: RegisteredModule[];
   routes: MountedRoute[];
   registry: KerithRegistry;
