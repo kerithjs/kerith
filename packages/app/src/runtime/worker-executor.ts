@@ -1,4 +1,4 @@
-import { registerBindingProvider } from '@kerith/core'
+import { registerBindingProvider } from '@kerith/core/extension'
 import { getBindingPlugins } from '@kerith/identifiers'
 import { loadBullMQ } from '../adapters/bullmq.js'
 import { getRedisConnection } from '../adapters/redis-connection.js'

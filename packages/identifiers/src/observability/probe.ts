@@ -1,5 +1,5 @@
 // src/observability/probe.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
 import { registerSchedulePlugin } from '../channels/index.js';
 
 /**

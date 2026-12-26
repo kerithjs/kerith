@@ -13,7 +13,8 @@ const tsxLoaderUrl = pathToFileURL(require.resolve('tsx')).href;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const coreEntryUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
+const coreEntryUrl = pathToFileURL(path.resolve(__dirname, '../../src/internal/index.ts')).href;
+const corePublicUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
 const shutdownUrl = pathToFileURL(path.resolve(__dirname, '../../src/core/shutdown.ts')).href;
 const errorsUrl = pathToFileURL(path.resolve(__dirname, '../../src/core/errors.ts')).href;
 
@@ -101,7 +102,8 @@ describe('Block F: Process errors (L-5)', () => {
 
   it('F3/F4/F5: child process handles uncaughtException from app code, logs under [app], runs shutdown, and exits with 1', async () => {
     const result = await runChildScript(`
-      import { createLogger, defaultLogHandler } from ${JSON.stringify(coreEntryUrl)};
+      import { createLogger } from ${JSON.stringify(corePublicUrl)};
+      import { defaultLogHandler } from ${JSON.stringify(coreEntryUrl)};
       import { registerShutdown } from ${JSON.stringify(shutdownUrl)};
 
       const logger = createLogger(defaultLogHandler, 'info', 'boot');
@@ -128,7 +130,8 @@ describe('Block F: Process errors (L-5)', () => {
 
   it('F3/F4/F5: child process handles unhandledRejection of KerithError, logs under [system], runs shutdown, and exits with 1', async () => {
     const result = await runChildScript(`
-      import { createLogger, defaultLogHandler } from ${JSON.stringify(coreEntryUrl)};
+      import { createLogger } from ${JSON.stringify(corePublicUrl)};
+      import { defaultLogHandler } from ${JSON.stringify(coreEntryUrl)};
       import { registerShutdown } from ${JSON.stringify(shutdownUrl)};
       import { KerithError } from ${JSON.stringify(errorsUrl)};
 

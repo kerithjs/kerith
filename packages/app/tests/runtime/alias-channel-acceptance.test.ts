@@ -84,7 +84,7 @@ ${identifier}(${JSON.stringify(aliasName)}, async () => {
       entrypoint,
       `import service from ${JSON.stringify(`@${key}`)};
 import { createApp } from ${JSON.stringify(appSourceUrl)};
-import { getAliasRuntime } from '@kerith/core';
+import { getAliasRuntime } from '@kerith/core/internal';
 const again = await import(${JSON.stringify(`@${key}`)});
 await createApp();
 console.log(JSON.stringify({
@@ -188,7 +188,7 @@ describe('alias channel lifecycle across all identifiers', () => {
       fs.writeFileSync(
         entrypoint,
         `import { createApp } from ${JSON.stringify(appSourceUrl)};
-  import { getAliasRuntime } from '@kerith/core';
+  import { getAliasRuntime } from '@kerith/core/internal';
   globalThis.__aliasFactoryCalls = {};
   globalThis.__aliasDisposed = [];
   ${imports.map((imp) => `await import(${imp.replace("import '../../", "'./src/").replace("';", "'")});`).join('\n  ')}
@@ -264,7 +264,7 @@ describe('alias channel lifecycle across all identifiers', () => {
       fs.writeFileSync(
         entrypoint,
         `import { createApp } from ${JSON.stringify(appSourceUrl)};
-  import { activateAliasResolver } from '@kerith/core';
+  import { activateAliasResolver } from '@kerith/core/internal';
   await createApp();
   globalThis.__KERITH_PRELOAD_CONFIG__.preloaded = false;
   await activateAliasResolver({}, {

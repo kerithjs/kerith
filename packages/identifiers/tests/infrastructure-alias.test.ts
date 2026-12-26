@@ -1,13 +1,13 @@
 // tests/infrastructure-alias.test.ts
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { _resetAllChannels, getAliasPlugins } from '../src/channels/index.js'
-import { getAliasRuntime } from '@kerith/core'
+import { getAliasRuntime } from '@kerith/core/internal'
 
 // ─── Mock @kerith/core ─────────────────────────────────────────────────────────
 // getFileCallerInfo() uses a real stack trace — in tests the call depth differs.
 // We mock it to return a predictable filePath so our assertions stay stable.
-vi.mock('@kerith/core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@kerith/core')>()
+vi.mock('@kerith/core/internal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@kerith/core/internal')>()
   return {
     ...actual,
     getFileCallerInfo: (_name: string) => ({ filePath: '/mock/test-file.ts' }),

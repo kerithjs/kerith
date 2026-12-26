@@ -1,4 +1,4 @@
-import { registerBindingProvider } from '@kerith/core'
+import { registerBindingProvider } from '@kerith/core/extension'
 import { getBindingPlugins } from '@kerith/identifiers'
 import { loadSocketIOTransport } from '../adapters/socket-io.js'
 

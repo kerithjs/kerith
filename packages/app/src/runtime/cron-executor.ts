@@ -1,4 +1,4 @@
-import { registerScheduleProvider } from '@kerith/core'
+import { registerScheduleProvider } from '@kerith/core/extension'
 import { KerithError } from '@kerith/core'
 import { getSchedulePlugins } from '@kerith/identifiers'
 import { loadNodeCron } from '../adapters/node-cron.js'

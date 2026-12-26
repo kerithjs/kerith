@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { _resetExtensionStore } from '@kerith/core';
+import { _resetExtensionStore } from '@kerith/core/extension';
 import { _resetAllChannels } from '@kerith/identifiers';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -163,7 +163,8 @@ export default GuardedController;
     );
 
     vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
-    const { createApp, getRegisteredMiddlewareResolvers } = await import('../../src/index.js');
+    const { createApp } = await import('../../src/index.js');
+    const { getRegisteredMiddlewareResolvers } = await import('@kerith/core/extension');
     const app = express();
 
     try {

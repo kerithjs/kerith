@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createApp } from '../../src/index.js'
 import { Client } from '@kerith/identifiers'
-import { getRegisteredAliasProviders, getAliasRuntime } from '@kerith/core'
+import { getRegisteredAliasProviders } from '@kerith/core/extension';
+import { getAliasRuntime } from '@kerith/core/internal';
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

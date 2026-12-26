@@ -1,6 +1,6 @@
 import { KERITH_CONTROLLER, KERITH_ROUTES, KERITH_PARAMS } from './symbols.js';
 import type { AppControllerOptions, AppControllerMeta } from '../types/routing.js';
-import { getFileCallerInfo, getActiveRegistry } from '@kerith/core';
+import { getFileCallerInfo, getActiveRegistry } from '@kerith/core/internal';
 import path from 'node:path';
 
 export function Controller(prefix: string, options?: AppControllerOptions) {

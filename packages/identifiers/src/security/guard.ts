@@ -1,5 +1,5 @@
 // src/security/guard.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 export interface GuardOptions {

@@ -1,4 +1,4 @@
-import { registerAliasProvider } from '@kerith/core'
+import { registerAliasProvider } from '@kerith/core/extension'
 import { getAliasPlugins } from '@kerith/identifiers'
 
 export function executeAliasChannel() {

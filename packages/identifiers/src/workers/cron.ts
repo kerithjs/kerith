@@ -1,5 +1,5 @@
 // src/workers/cron.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
 import { registerSchedulePlugin } from '../channels/index.js';
 
 export interface CronOptions {

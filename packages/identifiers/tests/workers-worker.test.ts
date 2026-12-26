@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { _resetAllChannels, getBindingPlugins } from '../src/channels/index.js'
 
-vi.mock('@kerith/core', () => ({
+vi.mock('@kerith/core/internal', () => ({
   getFileCallerInfo: (_name: string) => ({ filePath: '/mock/test-file.ts' }),
 }))
 

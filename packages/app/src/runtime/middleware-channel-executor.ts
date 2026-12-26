@@ -1,4 +1,4 @@
-import { registerMiddlewareResolver, type MiddlewareResolver } from '@kerith/core'
+import { registerMiddlewareResolver, type MiddlewareResolver } from '@kerith/core/extension'
 import { getMiddlewarePlugins } from '@kerith/identifiers'
 
 export function executeMiddlewareChannel() {

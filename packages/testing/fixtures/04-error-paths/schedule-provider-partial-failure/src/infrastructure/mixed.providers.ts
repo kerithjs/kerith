@@ -1,4 +1,4 @@
-import { registerScheduleProvider } from '@kerith/core'
+import { registerScheduleProvider } from '@kerith/core/extension'
 
 export let GOOD_PROVIDER_RAN = false
 

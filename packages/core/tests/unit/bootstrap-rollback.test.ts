@@ -11,6 +11,7 @@ import { resetGlobalState } from '../../src/core/state.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const sourceUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
+const extSourceUrl = pathToFileURL(path.resolve(__dirname, '../../src/extension/index.ts')).href;
 
 async function runInTmpApp(
   files: Record<string, string>,
@@ -21,7 +22,10 @@ async function runInTmpApp(
   for (const [name, content] of Object.entries(files)) {
     const fullPath = path.join(tmpDir, name);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    fs.writeFileSync(fullPath, content.replace(/\{\{SOURCE\}\}/g, sourceUrl));
+    fs.writeFileSync(
+      fullPath,
+      content.replace(/\{\{SOURCE\}\}/g, sourceUrl).replace(/\{\{EXT_SOURCE\}\}/g, extSourceUrl),
+    );
   }
 
   fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({ type: 'module' }));
@@ -111,7 +115,8 @@ describe('Bootstrap Rollback (L-1)', () => {
       {
         'kerith.config.js': `export default { prefix: '/api', strict: false };`,
         'src/modules/users/index.ts': `
-          import { Module, registerBindingProvider } from '{{SOURCE}}';
+          import { Module } from '{{SOURCE}}';
+          import { registerBindingProvider } from '{{EXT_SOURCE}}';
           Module('users');
           registerBindingProvider({
             name: 'broken-binding',
@@ -220,7 +225,8 @@ describe('Bootstrap Rollback (L-1)', () => {
       {
         'kerith.config.js': `export default { prefix: '/api', strict: false };`,
         'src/modules/users/index.ts': `
-          import { Module, registerBindingProvider } from '{{SOURCE}}';
+          import { Module } from '{{SOURCE}}';
+          import { registerBindingProvider } from '{{EXT_SOURCE}}';
           Module('users');
           registerBindingProvider({
             name: 'fail-once',

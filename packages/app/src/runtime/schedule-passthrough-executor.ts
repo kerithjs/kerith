@@ -1,4 +1,4 @@
-import { registerScheduleProvider } from '@kerith/core'
+import { registerScheduleProvider } from '@kerith/core/extension'
 import { getSchedulePlugins } from '@kerith/identifiers'
 
 export function executeSchedulePassthroughChannel() {

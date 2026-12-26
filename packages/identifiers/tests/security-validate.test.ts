@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { _resetAllChannels, getMiddlewarePlugins } from '../src/channels/index.js'
 import type { ValidatableSchema } from '../src/security/validate.js'
 
-vi.mock('@kerith/core', () => ({
+vi.mock('@kerith/core/internal', () => ({
   getFileCallerInfo: (_name: string) => ({ filePath: '/mock/test-file.ts' }),
 }))
 

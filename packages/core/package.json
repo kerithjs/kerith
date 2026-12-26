@@ -23,6 +23,10 @@
       "types": "./dist/extension/index.d.ts",
       "import": "./dist/extension/index.js"
     },
+    "./internal": {
+      "types": "./dist/internal/index.d.ts",
+      "import": "./dist/internal/index.js"
+    },
     "./cli": {
       "types": "./dist/cli/api.d.ts",
       "import": "./dist/cli/api.js"

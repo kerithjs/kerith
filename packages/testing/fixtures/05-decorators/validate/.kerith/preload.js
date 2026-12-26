@@ -13,8 +13,8 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@modules/users': resolve(__dirname, '../src/modules/users/index.ts'),
     '@modules/health': resolve(__dirname, '../src/modules/health/index.ts'),
+    '@modules/users': resolve(__dirname, '../src/modules/users/index.ts'),
   },
   contextual: {
     manualAliases: [],
@@ -22,8 +22,8 @@ const KERITH_PRELOAD_CONFIG = {
 
     ],
     modules: [
-      { name: 'users', indexPath: resolve(__dirname, '../src/modules/users/index.ts'), dirPath: resolve(__dirname, '../src/modules/users') },
       { name: 'health', indexPath: resolve(__dirname, '../src/modules/health/index.ts'), dirPath: resolve(__dirname, '../src/modules/health') },
+      { name: 'users', indexPath: resolve(__dirname, '../src/modules/users/index.ts'), dirPath: resolve(__dirname, '../src/modules/users') },
     ],
   },
   aliasTable: {},

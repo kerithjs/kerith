@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { getAliases, resolveAlias, _resetWarnedVirtualAlias } from '../../src/index.js';
+import { getAliases, resolveAlias } from '../../src/index.js';
+import { _resetWarnedVirtualAlias } from '../../src/internal/index.js';
 import { updateAliasCache, clearAliasCache } from '../../src/aliases/cache.js';
 
 describe('P4 getAliases and resolveAlias', () => {

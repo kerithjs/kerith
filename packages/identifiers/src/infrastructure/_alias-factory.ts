@@ -2,7 +2,7 @@
 // Internal helper — NOT exported from src/index.ts.
 // Each alias-channel identifier is a thin wrapper produced by this factory.
 
-import { getFileCallerInfo, getAliasRuntime } from '@kerith/core';
+import { getFileCallerInfo, getAliasRuntime } from '@kerith/core/internal';
 import { registerAliasPlugin } from '../channels/index.js';
 
 /**
