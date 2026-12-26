@@ -236,6 +236,7 @@ export async function createApp(
             onShutdown: listenOptions?.onShutdown,
             logger: log,
             timeoutMs: config.shutdownTimeoutMs,
+            handleProcessErrors: config.handleProcessErrors,
           });
         },
       };

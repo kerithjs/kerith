@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import type { Logger } from '../types/index.js';
+import { KerithError } from './errors.js';
 import { getRegisteredScheduleProviders } from '../extension/store.js';
 import { getAliasRuntime } from '../aliases/runtime.js';
 
@@ -29,6 +30,24 @@ export interface ShutdownManagerOptions {
   logger: Logger;
   /** Global shutdown timeout in ms (server close + hooks + disposeAll). Defaults to 10000. */
   timeoutMs?: number;
+  /** Opt-in: install `uncaughtException` and `unhandledRejection` handlers that trigger graceful shutdown and exit 1. */
+  handleProcessErrors?: boolean;
+}
+
+function classifyErrorChannel(err: unknown): 'system' | 'app' {
+  if (err instanceof KerithError) {
+    return 'system';
+  }
+  if (err instanceof Error && typeof err.stack === 'string') {
+    if (
+      err.stack.includes('@kerith/core') ||
+      err.stack.includes('packages/core/src') ||
+      err.stack.includes('packages\\core\\src')
+    ) {
+      return 'system';
+    }
+  }
+  return 'app';
 }
 
 /**
@@ -44,8 +63,15 @@ export interface ShutdownManagerOptions {
  * @returns A `shutdown()` function you can call programmatically (e.g. in tests) which also contains an `.unregister()` method to remove the listeners.
  */
 export function registerShutdown(options: ShutdownManagerOptions): import('../types/index.js').ShutdownHook {
-  const { server, onShutdown, logger, timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS } = options;
+  const {
+    server,
+    onShutdown,
+    logger,
+    timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS,
+    handleProcessErrors = false,
+  } = options;
   let isShuttingDown = false;
+  let forceFailureExit = false;
 
   const shutdown = async (): Promise<void> => {
     // ─── Guard ────────────────────────────────────────────────────────────────
@@ -55,7 +81,7 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
 
     logger.info('Graceful shutdown initiated...', { _module: 'shutdown' });
 
-    let hasFailure = false;
+    let hasFailure = forceFailureExit;
     let timedOut = false;
 
     const runSequence = async (): Promise<void> => {
@@ -142,10 +168,10 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
       }
     }
 
-    if (!timedOut && !hasFailure) {
+    if (!timedOut && !hasFailure && !forceFailureExit) {
       logger.info('Process terminated cleanly.', { _module: 'shutdown' });
     }
-    process.exit(hasFailure ? 1 : 0);
+    process.exit(hasFailure || forceFailureExit ? 1 : 0);
   };
 
   // ─── Signal & IPC registration ────────────────────────────────────────────
@@ -180,11 +206,40 @@ export function registerShutdown(options: ShutdownManagerOptions): import('../ty
   // Windows-compatible IPC shutdown (used by kerith dev watcher)
   process.on('message', messageHandler);
 
+  let uncaughtHandler: ((err: Error) => void) | undefined;
+  let rejectionHandler: ((reason: unknown) => void) | undefined;
+
+  if (handleProcessErrors) {
+    const handleFatalError = (kind: 'uncaughtException' | 'unhandledRejection', err: unknown) => {
+      const channel = classifyErrorChannel(err);
+      const message = err instanceof Error ? err.message : String(err);
+      logger.error(`Fatal ${kind}: ${message}`, {
+        _module: 'process',
+        service: channel,
+        err: err instanceof Error ? err : new Error(message),
+      });
+      forceFailureExit = true;
+      void shutdown();
+    };
+
+    uncaughtHandler = (err: Error) => handleFatalError('uncaughtException', err);
+    rejectionHandler = (reason: unknown) => handleFatalError('unhandledRejection', reason);
+
+    process.on('uncaughtException', uncaughtHandler);
+    process.on('unhandledRejection', rejectionHandler);
+  }
+
   const hook = shutdown as import('../types/index.js').ShutdownHook;
   hook.unregister = () => {
     process.removeListener('SIGINT', sigintHandler);
     process.removeListener('SIGTERM', sigtermHandler);
     process.removeListener('message', messageHandler);
+    if (uncaughtHandler) {
+      process.removeListener('uncaughtException', uncaughtHandler);
+    }
+    if (rejectionHandler) {
+      process.removeListener('unhandledRejection', rejectionHandler);
+    }
   };
 
   return hook;

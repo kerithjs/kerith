@@ -19,6 +19,7 @@ export const DEFAULTS: Omit<ResolvedConfig, 'aliases' | 'modules' | 'origin'> = 
 
   requirePreloader: false,
   shutdownTimeoutMs: 10_000,
+  handleProcessErrors: false,
   rules: {
     moduleLoadTimeout: DEFAULT_QUALITY_RULES.moduleLoadTimeout,
     stalePurgeCycles: DEFAULT_QUALITY_RULES.stalePurgeCycles,
@@ -75,6 +76,7 @@ export const loadConfig = async (
 
     requirePreloader:    fileConfig.requirePreloader    ?? DEFAULTS.requirePreloader,
     shutdownTimeoutMs:   fileConfig.shutdownTimeoutMs   ?? DEFAULTS.shutdownTimeoutMs,
+    handleProcessErrors: fileConfig.handleProcessErrors ?? DEFAULTS.handleProcessErrors,
     rules: {
       moduleLoadTimeout: (typeof fileConfig.rules?.moduleLoadTimeout === 'number'
         ? fileConfig.rules.moduleLoadTimeout

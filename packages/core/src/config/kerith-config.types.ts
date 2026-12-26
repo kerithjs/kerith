@@ -54,6 +54,13 @@ export interface KerithConfig {
    */
   shutdownTimeoutMs?: number;
   /**
+   * Opt-in handler for process-level `uncaughtException` and `unhandledRejection`
+   * events. When `true`, Kerith logs the error under `[system]` or `[app]`,
+   * executes graceful shutdown, and exits with code `1` without attempting recovery.
+   * @default false
+   */
+  handleProcessErrors?: boolean;
+  /**
    * Alias configuration.
    */
   aliases?: AliasMap;

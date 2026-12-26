@@ -52,6 +52,7 @@ const KNOWN_CONFIG_KEYS = new Set([
   'aliases',
   'moduleLoadTimeoutMs',
   'shutdownTimeoutMs',
+  'handleProcessErrors',
 ]);
 
 const NON_STATIC_GLOBAL_CALLS = new Set([
