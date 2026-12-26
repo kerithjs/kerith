@@ -95,12 +95,62 @@ export interface InternalRegistry extends KerithRegistryAdvanced {
   getRawModule(name: string, domain?: string): ModuleEntry | undefined;
   registerFileMetadata(entry: FileEntry): void;
   getAllServices(): ServiceEntry[];
-  getService(name: string): ServiceEntry | undefined;
+  getService(name: string, scope?: { domain?: string; module?: string }): ServiceEntry | undefined;
   getAllRepositories(): RepositoryEntry[];
-  getRepository(name: string): RepositoryEntry | undefined;
+  getRepository(name: string, scope?: { domain?: string; module?: string }): RepositoryEntry | undefined;
   getAllSchemas(): SchemaEntry[];
-  getSchema(name: string): SchemaEntry | undefined;
+  getSchema(name: string, scope?: { domain?: string; module?: string }): SchemaEntry | undefined;
   clearRegistry(): void;
+}
+
+function buildScopedMetadataKey(name: string, module: string, domain?: string): string {
+  return domain ? `${domain}/${module}/${name}` : `${module}/${name}`;
+}
+
+function registerScopedMetadata<T extends FileEntry>(
+  map: Map<string, T>,
+  entry: T,
+  errorCode: 'DUPLICATE_SERVICE' | 'DUPLICATE_REPOSITORY' | 'DUPLICATE_SCHEMA',
+  label: string,
+): void {
+  const key = buildScopedMetadataKey(entry.name, entry.module, entry.domain);
+  const existing = map.get(key);
+  if (existing) {
+    const scopeLabel = entry.domain ? `${entry.domain}/${entry.module}` : entry.module;
+    throw new KerithError(
+      errorCode,
+      `${label} "${entry.name}" is already registered in "${scopeLabel}" (${existing.path} and ${entry.path}). Each ${label}() name must be unique within its domain and module.`,
+      `Conflicting files: ${existing.path}, ${entry.path}`,
+    );
+  }
+  map.set(key, entry);
+}
+
+function lookupScopedMetadata<T extends FileEntry>(
+  map: Map<string, T>,
+  label: string,
+  name: string,
+  scope?: { domain?: string; module?: string },
+): T | undefined {
+  if (scope?.module !== undefined) {
+    return map.get(buildScopedMetadataKey(name, scope.module, scope.domain));
+  }
+
+  const matches = Array.from(map.values()).filter(
+    (entry) => entry.name === name && (scope?.domain === undefined || entry.domain === scope.domain),
+  );
+
+  if (matches.length === 0) {
+    return undefined;
+  }
+  if (matches.length === 1) {
+    return matches[0];
+  }
+
+  const scopes = matches.map((m) => (m.domain ? `${m.domain}/${m.module}` : m.module)).join(', ');
+  throw new Error(
+    `${label} "${name}" is ambiguous across multiple scopes (${scopes}). Pass { domain, module } to disambiguate.`,
+  );
 }
 
 function resolveModuleId(
@@ -531,32 +581,11 @@ export function createRegistry(): InternalRegistry {
 
     registerFileMetadata(entry: FileEntry): void {
       if (entry.type === 'service') {
-        if (services.has(entry.name)) {
-          throw new KerithError(
-            'DUPLICATE_SERVICE',
-            `A service named "${entry.name}" is already registered. Each Service() name must be unique within the registry.`,
-            `Duplicate name: ${entry.name}`,
-          );
-        }
-        services.set(entry.name, entry);
+        registerScopedMetadata(services, entry, 'DUPLICATE_SERVICE', 'Service');
       } else if (entry.type === 'repository') {
-        if (repositories.has(entry.name)) {
-          throw new KerithError(
-            'DUPLICATE_REPOSITORY',
-            `A repository named "${entry.name}" is already registered. Each Repository() name must be unique within the registry.`,
-            `Duplicate name: ${entry.name}`,
-          );
-        }
-        repositories.set(entry.name, entry);
+        registerScopedMetadata(repositories, entry, 'DUPLICATE_REPOSITORY', 'Repository');
       } else if (entry.type === 'schema') {
-        if (schemas.has(entry.name)) {
-          throw new KerithError(
-            'DUPLICATE_SCHEMA',
-            `A schema named "${entry.name}" is already registered. Each Schema() name must be unique within the registry.`,
-            `Duplicate name: ${entry.name}`,
-          );
-        }
-        schemas.set(entry.name, entry);
+        registerScopedMetadata(schemas, entry, 'DUPLICATE_SCHEMA', 'Schema');
       }
     },
 
@@ -564,24 +593,24 @@ export function createRegistry(): InternalRegistry {
       return Array.from(services.values());
     },
 
-    getService(name: string): ServiceEntry | undefined {
-      return services.get(name);
+    getService(name: string, scope?: { domain?: string; module?: string }): ServiceEntry | undefined {
+      return lookupScopedMetadata(services, 'Service', name, scope);
     },
 
     getAllRepositories(): RepositoryEntry[] {
       return Array.from(repositories.values());
     },
 
-    getRepository(name: string): RepositoryEntry | undefined {
-      return repositories.get(name);
+    getRepository(name: string, scope?: { domain?: string; module?: string }): RepositoryEntry | undefined {
+      return lookupScopedMetadata(repositories, 'Repository', name, scope);
     },
 
     getAllSchemas(): SchemaEntry[] {
       return Array.from(schemas.values());
     },
 
-    getSchema(name: string): SchemaEntry | undefined {
-      return schemas.get(name);
+    getSchema(name: string, scope?: { domain?: string; module?: string }): SchemaEntry | undefined {
+      return lookupScopedMetadata(schemas, 'Schema', name, scope);
     },
 
     clearRegistry(): void {

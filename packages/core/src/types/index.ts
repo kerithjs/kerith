@@ -162,15 +162,19 @@ export interface ControllerOptions {
 }
 
 export interface ServiceOptions {
-  /** The module this service belongs to. If omitted, inferred from the file's parent folder name. */
+  /** The module this service belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
   module?: string;
+  /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
+  domain?: string;
   /** Description — for documentation and future tooling. */
   description?: string;
 }
 
 export interface RepositoryOptions {
-  /** The module this repository belongs to. If omitted, inferred from the file's parent folder name. */
+  /** The module this repository belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
   module?: string;
+  /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
+  domain?: string;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Data source type this repository talks to. */
@@ -183,6 +187,7 @@ export interface ServiceEntry {
   path: string;
   type: 'service';
   module: string;
+  domain?: string;
   description?: string;
 }
 
@@ -192,13 +197,16 @@ export interface RepositoryEntry {
   path: string;
   type: 'repository';
   module: string;
+  domain?: string;
   description?: string;
   source?: string;
 }
 
 export interface SchemaOptions {
-  /** The module this schema belongs to. If omitted, inferred from the file's parent folder name. */
+  /** The module this schema belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
   module?: string;
+  /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
+  domain?: string;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Validation library used to define this schema. */
@@ -211,6 +219,7 @@ export interface SchemaEntry {
   path: string;
   type: 'schema';
   module: string;
+  domain?: string;
   description?: string;
   library?: string;
 }
