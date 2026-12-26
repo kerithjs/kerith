@@ -302,6 +302,7 @@ describe('Quality Rules Engine & Checkers', () => {
         fanInThreshold: false,
         maxModuleFiles: false,
         maxSubModulesPerModule: false,
+        maxModuleExports: false,
         unusedExports: false,
         emptyModule: false,
         circularDependency: false
@@ -324,6 +325,30 @@ describe('Quality Rules Engine & Checkers', () => {
       vi.mocked(fg.sync).mockReturnValue(['a.ts']);
       const result = await runQualityRules(graph as any, DEFAULT_QUALITY_RULES);
       expect(result).toHaveLength(0);
+    });
+
+    it('R116: detectTooManyExports is disabled by default and warns when maxModuleExports is configured', async () => {
+      const { detectTooManyExports } = await import('../../src/cli/lib/export-checker.js');
+      expect(DEFAULT_QUALITY_RULES.maxModuleExports).toBeNull();
+
+      const rules = resolveQualityRules({ maxModuleExports: 2 });
+      const graph = {
+        modules: [
+          { name: 'big', declaredExports: ['A', 'B', 'C'], internalIdentifiers: ['A'] },
+          { name: 'small', declaredExports: ['X', 'Y'], internalIdentifiers: ['X'] },
+        ],
+        submodules: [],
+      };
+      expect(detectTooManyExports(graph as any, DEFAULT_QUALITY_RULES)).toHaveLength(0);
+
+      const res = detectTooManyExports(graph as any, rules);
+      expect(res).toHaveLength(1);
+      expect(res[0].type).toBe('too-many-exports');
+      expect(res[0].severity).toBe('warn');
+      expect(res[0].module).toBe('big');
+
+      const disabled = resolveQualityRules({ maxModuleExports: false });
+      expect(detectTooManyExports(graph as any, disabled)).toHaveLength(0);
     });
   });
 

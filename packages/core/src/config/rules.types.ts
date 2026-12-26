@@ -12,6 +12,8 @@ export interface QualityRulesConfig {
   maxModuleFiles?: QualityRuleValue<number>;
   /** Maximum number of SubModules per module. Default: 5 */
   maxSubModulesPerModule?: QualityRuleValue<number>;
+  /** Maximum number of declared exports per module (R116). Disabled by default (opt-in). */
+  maxModuleExports?: QualityRuleValue<number>;
   /** Detect declared exports that no module imports. Disabled by default until symbol-level reimplementation (AIE-181/182). */
   unusedExports?: QualityRuleValue<boolean>;
   /** Detect modules without any registered identifiers. Default: true */
@@ -30,6 +32,7 @@ export interface ResolvedQualityRules {
   fanInThreshold: number | null;
   maxModuleFiles: number | null;
   maxSubModulesPerModule: number | null;
+  maxModuleExports: number | null;
   unusedExports: boolean;
   emptyModule: boolean;
   circularDependency: boolean;
@@ -43,6 +46,7 @@ export const DEFAULT_QUALITY_RULES: ResolvedQualityRules = {
   fanInThreshold: 5,
   maxModuleFiles: 30,
   maxSubModulesPerModule: 5,
+  maxModuleExports: null,
   unusedExports: false,
   emptyModule: true,
   circularDependency: true,
@@ -73,6 +77,16 @@ export function resolveQualityRules(
       return null;
     }
     if (val === undefined) return def;
+    if (typeof val !== 'number' || Number.isNaN(val) || val < 1) {
+      if (logger) {
+        logger(
+          'warn',
+          `[kerith] Quality rule "${ruleName}" must be a positive number (>= 1) or false. Using default: ${def}.`,
+          { _module: 'config' },
+        );
+      }
+      return def;
+    }
     return val;
   };
 
@@ -119,6 +133,11 @@ export function resolveQualityRules(
       config?.maxSubModulesPerModule,
       DEFAULT_QUALITY_RULES.maxSubModulesPerModule,
       "maxSubModulesPerModule",
+    ),
+    maxModuleExports: resolveNumeric(
+      config?.maxModuleExports,
+      DEFAULT_QUALITY_RULES.maxModuleExports,
+      "maxModuleExports",
     ),
     unusedExports: resolveBoolean(
       config?.unusedExports,
