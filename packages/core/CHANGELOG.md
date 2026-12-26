@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **Note:** Kerith 2.0.0 succeeds Nodulus (≤1.8.2). Releases prior to 2.0.0 were developed under `@vlynk-studios/nodulus-core`. For migration guidance and project asset renaming, see [MIGRATION.md](./MIGRATION.md).
 
-## [Unreleased]
+## [2.0.0-alpha.1] - Unreleased
 
 ### Added
 
@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `extractMultipleIdentifierCalls()` honours `strictLiteralName: false` (skip non-literal calls instead of throwing).
 - Documented static-scan limitations (no transitive modules, no computed specifiers) and the runtime timeout fallback; `ALIAS_INVALID` is no longer listed as a reserved/unused error code.
 
-## [2.0.0-alpha.1] - 2026-07-26
+### Base 2.0.0-alpha.1 Architecture & Breaking Changes
 
 ### Breaking Changes
 

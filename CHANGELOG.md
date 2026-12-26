@@ -10,7 +10,7 @@ For full technical details, see the individual package changelogs:
 -> [`packages/app/CHANGELOG.md`](./packages/app/CHANGELOG.md)
 -> [`packages/eslint-plugin/CHANGELOG.md`](./packages/eslint-plugin/CHANGELOG.md)
 
-## [Unreleased]
+## [2.0.0-alpha.1] - Unreleased
 
 ### `@kerith/core`
 
@@ -59,7 +59,7 @@ For full technical details, see the individual package changelogs:
 > **Note:** v1.0.0 - v1.8.1 were developed under the `Nodulus` repository
 > prior to the KerithJS rebranding. Full history is preserved below for reference.
 
-## [2.0.0-alpha.1] - 2026-07-26
+### Extension API & New Packages (`2.0.0-alpha.1`)
 
 > **Headline: A pluggable Kerith.** This release introduces two new packages — `@kerith/identifiers` and `@kerith/app` — that let you declare infrastructure, guards, rate limits, scheduled jobs, and background workers the same declarative way you already declare modules and controllers. `@kerith/core` itself stays exactly as self-contained as before: both new packages are entirely optional, and Core has no knowledge of either one. This release also brings a domain-based project structure, shared code boundaries, and a much faster local dev loop.
 
