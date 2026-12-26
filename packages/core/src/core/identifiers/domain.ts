@@ -8,7 +8,7 @@ import { assertCalledFromIndex, assertNameMatchesFolder, assertValidDomainName }
 const ALLOWED_DOMAIN_OPTIONS = new Set(['exports', 'description']);
 const FORBIDDEN_DOMAIN_OPTIONS = new Set(['imports', 'shared', 'domain']);
 
-function validateDomainOptions(name: string, options: DomainOptions): void {
+function validateDomainOptions<D extends string>(name: D, options: DomainOptions<D>): void {
   if (!options || typeof options !== 'object') return;
   for (const key of Object.keys(options)) {
     if (ALLOWED_DOMAIN_OPTIONS.has(key)) continue;
@@ -31,7 +31,7 @@ function validateDomainOptions(name: string, options: DomainOptions): void {
  * Declares a Kerith domain (semantic marker). Hierarchy is inferred from the filesystem.
  * Must be called from the domain's index file.
  */
-export function Domain(name: string, options: DomainOptions = {}): void {
+export function Domain<D extends string = string>(name: D, options: DomainOptions<D> = {}): void {
   if (typeof name !== 'string') {
     throw new TypeError(`Domain name must be a string, received ${typeof name}`);
   }
@@ -45,7 +45,7 @@ export function Domain(name: string, options: DomainOptions = {}): void {
   assertCalledFromIndex(indexPath, 'INVALID_DOMAIN_DECLARATION', 'Domain');
 
   const domainExports = Array.isArray(options.exports)
-    ? options.exports.filter((entry): entry is string => typeof entry === 'string')
+    ? (options.exports as unknown[]).filter((entry): entry is string => typeof entry === 'string')
     : undefined;
 
   const normalizedDir = normalizePath(dirPath);

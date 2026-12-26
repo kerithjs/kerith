@@ -41,6 +41,8 @@ export type {
   KerithAppState,
   KerithRegistry,
   KerithRegistryAdvanced,
+  KerithModules,
+  KerithDomains,
   RegisteredModule,
   MountedRoute,
   ModuleOptions,

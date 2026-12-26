@@ -148,6 +148,8 @@ export interface HttpLogger {
 
 export type {
   HierarchyLevel,
+  KerithModules,
+  KerithDomains,
   DomainOptions,
   SubModuleOptions,
   ModuleOptions,

@@ -43,9 +43,9 @@ function assertUniqueArrayEntries(
   }
 }
 
-function warnUnknownModuleOptions(
-  moduleName: string,
-  options: ModuleOptions,
+function warnUnknownModuleOptions<N extends string>(
+  moduleName: N,
+  options: ModuleOptions<N>,
 ): void {
   if (!options || typeof options !== 'object') return;
   for (const key of Object.keys(options)) {
@@ -61,7 +61,7 @@ function warnUnknownModuleOptions(
  * Declares a Kerith module and registers its options in the application registry.
  * Must be called from the module's index file.
  */
-export function Module(name: string, options: ModuleOptions = {}): void {
+export function Module<N extends string = string>(name: N, options: ModuleOptions<N> = {}): void {
   if (typeof name !== 'string') {
     throw new TypeError(`Module name must be a string, received ${typeof name}`);
   }
