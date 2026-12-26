@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ModuleOptions } from '../core/types/hierarchy.js';
 import type { InternalRegistry } from '../core/registry.js';
 import { buildSubModuleQualifiedName } from '../core/registry.js';
 import type { LogHandler } from '../types/index.js';
@@ -93,7 +94,7 @@ export function registerModulesFromScan(
       {
         imports: mod.imports,
         exports: mod.exports,
-        shared: mod.shared,
+        shared: mod.shared as ModuleOptions['shared'],
       },
       mod.dirPath,
       mod.indexPath,

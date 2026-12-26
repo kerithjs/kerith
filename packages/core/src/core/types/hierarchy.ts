@@ -24,7 +24,7 @@ export interface ModuleOptions {
    * Never use module names or domain-scoped shared aliases in this array.
    * @example shared: ['@shared']
    */
-  shared?: ('@shared' | (string & {}))[];
+  shared?: '@shared'[];
   /** Documentation only — does not affect runtime behavior. */
   description?: string;
 }

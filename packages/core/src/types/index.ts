@@ -178,7 +178,7 @@ export interface RepositoryOptions {
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Data source type this repository talks to. */
-  source?: 'database' | 'api' | 'cache' | 'file' | string;
+  source?: 'database' | 'api' | 'cache' | 'file' | (string & {});
 }
 
 /** Internal registry entry for a registered service. */
@@ -210,7 +210,7 @@ export interface SchemaOptions {
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Validation library used to define this schema. */
-  library?: 'zod' | 'joi' | 'yup' | 'ajv' | string;
+  library?: 'zod' | 'joi' | 'yup' | 'ajv' | (string & {});
 }
 
 /** Internal registry entry for a registered schema. */
