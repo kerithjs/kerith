@@ -3,7 +3,7 @@ import { findCircularDependencies } from '../../core/utils/cycle-detector.js';
 import { buildModuleKey } from '../../core/registry.js';
 import { detectDepthViolations } from './depth-checker.js';
 import { detectSizeViolations } from './size-checker.js';
-import { detectUnusedExports, detectEmptyModules } from './export-checker.js';
+import { detectUnusedExports, detectEmptyModules, detectTooManyExports } from './export-checker.js';
 import {
   detectCouplingWarnings,
   ViolationType,
@@ -193,8 +193,9 @@ export function runQualityRules(
   results.push(...safeRun('size', () => detectSizeViolations(graph.modules, graph.submodules, rules)));
 
   // Exports
-  results.push(...safeRun('unusedExports', () => detectUnusedExports(graph, rules)));
-  results.push(...safeRun('emptyModule',   () => detectEmptyModules(graph, rules)));
+  results.push(...safeRun('unusedExports',  () => detectUnusedExports(graph, rules)));
+  results.push(...safeRun('tooManyExports', () => detectTooManyExports(graph, rules)));
+  results.push(...safeRun('emptyModule',    () => detectEmptyModules(graph, rules)));
 
   // Coupling (fan-out / fan-in)
   results.push(...safeRun('coupling', () => runCouplingDetector(graph, rules)));

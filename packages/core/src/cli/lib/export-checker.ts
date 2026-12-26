@@ -73,3 +73,30 @@ export function detectEmptyModules(
 
   return violations;
 }
+
+/**
+ * R116: Detects modules that declare too many symbols in `exports[]`.
+ */
+export function detectTooManyExports(
+  graph: ModuleGraph,
+  rules: ResolvedQualityRules,
+): Violation[] {
+  if (rules.maxModuleExports === null) return [];
+
+  const violations: Violation[] = [];
+  for (const mod of graph.modules) {
+    const count = mod.declaredExports?.length ?? 0;
+    if (count > rules.maxModuleExports) {
+      violations.push({
+        type: ViolationType.TOO_MANY_EXPORTS,
+        module: mod.name,
+        domain: mod.domain,
+        severity: getCheckSeverity(ViolationType.TOO_MANY_EXPORTS),
+        message: `Module "${mod.name}" exports ${count} symbols (max: ${rules.maxModuleExports}).`,
+        suggestion: `Split "${mod.name}" or reduce its public API surface in exports[] (or adjust rules.maxModuleExports).`,
+      });
+    }
+  }
+
+  return violations;
+}

@@ -38,6 +38,7 @@ export const ViolationType = {
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',
   MODULE_TOO_LARGE: 'module-too-large',
   TOO_MANY_SUBMODULES: 'too-many-submodules',
+  TOO_MANY_EXPORTS: 'too-many-exports',
   UNUSED_EXPORT: 'unused-export',
   UNDECLARED_EXPORT: 'undeclared-export',
   EXPORT_MISMATCH: 'export-mismatch',

@@ -26,6 +26,7 @@ export type CheckOnlySeverityCode =
   | 'MODULE_DEPTH_EXCEEDED'
   | 'MODULE_TOO_LARGE'
   | 'TOO_MANY_SUBMODULES'
+  | 'TOO_MANY_EXPORTS'
   | 'UNUSED_EXPORT'
   | 'EMPTY_MODULE'
   | 'INDEX_HYGIENE'
@@ -153,6 +154,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   MODULE_DEPTH_EXCEEDED:          { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'warn'  },
   MODULE_TOO_LARGE:               { normal: 'off',   strict: 'off',   check: 'warn'  },
   TOO_MANY_SUBMODULES:            { normal: 'off',   strict: 'off',   check: 'warn'  },
+  TOO_MANY_EXPORTS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
   UNUSED_EXPORT:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
   EMPTY_MODULE:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
   INDEX_HYGIENE:                  { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
@@ -181,6 +183,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'module-depth-exceeded': 'MODULE_DEPTH_EXCEEDED',
   'module-too-large': 'MODULE_TOO_LARGE',
   'too-many-submodules': 'TOO_MANY_SUBMODULES',
+  'too-many-exports': 'TOO_MANY_EXPORTS',
   'unused-export': 'UNUSED_EXPORT',
   'undeclared-export': 'UNDECLARED_EXPORT',
   'export-mismatch': 'EXPORT_MISMATCH',

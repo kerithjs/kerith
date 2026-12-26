@@ -617,6 +617,7 @@ export function printRulesSummary(rules: ResolvedQualityRules): void {
   console.log(`    ${AYU.dim}${pad('fanInThreshold')}${R} ${formatVal(rules.fanInThreshold)}`);
   console.log(`    ${AYU.dim}${pad('maxModuleFiles')}${R} ${formatVal(rules.maxModuleFiles)}`);
   console.log(`    ${AYU.dim}${pad('maxSubModulesPerModule')}${R} ${formatVal(rules.maxSubModulesPerModule)}`);
+  console.log(`    ${AYU.dim}${pad('maxModuleExports')}${R} ${formatVal(rules.maxModuleExports)}`);
   console.log(`    ${AYU.dim}${pad('unusedExports')}${R} ${formatVal(rules.unusedExports)}`);
   console.log(`    ${AYU.dim}${pad('circularDependency')}${R} ${formatVal(rules.circularDependency)}`);
   console.log(`    ${AYU.dim}${pad('moduleLoadTimeout')}${R} ${formatVal(rules.moduleLoadTimeout, 'ms')}`);
