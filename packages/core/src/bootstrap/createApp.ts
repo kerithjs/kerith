@@ -9,9 +9,10 @@ import { CacheManager } from "../cache/bootstrap-cache.js";
 import { createRegistry, registryContext } from "../core/registry.js";
 import { registerShutdown } from "../core/shutdown.js";
 import { KerithError } from "../core/errors.js";
-import { getRegisteredScheduleProviders, getRegisteredAliasProviders, getRegisteredBindingProviders } from "../extension/store.js";
+import { getRegisteredScheduleProviders, getRegisteredAliasProviders, getRegisteredBindingProviders, _resetExtensionStore } from "../extension/store.js";
 import { getAliasRuntime } from "../aliases/runtime.js";
-import { updateAliasCache } from "../aliases/cache.js";
+import { updateAliasCache, clearAliasCache } from "../aliases/cache.js";
+import { clearAliasResolverOptions } from "../aliases/resolver.js";
 import type { CreateAppOptions, KerithApp } from "../types/index.js";
 
 // Bootstrap
@@ -124,7 +125,11 @@ export async function createApp(
       // Runs after dynamic imports and provider mapping so all declarations are present.
       await runEagerAliases(ctx);
 
-      // Execute bindings sequentially to guarantee predictability
+      // Step 07 — Validate dependencies (strict mode only)
+      await runValidations(ctx);
+
+      // Execute bindings sequentially after validations so validation failures
+      // never leave binding side effects behind.
       const bindings = getRegisteredBindingProviders();
       for (const provider of bindings) {
         const bindStart = performance.now();
@@ -145,9 +150,6 @@ export async function createApp(
           );
         }
       }
-
-      // Step 07 — Validate dependencies (strict mode only)
-      await runValidations(ctx);
 
       const allModules = ctx.allModules ?? [];
 
@@ -240,6 +242,22 @@ export async function createApp(
       if (ctx?.cacheEnabled) {
         CacheManager.fail(err.message);
       }
+      try {
+        await getAliasRuntime().disposeAll();
+      } catch (disposeErr: unknown) {
+        if (err && typeof err === "object") {
+          err.rollbackError = disposeErr;
+        }
+        const msg = disposeErr instanceof Error ? disposeErr.message : String(disposeErr);
+        if (ctx?.log) {
+          ctx.log.error(`Error during bootstrap rollback (disposeAll): ${msg}`, { _module: "boot" });
+        } else {
+          console.error(`[Kerith] Error during bootstrap rollback (disposeAll): ${msg}`);
+        }
+      }
+      _resetExtensionStore();
+      clearAliasCache();
+      clearAliasResolverOptions();
       registry.clearRegistry();
       releaseBootstrap();
       throw err;
