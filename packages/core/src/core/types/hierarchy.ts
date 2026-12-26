@@ -5,10 +5,6 @@ export interface DomainOptions {
   exports?: string[];
   /** Documentation only — does not affect runtime behavior. */
   description?: string;
-  /** @deprecated Documentation only — lists sub-module folders within this domain. */
-  subModules?: string[];
-  /** @deprecated Documentation only — lists module folders within this domain. */
-  modules?: string[];
 }
 
 export interface SubModuleOptions {

@@ -7,7 +7,6 @@ import { assertCalledFromIndex, assertNameMatchesFolder, assertValidDomainName }
 
 const ALLOWED_DOMAIN_OPTIONS = new Set(['exports', 'description']);
 const FORBIDDEN_DOMAIN_OPTIONS = new Set(['imports', 'shared', 'domain']);
-const DEPRECATED_DOMAIN_OPTIONS = new Set(['modules', 'subModules']);
 
 function validateDomainOptions(name: string, options: DomainOptions): void {
   if (!options || typeof options !== 'object') return;
@@ -20,13 +19,6 @@ function validateDomainOptions(name: string, options: DomainOptions): void {
         `Option "${key}" is not allowed in Domain("${name}").`,
         `Domain() only accepts "exports" and "description". Remove "${key}".`,
       );
-    }
-
-    if (DEPRECATED_DOMAIN_OPTIONS.has(key)) {
-      console.warn(
-        `[UNKNOWN_OPTION] Deprecated option "${key}" in Domain("${name}") has no runtime effect and will be removed.`,
-      );
-      continue;
     }
 
     console.warn(
