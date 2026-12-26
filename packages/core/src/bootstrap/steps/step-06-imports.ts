@@ -242,18 +242,15 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
     _module: "boot",
   });
 
-  const allModules = registry.getAllModules();
-
-  for (const mod of allModules) {
+  for (const mod of registry.getAllModules()) {
     const rawMod = registry.getRawModule(mod.name, mod.domain);
     if (rawMod) {
       rawMod.imports = rawMod.imports.filter(
         (imp: string) => imp && imp.trim() !== "",
       );
-      mod.imports = rawMod.imports;
     }
   }
 
   // Mutate context
-  ctx.allModules = allModules;
+  ctx.allModules = registry.getAllModules();
 }

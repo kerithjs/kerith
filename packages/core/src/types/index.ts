@@ -314,9 +314,9 @@ export interface RegisteredModule {
   name: string;
   domain?: string;
   path: string;         // absolute path to the module directory
-  imports: string[];    // names of modules this module depends on
-  exports: string[];    // declared and validated export names
-  controllers: string[]; // names of mounted controllers
+  readonly imports: readonly string[];    // names of modules this module depends on
+  readonly exports: readonly string[];    // declared and validated export names
+  readonly controllers: readonly string[]; // names of mounted controllers
 }
 
 export interface MountedRoute {
@@ -370,8 +370,8 @@ export type KerithAppState = 'booting' | 'booted' | 'stopping' | 'failed';
 
 export interface KerithApp {
   readonly state: KerithAppState;
-  modules: RegisteredModule[];
-  routes: MountedRoute[];
+  readonly modules: readonly RegisteredModule[];
+  readonly routes: readonly MountedRoute[];
   registry: KerithRegistry;
   /**
    * Runtime metadata about the Kerith pre-loader.
