@@ -4,7 +4,7 @@
  * Step 06b — Eager Alias Resolution
  *
  * Resolves all alias-channel declarations whose `lazy` option is `false`
- * (the default) in parallel, using `Promise.all`. This step runs strictly
+ * (the default) in parallel, using `Promise.allSettled`. This step runs strictly
  * after step 06 (dynamic imports), so every module file has already been
  * evaluated and its `Config()`, `Client()`, etc. calls have registered
  * declarations into the AliasRuntime.
@@ -56,8 +56,10 @@ export async function runEagerAliases(ctx: BootstrapContext): Promise<void> {
     return;
   }
 
-  // Resolve all eager aliases in parallel.
-  await Promise.all(
+  // Resolve all eager aliases in parallel and wait for every in-flight factory
+  // to settle (each factory is bounded by its own timeout) so rollback never
+  // races with still-running factories.
+  const results = await Promise.allSettled(
     eagerDeclarations.map(async (decl) => {
       const start = performance.now();
       await runtime.get(decl.key);
@@ -69,5 +71,12 @@ export async function runEagerAliases(ctx: BootstrapContext): Promise<void> {
       }
     }),
   );
+
+  const firstRejected = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (firstRejected) {
+    throw firstRejected.reason;
+  }
 }
 

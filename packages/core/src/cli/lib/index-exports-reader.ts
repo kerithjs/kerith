@@ -1,12 +1,22 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
+import { getOrExtractSync } from '../../cache/extraction-cache.js';
 
 export interface IndexExportSymbol {
   /** Exported symbol name (e.g. `'UsersService'`, `'UserDto'`, `'default'`). */
   name: string;
   /** Whether this export is purely a TypeScript type/interface/type-only re-export. */
   isTypeOnly: boolean;
+  /** Resolved source file path where this symbol originates (DOM-108). */
+  sourceFile?: string;
+}
+
+export interface FacadeSymbolProvenance {
+  symbol: string;
+  isTypeOnly: boolean;
+  sourceFile: string;
+  owningModule?: string;
 }
 
 export interface IndexExportsResult {
@@ -111,20 +121,30 @@ function collectBindingNames(binding: ts.BindingName, out: string[]): void {
   }
 }
 
-function addSymbol(map: Map<string, boolean>, name: string, isTypeOnly: boolean): void {
+interface SymbolInfo {
+  isTypeOnly: boolean;
+  sourceFile: string;
+}
+
+function addSymbol(
+  map: Map<string, SymbolInfo>,
+  name: string,
+  isTypeOnly: boolean,
+  sourceFile: string,
+): void {
   const existing = map.get(name);
   if (existing === undefined) {
-    map.set(name, isTypeOnly);
+    map.set(name, { isTypeOnly, sourceFile });
   } else if (!isTypeOnly) {
     // If exported as a runtime value anywhere, it is not purely type-only.
-    map.set(name, false);
+    map.set(name, { isTypeOnly: false, sourceFile: existing.sourceFile });
   }
 }
 
 function collectExportsFromSource(
   code: string,
   filePath: string,
-  symbolMap: Map<string, boolean>,
+  symbolMap: Map<string, SymbolInfo>,
   unresolvedStarReexports: string[],
   visited: Set<string>,
   followStarReexports: boolean,
@@ -136,42 +156,47 @@ function collectExportsFromSource(
     false,
     getScriptKind(filePath),
   );
+  const absCurrentFile = path.resolve(filePath);
 
   for (const stmt of sourceFile.statements) {
     if (ts.isExportAssignment(stmt)) {
-      addSymbol(symbolMap, 'default', false);
+      addSymbol(symbolMap, 'default', false, absCurrentFile);
       continue;
     }
 
     if (ts.isExportDeclaration(stmt)) {
       const declIsTypeOnly = Boolean(stmt.isTypeOnly);
+      const spec =
+        stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)
+          ? stmt.moduleSpecifier.text
+          : undefined;
+      const resolvedTarget =
+        spec && followStarReexports ? resolveRelativeModuleFile(filePath, spec) : null;
 
       if (!stmt.exportClause) {
         // `export * from '...'`
-        if (stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
-          const spec = stmt.moduleSpecifier.text;
-          const resolved = followStarReexports ? resolveRelativeModuleFile(filePath, spec) : null;
-          if (resolved && !visited.has(resolved)) {
-            visited.add(resolved);
+        if (spec) {
+          if (resolvedTarget && !visited.has(resolvedTarget)) {
+            visited.add(resolvedTarget);
             try {
-              const targetCode = fs.readFileSync(resolved, 'utf-8');
-              const nestedMap = new Map<string, boolean>();
+              const targetCode = fs.readFileSync(resolvedTarget, 'utf-8');
+              const nestedMap = new Map<string, SymbolInfo>();
               collectExportsFromSource(
                 targetCode,
-                resolved,
+                resolvedTarget,
                 nestedMap,
                 unresolvedStarReexports,
                 visited,
                 followStarReexports,
               );
-              for (const [name, isType] of nestedMap) {
+              for (const [name, info] of nestedMap) {
                 if (name === 'default') continue; // `export *` never re-exports `default`
-                addSymbol(symbolMap, name, declIsTypeOnly || isType);
+                addSymbol(symbolMap, name, declIsTypeOnly || info.isTypeOnly, info.sourceFile);
               }
             } catch {
               unresolvedStarReexports.push(spec);
             }
-          } else if (!resolved) {
+          } else if (!resolvedTarget) {
             unresolvedStarReexports.push(spec);
           }
         }
@@ -179,13 +204,23 @@ function collectExportsFromSource(
       }
 
       if (ts.isNamespaceExport(stmt.exportClause)) {
-        addSymbol(symbolMap, stmt.exportClause.name.text, declIsTypeOnly);
+        addSymbol(
+          symbolMap,
+          stmt.exportClause.name.text,
+          declIsTypeOnly,
+          resolvedTarget ?? absCurrentFile,
+        );
         continue;
       }
 
       if (ts.isNamedExports(stmt.exportClause)) {
         for (const el of stmt.exportClause.elements) {
-          addSymbol(symbolMap, el.name.text, declIsTypeOnly || Boolean(el.isTypeOnly));
+          addSymbol(
+            symbolMap,
+            el.name.text,
+            declIsTypeOnly || Boolean(el.isTypeOnly),
+            resolvedTarget ?? absCurrentFile,
+          );
         }
         continue;
       }
@@ -194,7 +229,7 @@ function collectExportsFromSource(
     if (!hasExportModifier(stmt)) continue;
 
     if (hasDefaultModifier(stmt)) {
-      addSymbol(symbolMap, 'default', false);
+      addSymbol(symbolMap, 'default', false, absCurrentFile);
       continue;
     }
 
@@ -203,7 +238,7 @@ function collectExportsFromSource(
         const names: string[] = [];
         collectBindingNames(decl.name, names);
         for (const n of names) {
-          addSymbol(symbolMap, n, false);
+          addSymbol(symbolMap, n, false, absCurrentFile);
         }
       }
     } else if (
@@ -212,18 +247,18 @@ function collectExportsFromSource(
       ts.isEnumDeclaration(stmt)
     ) {
       if (stmt.name) {
-        addSymbol(symbolMap, stmt.name.text, false);
+        addSymbol(symbolMap, stmt.name.text, false, absCurrentFile);
       }
     } else if (ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt)) {
-      addSymbol(symbolMap, stmt.name.text, true);
+      addSymbol(symbolMap, stmt.name.text, true, absCurrentFile);
     } else if (ts.isModuleDeclaration(stmt) && ts.isIdentifier(stmt.name)) {
-      addSymbol(symbolMap, stmt.name.text, false);
+      addSymbol(symbolMap, stmt.name.text, false, absCurrentFile);
     }
   }
 }
 
 function buildResult(
-  symbolMap: Map<string, boolean>,
+  symbolMap: Map<string, SymbolInfo>,
   unresolvedStarReexports: string[],
 ): IndexExportsResult {
   const symbols: IndexExportSymbol[] = [];
@@ -232,15 +267,15 @@ function buildResult(
   const typeOnlyNames: string[] = [];
   let hasDefault = false;
 
-  for (const [name, isTypeOnly] of symbolMap) {
-    symbols.push({ name, isTypeOnly });
+  for (const [name, info] of symbolMap) {
+    symbols.push({ name, isTypeOnly: info.isTypeOnly, sourceFile: info.sourceFile });
     names.push(name);
     if (name === 'default') {
       hasDefault = true;
     } else {
       namedExports.push(name);
     }
-    if (isTypeOnly) {
+    if (info.isTypeOnly) {
       typeOnlyNames.push(name);
     }
   }
@@ -264,7 +299,7 @@ export function readIndexExportsFromCode(
   filePath = 'index.ts',
   options?: { followStarReexports?: boolean },
 ): IndexExportsResult {
-  const symbolMap = new Map<string, boolean>();
+  const symbolMap = new Map<string, SymbolInfo>();
   const unresolvedStarReexports: string[] = [];
   const visited = new Set<string>([path.resolve(filePath)]);
 
@@ -283,27 +318,63 @@ export function readIndexExportsFromCode(
 /**
  * Statically reads the real exports of an `index` file (including type-only exports)
  * without executing the module. Follows relative `export * from '...'` chains on disk.
+ * Uses the shared file extraction cache keyed by `(mtimeMs, size)`.
  * Returns an empty result if the file does not exist or cannot be read.
  */
 export function readIndexExports(indexPath: string): IndexExportsResult {
-  const symbolMap = new Map<string, boolean>();
-  const unresolvedStarReexports: string[] = [];
   const absPath = path.resolve(indexPath);
-  const visited = new Set<string>([absPath]);
+  return getOrExtractSync('index-exports', absPath, () => {
+    const symbolMap = new Map<string, SymbolInfo>();
+    const unresolvedStarReexports: string[] = [];
+    const visited = new Set<string>([absPath]);
 
-  try {
-    const code = fs.readFileSync(absPath, 'utf-8');
-    collectExportsFromSource(
-      code,
-      absPath,
-      symbolMap,
-      unresolvedStarReexports,
-      visited,
-      true,
+    try {
+      const code = fs.readFileSync(absPath, 'utf-8');
+      collectExportsFromSource(
+        code,
+        absPath,
+        symbolMap,
+        unresolvedStarReexports,
+        visited,
+        true,
+      );
+    } catch {
+      // Missing or unreadable index file yields empty exports without throwing.
+    }
+
+    return buildResult(symbolMap, unresolvedStarReexports);
+  });
+}
+
+/**
+ * Resolves the provenance (`sourceFile` and `owningModule`) of each symbol
+ * published by a domain facade `index` file (DOM-108).
+ */
+export function resolveDomainFacadeProvenance(
+  domainIndexPath: string,
+  domainModules: ReadonlyArray<{ name: string; dirPath: string }>,
+): Map<string, FacadeSymbolProvenance> {
+  const exportsResult = readIndexExports(domainIndexPath);
+  const provenance = new Map<string, FacadeSymbolProvenance>();
+  const sortedModules = [...domainModules]
+    .map((m) => ({ name: m.name, normDir: path.resolve(m.dirPath).replace(/\\/g, '/') }))
+    .sort((a, b) => b.normDir.length - a.normDir.length);
+
+  for (const sym of exportsResult.symbols) {
+    if (sym.name === 'default') continue;
+    const sourceFile = sym.sourceFile ?? path.resolve(domainIndexPath);
+    const normSource = path.resolve(sourceFile).replace(/\\/g, '/');
+    const owner = sortedModules.find(
+      (m) => normSource === m.normDir || normSource.startsWith(`${m.normDir}/`),
     );
-  } catch {
-    // Missing or unreadable index file yields empty exports without throwing.
+
+    provenance.set(sym.name, {
+      symbol: sym.name,
+      isTypeOnly: sym.isTypeOnly,
+      sourceFile,
+      owningModule: owner?.name,
+    });
   }
 
-  return buildResult(symbolMap, unresolvedStarReexports);
+  return provenance;
 }

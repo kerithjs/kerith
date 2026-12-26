@@ -115,3 +115,8 @@ If you switch to `origin: 'src'`, Kerith stops generating the catch-all `@module
 ### Can I have two modules with the same name?
 Yes! In v1.x, module names had to be globally unique. In v2.0.0, module names only need to be unique *within their domain*.
 You can have `src/billing/api` and `src/workspace/api` without any conflicts.
+
+### Scoped `Service`, `Repository`, and `Schema` identifiers
+`Service()`, `Repository()`, and `Schema()` are now scoped by `domain + module` (instead of a single global name), and infer their owning `module` and `domain` from the registry by file path.
+- `ServiceEntry`, `RepositoryEntry`, and `SchemaEntry` include an optional `domain?: string` field.
+- `registry.getService(name, scope?)`, `getRepository(name, scope?)`, and `getSchema(name, scope?)` accept `{ domain?, module? }` and throw if an unqualified `name` matches multiple scopes.

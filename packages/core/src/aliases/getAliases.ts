@@ -1,8 +1,17 @@
 import path from 'node:path';
 import { getAliasCache } from './cache.js';
+import { registryContext } from '../core/registry.js';
 import type { GetAliasesOptions } from '../types/index.js';
 
 let hasWarnedVirtualAlias = false;
+
+function isStructuralAliasFallback(alias: string): boolean {
+  return (
+    alias.startsWith('@modules/') ||
+    alias === '@shared' ||
+    /^@[^/]+\/shared$/.test(alias)
+  );
+}
 
 /**
  * Resets the virtual alias exclusion warning flag.
@@ -17,6 +26,7 @@ export async function getAliases(options: GetAliasesOptions = {}): Promise<Recor
   const includeConfigAliases = options.includeConfigAliases ?? options.includeFolders ?? true;
   const absolute = options.absolute ?? false;
 
+  const activeRegistry = registryContext.getStore();
   const allAliases = getAliasCache();
   const result: Record<string, string> = {};
   const cwd = process.cwd();
@@ -32,8 +42,13 @@ export async function getAliases(options: GetAliasesOptions = {}): Promise<Recor
       continue;
     }
 
-    if (!includeConfigAliases && !alias.startsWith('@modules/')) {
-      continue;
+    if (!includeConfigAliases) {
+      const isConfig = activeRegistry
+        ? activeRegistry.isConfigAlias(alias)
+        : !isStructuralAliasFallback(alias);
+      if (isConfig) {
+        continue;
+      }
     }
     
     let resolvedPath: string;

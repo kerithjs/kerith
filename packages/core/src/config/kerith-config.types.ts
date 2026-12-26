@@ -47,6 +47,20 @@ export interface KerithConfig {
   /** Architectural and quality rules. */
   rules?: QualityRulesConfig;
   /**
+   * Global timeout in milliseconds for graceful shutdown (covering HTTP server
+   * close, `on-shutdown` schedules, `onShutdown` hook, and alias disposal).
+   * When exceeded, open connections are forcefully closed and the process exits with code 1.
+   * @default 10000
+   */
+  shutdownTimeoutMs?: number;
+  /**
+   * Opt-in handler for process-level `uncaughtException` and `unhandledRejection`
+   * events. When `true`, Kerith logs the error under `[system]` or `[app]`,
+   * executes graceful shutdown, and exits with code `1` without attempting recovery.
+   * @default false
+   */
+  handleProcessErrors?: boolean;
+  /**
    * Alias configuration.
    */
   aliases?: AliasMap;

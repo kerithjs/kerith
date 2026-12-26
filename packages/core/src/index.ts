@@ -53,6 +53,18 @@ export {
   type CachedAliasEntry,
 } from './bootstrap/alias-table.js';
 export { CACHE_SCHEMA_VERSION } from './cache/bootstrap-cache.js';
+export {
+  getOrExtractSync,
+  getOrExtractAsync,
+  clearExtractionCache,
+  getExtractionCacheStats,
+  type ExtractionCacheEntry,
+  type ExtractionCacheStats,
+} from './cache/extraction-cache.js';
+export {
+  resolveDomainFacadeProvenance,
+  type FacadeSymbolProvenance,
+} from './cli/lib/index-exports-reader.js';
 export * from './core/config.js';
 export * from './core/logger.js';
 export * from './core/http-logger.js';

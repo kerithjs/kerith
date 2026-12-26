@@ -53,8 +53,23 @@ import { KerithError } from "../../core/errors.js";
 
 // ── Bootstrap state machine ─────────────────────────────────────────────────
 
+export type AppLifecycleState = "idle" | "booting" | "booted" | "stopping" | "failed";
+
 type BootstrapState = "idle" | "booting" | "booted";
 let bootstrapState: BootstrapState = "idle";
+let appLifecycleState: AppLifecycleState = "idle";
+
+/** Returns the current application lifecycle state. */
+export function getAppState(): AppLifecycleState {
+  return appLifecycleState;
+}
+
+/** Transitions `appLifecycleState` to `stopping` when graceful shutdown begins. */
+export function markStopping(): void {
+  if (appLifecycleState === "booted" || appLifecycleState === "booting") {
+    appLifecycleState = "stopping";
+  }
+}
 
 /**
  * Transitions `booting → booted`.
@@ -63,17 +78,19 @@ let bootstrapState: BootstrapState = "idle";
 export function markBootstrapped(): void {
   if (bootstrapState === "booting") {
     bootstrapState = "booted";
+    appLifecycleState = "booted";
   }
 }
 
 /**
- * Transitions `booting → idle`.
+ * Transitions guard `booting → idle` and lifecycle state `booting → failed`.
  * Called by `createApp` in its `catch` block so that a failed bootstrap does
  * not permanently block a subsequent valid `createApp()` call.
  */
 export function releaseBootstrap(): void {
   if (bootstrapState === "booting") {
     bootstrapState = "idle";
+    appLifecycleState = "failed";
   }
 }
 
@@ -84,6 +101,7 @@ export function releaseBootstrap(): void {
  */
 export function resetBootstrapGuard(): void {
   bootstrapState = "idle";
+  appLifecycleState = "idle";
 }
 
 // ── Guard ───────────────────────────────────────────────────────────────────
@@ -144,4 +162,5 @@ export function runGuard(app: Application | undefined): void {
   // A failure in any guard above leaves the state as `idle` so the caller
   // does not need to call releaseBootstrap().
   bootstrapState = "booting";
+  appLifecycleState = "booting";
 }

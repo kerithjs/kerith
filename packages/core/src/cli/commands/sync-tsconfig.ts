@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse, stringify } from 'comment-json';
 import { loadConfig } from '../../core/config.js';
-import { generatePathAliases } from '../lib/tsconfig-generator.js';
+import { generatePathAliases, generateDomainTsconfigs } from '../lib/tsconfig-generator.js';
 import { generateAliasTypes } from './sync-types.js';
 
 interface TsConfig {
@@ -96,6 +96,25 @@ export async function runSyncTsconfig(logger: any, tsconfigPath: string = 'tscon
         compilerOptions.paths = sortedPaths;
 
         fs.writeFileSync(configPath, stringify(tsconfig, null, 2) + '\n', 'utf8');
+
+        const domainTsconfigs = await generateDomainTsconfigs(config, cwd, tsconfigPath);
+        for (const entry of domainTsconfigs) {
+            let domainTsconfig: TsConfig = {};
+            if (fs.existsSync(entry.tsconfigPath)) {
+                try {
+                    domainTsconfig = parse(fs.readFileSync(entry.tsconfigPath, 'utf8')) as unknown as TsConfig;
+                } catch {
+                    domainTsconfig = {};
+                }
+            }
+            domainTsconfig.extends = entry.extendsPath;
+            if (!domainTsconfig.compilerOptions) domainTsconfig.compilerOptions = {};
+            domainTsconfig.compilerOptions.paths = {
+                ...(domainTsconfig.compilerOptions.paths ?? {}),
+                ...entry.paths,
+            };
+            fs.writeFileSync(entry.tsconfigPath, stringify(domainTsconfig, null, 2) + '\n', 'utf8');
+        }
 
         const moduleCount = Object.keys(pathsObj).filter(k => k.startsWith('@modules/')).length;
         const aliasCount = Object.keys(pathsObj).length - moduleCount;

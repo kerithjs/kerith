@@ -71,10 +71,57 @@ export async function generatePreloadFile(
   const aliases: Record<string, string> = {
     '@modules': `resolve(__dirname, '${modulesDirRel}')`
   };
+  const seenAliasPaths = new Map<string, string>();
+  const collidedModuleAliases = new Set<string>();
+
+  const warnCollision = (msg: string): void => {
+    if (options?.warn) {
+      options.warn(msg);
+    } else {
+      console.warn(msg);
+    }
+  };
+
+  const setPreloadAlias = (key: string, expr: string, displayPath: string): void => {
+    if (collidedModuleAliases.has(key)) {
+      return;
+    }
+
+    const existingPath = seenAliasPaths.get(key);
+    if (existingPath !== undefined) {
+      if (existingPath === displayPath) {
+        return;
+      }
+
+      if (key.startsWith('@modules/')) {
+        collidedModuleAliases.add(key);
+        delete aliases[key];
+        warnCollision(
+          `[Kerith] Ambiguous module alias "${key}" matches multiple modules (${existingPath} and ${displayPath}). ` +
+          `Omitting "${key}" from preload; use a relative path or rename one of the modules.`,
+        );
+        return;
+      }
+
+      warnCollision(
+        `[Kerith] Alias "${key}" collision between "${existingPath}" and "${displayPath}". ` +
+        `Keeping "${existingPath}" and ignoring "${displayPath}".`,
+      );
+      return;
+    }
+
+    seenAliasPaths.set(key, displayPath);
+    aliases[key] = expr;
+  };
 
   if (config.aliases) {
     for (const [alias, target] of Object.entries(config.aliases)) {
-      aliases[escapeStr(alias)] = `resolve(__dirname, '${escapeStr(getRelativePathStr(target))}')`;
+      const relTarget = getRelativePathStr(target);
+      setPreloadAlias(
+        escapeStr(alias),
+        `resolve(__dirname, '${escapeStr(relTarget)}')`,
+        relTarget,
+      );
     }
   }
 
@@ -83,20 +130,35 @@ export async function generatePreloadFile(
   for (const domain of scanResult.domains) {
     const alias = escapeStr(`@${domain.name}`);
     const targetPath = domain.indexPath ?? domain.dirPath;
-    aliases[alias] = `resolve(__dirname, '${escapeStr(getRelativePathStr(targetPath))}')`;
+    const relTarget = getRelativePathStr(targetPath);
+    setPreloadAlias(
+      alias,
+      `resolve(__dirname, '${escapeStr(relTarget)}')`,
+      relTarget,
+    );
   }
 
   // 3. Add shared aliases from scanResult
   for (const sharedEntry of (scanResult.shared ?? [])) {
     const alias = escapeStr(sharedEntry.alias);
     const targetPath = sharedEntry.indexPath ?? sharedEntry.path;
-    aliases[alias] = `resolve(__dirname, '${escapeStr(getRelativePathStr(targetPath))}')`;
+    const relTarget = getRelativePathStr(targetPath);
+    setPreloadAlias(
+      alias,
+      `resolve(__dirname, '${escapeStr(relTarget)}')`,
+      relTarget,
+    );
   }
 
   // 4. Add exact per-module aliases (AIE-013 / AIE-047) pointing to indexPath.
   for (const mod of scanResult.modules) {
     const alias = escapeStr(`@modules/${mod.name}`);
-    aliases[alias] = `resolve(__dirname, '${escapeStr(getRelativePathStr(mod.indexPath))}')`;
+    const relTarget = getRelativePathStr(mod.indexPath);
+    setPreloadAlias(
+      alias,
+      `resolve(__dirname, '${escapeStr(relTarget)}')`,
+      relTarget,
+    );
   }
 
   const manualAliasesList = config.aliases ? Object.keys(config.aliases) : [];
