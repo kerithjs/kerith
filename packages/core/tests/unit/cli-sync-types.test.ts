@@ -579,4 +579,38 @@ export type InvoiceDto = { total: number };
     expect(content).toContain('"shipping": "ShippingOrder";');
     expect(warnings.some((w) => w.includes('src/kerith-env.d.ts'))).toBe(true);
   });
+
+  it('is idempotent on unchanged files and reflects module additions and renames', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-sync-types-rename-'));
+    const usersDir = path.join(tmpDir, 'src', 'users');
+    fs.mkdirSync(usersDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(usersDir, 'index.ts'),
+      `import { Module } from '@kerith/core';\nModule('users');\nexport class UsersService {}\n`,
+    );
+
+    const modulesFile = path.join(tmpDir, '.kerith', 'types', 'modules.d.ts');
+    await generateModuleTypes({ origin: 'src' }, tmpDir);
+    const firstContent = fs.readFileSync(modulesFile, 'utf8');
+    const firstMtime = fs.statSync(modulesFile).mtimeMs;
+
+    // Wait briefly so any rewrite would change mtime
+    await new Promise((r) => setTimeout(r, 20));
+    await generateModuleTypes({ origin: 'src' }, tmpDir);
+    expect(fs.readFileSync(modulesFile, 'utf8')).toBe(firstContent);
+    expect(fs.statSync(modulesFile).mtimeMs).toBe(firstMtime);
+
+    // Rename users -> accounts
+    const accountsDir = path.join(tmpDir, 'src', 'accounts');
+    fs.renameSync(usersDir, accountsDir);
+    fs.writeFileSync(
+      path.join(accountsDir, 'index.ts'),
+      `import { Module } from '@kerith/core';\nModule('accounts');\nexport class AccountsService {}\n`,
+    );
+
+    await generateModuleTypes({ origin: 'src' }, tmpDir);
+    const renamedContent = fs.readFileSync(modulesFile, 'utf8');
+    expect(renamedContent).not.toContain('"users"');
+    expect(renamedContent).toContain('"accounts": "AccountsService";');
+  });
 });

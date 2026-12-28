@@ -92,8 +92,8 @@ export function registerModulesFromScan(
     registry.registerModule(
       mod.name,
       {
-        imports: mod.imports,
-        exports: mod.exports,
+        imports: mod.imports as ModuleOptions['imports'],
+        exports: mod.exports as ModuleOptions['exports'],
         shared: mod.shared as ModuleOptions['shared'],
       },
       mod.dirPath,

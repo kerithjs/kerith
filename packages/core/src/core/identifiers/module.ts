@@ -153,7 +153,7 @@ export function Module<N extends string = string>(name: N, options: ModuleOption
       );
     }
 
-    const invalidImport = options.imports.find((entry) => {
+    const invalidImport = (options.imports as unknown[]).find((entry) => {
       if (typeof entry !== 'string') return true;
       if (entry.trim() === '') return false;
       if (

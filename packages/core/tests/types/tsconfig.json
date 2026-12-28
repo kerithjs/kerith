@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
+    "paths": {
+      "@kerith/core": ["../../src/index.ts"],
+      "@billing": ["./fixture/src/billing/index.ts"],
+      "@modules/orders": ["./fixture/src/billing/orders/index.ts"],
+      "@modules/users": ["./fixture/src/users/index.ts"],
+      "@modules/health": ["./fixture/src/health/index.ts"]
+    }
+  },
+  "include": [
+    "./fixture/src/**/*",
+    "./type-assertions.ts"
+  ]
+}

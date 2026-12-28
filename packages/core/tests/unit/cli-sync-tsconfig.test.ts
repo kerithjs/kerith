@@ -4,7 +4,7 @@ import path from "node:path";
 import fg from "fast-glob";
 import { syncTsconfigCommand } from "../../src/cli/commands/sync-tsconfig.js";
 import { loadConfig } from "../../src/core/config.js";
-import { generateAliasTypes, generateModuleTypes } from "../../src/cli/commands/sync-types.js";
+import { generateAliasTypes } from "../../src/cli/commands/sync-types.js";
 
 vi.mock("fast-glob", () => ({ default: vi.fn() }));
 vi.mock("../../src/core/config.js", () => ({ loadConfig: vi.fn() }));

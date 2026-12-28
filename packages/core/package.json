@@ -74,7 +74,8 @@
     "bench:scaling": "tsx benchmarks/scaling.ts",
     "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
     "lint:fix": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck:types": "tsc -p tests/types/tsconfig.json --noEmit && tsc -p tests/types/tsconfig.no-generated.json --noEmit",
+    "typecheck": "tsc --noEmit && pnpm typecheck:types"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
