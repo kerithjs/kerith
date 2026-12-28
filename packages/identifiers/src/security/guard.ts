@@ -1,5 +1,6 @@
 // src/security/guard.ts
 import { getFileCallerInfo } from '@kerith/core/internal';
+import type { MiddlewareHandler } from '../channels/types.js';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 export interface GuardOptions {
@@ -47,7 +48,7 @@ export function Guard(
     filePath,
     phase: 'pre' as const,
     priority: 1,
-    getHandlers(controller: unknown): unknown[] {
+    getHandlers(controller: unknown): MiddlewareHandler[] {
       // Requires controller.metadata?.guards (ControllerEntry extension — §0.3 resolved in Core).
       // If missing, no guards are requested and thus we return NO handlers
       // for that controller, which is the safe default.

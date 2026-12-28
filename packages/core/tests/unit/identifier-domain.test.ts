@@ -156,7 +156,7 @@ describe('Domain()', () => {
     }
   });
 
-  it('DOM-018: warns on unknown options including removed modules and subModules', async () => {
+  it('DOM-018: warns on removed (modules, subModules) deprecation notice and unknown options at runtime', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await runInDomain('billing', `
       import { Domain } from '{{SOURCE}}';
@@ -164,8 +164,8 @@ describe('Domain()', () => {
     `, async (r) => {
       expect(r.hasDomain('billing')).toBe(true);
       expect(warnSpy).toHaveBeenCalledTimes(3);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown option "modules"'));
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown option "subModules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "modules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "subModules"'));
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown option "extraFlag"'));
     });
   });

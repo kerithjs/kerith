@@ -18,6 +18,20 @@ export interface AliasPlugin {
 }
 
 /**
+ * Structural middleware handler signature compatible with Express RequestHandler
+ * without importing Express into `@kerith/identifiers`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type MiddlewareHandler = (req: any, res: any, next: any) => any;
+
+/**
+ * Structural error-middleware handler signature compatible with Express
+ * ErrorRequestHandler without importing Express into `@kerith/identifiers`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ErrorMiddlewareHandler = (err: any, req: any, res: any, next: any) => any;
+
+/**
  * Plugin registered by Middleware channel identifiers.
  * Registered ONCE when importing the identifier module (not per instance).
  */
@@ -35,11 +49,11 @@ export interface MiddlewarePlugin {
    */
   priority: number;
   /**
-   * Returns the data that @kerith/app needs to build the RequestHandler[].
+   * Returns the Express-compatible middleware handlers for the given controller.
    * Receives the core ControllerEntry — typed as unknown here because
-   * @kerith/identifiers does not import Express nor knows about RequestHandler.
+   * @kerith/identifiers does not import Express.
    */
-  getHandlers(controller: unknown): unknown[];
+  getHandlers(controller: unknown): Array<MiddlewareHandler | ErrorMiddlewareHandler>;
 }
 
 /**

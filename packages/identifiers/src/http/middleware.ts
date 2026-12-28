@@ -1,5 +1,6 @@
 // src/http/middleware.ts
 import { getFileCallerInfo } from '@kerith/core/internal';
+import type { MiddlewareHandler } from '../channels/types.js';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 /**
@@ -37,7 +38,7 @@ export function Middleware(
     filePath,
     phase: 'pre' as const,
     priority: 0,
-    getHandlers(controller: unknown): unknown[] {
+    getHandlers(controller: unknown): MiddlewareHandler[] {
       // Requires controller.metadata?.middlewareNames (ControllerEntry extension — §0.3 resolved in Core).
       // If missing, it does not apply.
       const entry = controller as { metadata?: { middlewareNames?: string[] } } | null | undefined;

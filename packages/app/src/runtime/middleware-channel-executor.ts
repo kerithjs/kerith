@@ -1,4 +1,4 @@
-import { registerMiddlewareResolver, type MiddlewareResolver } from '@kerith/core/extension'
+import { registerMiddlewareResolver } from '@kerith/core/extension'
 import { getMiddlewarePlugins } from '@kerith/identifiers'
 
 export function executeMiddlewareChannel() {
@@ -8,7 +8,7 @@ export function executeMiddlewareChannel() {
       filePath: plugin.filePath,
       phase: plugin.phase,
       priority: plugin.priority,
-      getHandlers: plugin.getHandlers as MiddlewareResolver['getHandlers'],
+      getHandlers: plugin.getHandlers,
     })
   }
 }

@@ -1,5 +1,6 @@
 // src/security/rate-limit.ts
 import { getFileCallerInfo } from '@kerith/core/internal';
+import type { MiddlewareHandler } from '../channels/types.js';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 export interface RateLimitOptions {
@@ -53,7 +54,7 @@ export function RateLimit(
     filePath,
     phase: 'pre' as const,
     priority: 2,
-    getHandlers(controller: unknown): unknown[] {
+    getHandlers(controller: unknown): MiddlewareHandler[] {
       // Requires controller.metadata?.rateLimit (ControllerEntry extension — §0.3 resolved in Core).
       // If missing, it does not apply.
       const entry = controller as { metadata?: { rateLimit?: string } } | null | undefined;
