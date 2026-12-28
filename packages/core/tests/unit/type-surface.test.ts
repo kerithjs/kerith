@@ -145,4 +145,38 @@ describe('Fase 3 — Base types (KerithModules & KerithDomains)', () => {
     `);
     expect(invalidDomainExport.length).toBeGreaterThan(0);
   });
+
+  it('uses generated KerithModules and KerithDomains names for Service, Repository, and Schema options', () => {
+    const valid = typecheckSnippet(`
+      import { Service, Repository, Schema } from '@kerith/core';
+      declare module '@kerith/core' {
+        interface KerithModules {
+          orders: 'OrderService';
+        }
+        interface KerithDomains {
+          billing: 'OrderService';
+        }
+      }
+
+      Service('OrderService', { module: 'orders', domain: 'billing' });
+      Repository('OrderRepo', { module: 'orders', domain: 'billing', source: 'database' });
+      Schema('OrderSchema', { module: 'orders', domain: 'billing', library: 'zod' });
+    `);
+    expect(valid.map((d) => d.messageText)).toEqual([]);
+
+    const invalid = typecheckSnippet(`
+      import { Service } from '@kerith/core';
+      declare module '@kerith/core' {
+        interface KerithModules {
+          orders: 'OrderService';
+        }
+        interface KerithDomains {
+          billing: 'OrderService';
+        }
+      }
+
+      Service('OrderService', { module: 'nonexistent', domain: 'unknown' });
+    `);
+    expect(invalid.length).toBe(2);
+  });
 });

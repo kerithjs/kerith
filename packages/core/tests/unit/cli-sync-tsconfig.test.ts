@@ -4,12 +4,13 @@ import path from "node:path";
 import fg from "fast-glob";
 import { syncTsconfigCommand } from "../../src/cli/commands/sync-tsconfig.js";
 import { loadConfig } from "../../src/core/config.js";
-import { generateAliasTypes } from "../../src/cli/commands/sync-types.js";
+import { generateAliasTypes, generateModuleTypes } from "../../src/cli/commands/sync-types.js";
 
 vi.mock("fast-glob", () => ({ default: vi.fn() }));
 vi.mock("../../src/core/config.js", () => ({ loadConfig: vi.fn() }));
 vi.mock("../../src/cli/commands/sync-types.js", () => ({
   generateAliasTypes: vi.fn().mockResolvedValue(0),
+  generateModuleTypes: vi.fn().mockResolvedValue({ modules: 0, domains: 0 }),
 }));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

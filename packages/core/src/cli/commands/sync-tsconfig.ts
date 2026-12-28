@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parse, stringify } from 'comment-json';
 import { loadConfig } from '../../core/config.js';
 import { generatePathAliases, generateDomainTsconfigs } from '../lib/tsconfig-generator.js';
-import { generateAliasTypes } from './sync-types.js';
+import { generateAliasTypes, generateModuleTypes } from './sync-types.js';
 
 interface TsConfig {
   extends?: string | string[];
@@ -36,6 +36,7 @@ export async function runSyncTsconfig(logger: any, tsconfigPath: string = 'tscon
         const config = await loadConfig();
         const pathsObj = await generatePathAliases(config, cwd, logger);
         const typeCount = await generateAliasTypes(config, cwd);
+        await generateModuleTypes(config, cwd);
 
         const rawContent = await fs.promises.readFile(configPath, 'utf8');
         const tsconfig = parse(rawContent) as unknown as TsConfig;

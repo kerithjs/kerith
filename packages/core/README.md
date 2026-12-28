@@ -997,11 +997,17 @@ npx kerith sync-tsconfig
 
 ### `kerith sync-types`
 
-Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+Generates:
+- `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable.
+- `.kerith/types/modules.d.ts` with `KerithModules` and `KerithDomains` declaration merging for `@kerith/core`, enabling autocomplete and type checking for `Module()`, `Domain()`, `Service()`, `Repository()`, and `Schema()` without executing user code.
+
+It also creates or updates `<origin>/kerith-env.d.ts` with references to the generated declaration files. `sync-tsconfig` and `kerith dev` run this generation automatically during setup and restarts.
 
 ```bash
 npx kerith sync-types
 ```
+
+> **CI & build order:** Always run `kerith sync-types` **before** `tsc` (for example, `"build": "kerith sync-types && tsc"`) so TypeScript does not validate against stale generated declarations.
 
 Add project-specific types by augmenting the interface exported from `@kerith/app`:
 

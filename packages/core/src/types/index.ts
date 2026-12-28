@@ -150,10 +150,14 @@ export type {
   HierarchyLevel,
   KerithModules,
   KerithDomains,
+  ModuleName,
+  DomainName,
   DomainOptions,
   SubModuleOptions,
   ModuleOptions,
 } from '../core/types/hierarchy.js';
+
+import type { ModuleName, DomainName } from '../core/types/hierarchy.js';
 
 export interface ControllerOptions {
   /** Direct middleware handlers applied to all routes. Mounted before the router. Default: []. */
@@ -165,18 +169,18 @@ export interface ControllerOptions {
 
 export interface ServiceOptions {
   /** The module this service belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
 }
 
 export interface RepositoryOptions {
   /** The module this repository belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Data source type this repository talks to. */
@@ -206,9 +210,9 @@ export interface RepositoryEntry {
 
 export interface SchemaOptions {
   /** The module this schema belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Validation library used to define this schema. */

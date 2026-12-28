@@ -15,8 +15,8 @@ export interface KerithModules {}
 export interface KerithDomains {}
 
 type Known<K, Fallback> = [K] extends [never] ? Fallback : K;
-type ModuleName = Known<keyof KerithModules & string, string>;
-type DomainName = Known<keyof KerithDomains & string, string>;
+export type ModuleName = Known<keyof KerithModules & string, string>;
+export type DomainName = Known<keyof KerithDomains & string, string>;
 type DomainFacade = `@${DomainName}`;
 type ExportsOf<N> = N extends keyof KerithModules ? KerithModules[N] : string;
 type DomainExportsOf<D> = D extends keyof KerithDomains ? KerithDomains[D] : string;
