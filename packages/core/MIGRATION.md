@@ -118,5 +118,17 @@ You can have `src/billing/api` and `src/workspace/api` without any conflicts.
 
 ### Scoped `Service`, `Repository`, and `Schema` identifiers
 `Service()`, `Repository()`, and `Schema()` are now scoped by `domain + module` (instead of a single global name), and infer their owning `module` and `domain` from the registry by file path.
+
+---
+
+## 3. Type System & Public Surface Updates
+
+If you are upgrading from an earlier `2.0.0-alpha.1` build, note the following TypeScript and entrypoint changes:
+
+* **`ModuleOptions.shared`:** narrowed from `('@shared' | (string & {}))[]` to `'@shared'[]`. If you store module options in a standalone variable before passing it to `Module()`, annotate it with `satisfies ModuleOptions` (or `const` / `ModuleOptions`) so `shared` is not inferred as `string[]`.
+* **Read-only public API (`KerithApp` & `RegisteredModule`):** `app.modules`, `app.routes`, and `RegisteredModule.imports`, `exports`, `controllers` are now `readonly` arrays in the TypeScript types.
+* **`MiddlewareResolver.getHandlers`:** return type changed from `unknown[]` to `Array<RequestHandler | ErrorRequestHandler>` (imported from `express`).
+* **`DomainOptions`:** removed the deprecated `modules` and `subModules` properties from `DomainOptions`. Runtime continues to emit an `UNKNOWN_OPTION` warning if passed from JavaScript.
+* **Removed internal exports from `@kerith/core`:** internal helpers (registry internals, severity table, `getFileCallerInfo`, alias runtime/cache/hooks, `resetGlobalState`, etc.) were removed from the root `@kerith/core` entrypoint and moved to the `@unstable` subpath `@kerith/core/internal`. Extension registration APIs remain under `@kerith/core/extension`.
 - `ServiceEntry`, `RepositoryEntry`, and `SchemaEntry` include an optional `domain?: string` field.
 - `registry.getService(name, scope?)`, `getRepository(name, scope?)`, and `getSchema(name, scope?)` accept `{ domain?, module? }` and throw if an unqualified `name` matches multiple scopes.

@@ -1009,6 +1009,8 @@ npx kerith sync-types
 
 > **CI & build order:** Always run `kerith sync-types` **before** `tsc` (for example, `"build": "kerith sync-types && tsc"`) so TypeScript does not validate against stale generated declarations.
 
+> **Without generated types:** Before `kerith sync-types` runs (or when `.kerith/types/modules.d.ts` does not exist), `KerithModules` and `KerithDomains` are empty interfaces and all module/domain names and exports fall back to `string`, so existing projects continue to compile without errors. Brand-new modules or domains not yet present in `modules.d.ts` are also accepted by `Module()` and `Domain()`.
+
 Add project-specific types by augmenting the interface exported from `@kerith/app`:
 
 ```ts
