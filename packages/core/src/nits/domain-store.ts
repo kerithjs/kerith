@@ -4,6 +4,7 @@ import path from 'node:path';
 import { atomicWriteJson } from './atomic-write.js';
 import { generateDomainId, isValidDomainId } from './domain-id.js';
 import type { DomainRegistryFile, NitsModuleRecord } from '../types/nits.js';
+import { defaultLogHandler } from '../core/logger.js';
 
 const DOMAIN_REGISTER_DIR = '.kerith-register';
 const DOMAIN_REGISTER_FILE = 'registry.json';
@@ -31,13 +32,13 @@ export async function loadDomainRegistry(
     const data = JSON.parse(content);
 
     if (!isValidDomainRegistryFile(data)) {
-      console.warn(`[System] Warning: Domain registry at "${fullPath}" has an invalid structure. Ignoring.`);
+      defaultLogHandler('warn', `[System] Warning: Domain registry at "${fullPath}" has an invalid structure. Ignoring.`, { _module: 'nits' });
       return null;
     }
 
     return data as DomainRegistryFile;
   } catch (err: any) {
-    console.warn(`[System] Warning: Failed to load domain registry at "${fullPath}": ${err.message}`);
+    defaultLogHandler('warn', `[System] Warning: Failed to load domain registry at "${fullPath}": ${err.message}`, { _module: 'nits' });
     return null;
   }
 }

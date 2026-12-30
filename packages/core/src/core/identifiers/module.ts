@@ -7,6 +7,7 @@ import { normalizePath } from '../utils/paths.js';
 import { inferDomain, type DomainEntry } from '../utils/domain-inference.js';
 import type { ModuleOptions } from '../types/hierarchy.js';
 import { KerithError, type KerithErrorCode } from '../errors.js';
+import { defaultLogHandler } from '../logger.js';
 import { assertCalledFromIndex, assertNameMatchesFolder, assertValidModuleName } from './validation.js';
 
 const SIMPLE_IMPORT_NAME_REGEX = /^[a-zA-Z0-9_-]+$/;
@@ -50,8 +51,10 @@ function warnUnknownModuleOptions<N extends string>(
   if (!options || typeof options !== 'object') return;
   for (const key of Object.keys(options)) {
     if (!KNOWN_MODULE_OPTIONS.has(key)) {
-      console.warn(
+      defaultLogHandler(
+        'warn',
         `[UNKNOWN_MODULE_OPTION] Unknown option "${key}" in Module("${moduleName}"). Allowed options: ${[...KNOWN_MODULE_OPTIONS].join(', ')}.`,
+        { _module: 'module', moduleName, option: key },
       );
     }
   }
@@ -102,8 +105,10 @@ export function Module<N extends string = string>(name: N, options: ModuleOption
   // R081: A module should not have its own `_shared` folder.
   const moduleSharedDir = path.join(dirPath, '_shared');
   if (fs.existsSync(moduleSharedDir) && fs.statSync(moduleSharedDir).isDirectory()) {
-    console.warn(
+    defaultLogHandler(
+      'warn',
       `[MODULE_SHARED_FOLDER] Module "${name}" has its own "_shared" folder at "${moduleSharedDir}". Use domain or global _shared instead.`,
+      { _module: 'module', moduleName: name, path: moduleSharedDir },
     );
   }
 

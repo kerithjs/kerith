@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { getAliases, resolveAlias } from '../../src/index.js';
 import { _resetWarnedVirtualAlias } from '../../src/internal/index.js';
 import { updateAliasCache, clearAliasCache } from '../../src/aliases/cache.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 
 describe('P4 getAliases and resolveAlias', () => {
   const mockAliases = {
@@ -51,7 +52,8 @@ describe('P4 getAliases and resolveAlias', () => {
 
     it('should exclude virtual aliases (kerith-alias:) and emit warning only once', async () => {
       _resetWarnedVirtualAlias();
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const warnSpy = vi.fn();
+      vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
       updateAliasCache({
         ...mockAliases,
@@ -67,7 +69,10 @@ describe('P4 getAliases and resolveAlias', () => {
 
       // Warns once on the first virtual alias encountered
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Virtual alias "@client/db"'));
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ module: 'alias' }),
+        expect.stringContaining('Virtual alias "@client/db"'),
+      );
 
       // Subsequent call does not emit another warning
       await getAliases({ absolute: true });

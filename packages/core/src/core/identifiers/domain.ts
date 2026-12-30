@@ -2,6 +2,7 @@ import { getActiveRegistry } from '../registry.js';
 import { getModuleCallerInfo } from '../caller.js';
 import { normalizePath } from '../utils/paths.js';
 import { KerithError } from '../errors.js';
+import { defaultLogHandler } from '../logger.js';
 import type { DomainOptions } from '../types/hierarchy.js';
 import { assertCalledFromIndex, assertNameMatchesFolder, assertValidDomainName } from './validation.js';
 
@@ -23,14 +24,18 @@ function validateDomainOptions<D extends string>(name: D, options: DomainOptions
     }
 
     if (DEPRECATED_DOMAIN_OPTIONS.has(key)) {
-      console.warn(
+      defaultLogHandler(
+        'warn',
         `[UNKNOWN_OPTION] Deprecated option "${key}" in Domain("${name}") has no runtime effect and will be removed.`,
+        { _module: 'domain', domain: name, option: key },
       );
       continue;
     }
 
-    console.warn(
+    defaultLogHandler(
+      'warn',
       `[UNKNOWN_OPTION] Unknown option "${key}" in Domain("${name}"). Allowed options: exports, description.`,
+      { _module: 'domain', domain: name, option: key },
     );
   }
 }

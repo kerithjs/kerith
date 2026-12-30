@@ -13,6 +13,7 @@ import { runAliasActivation } from '../../src/bootstrap/steps/step-05-aliases.js
 import { runDynamicImports } from '../../src/bootstrap/steps/step-06-imports.js';
 import { createAliasMatcher } from '../../src/aliases/matcher.js';
 import { runQualityRules } from '../../src/cli/lib/rules-engine.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 import { DEFAULT_QUALITY_RULES } from '../../src/config/rules.types.js';
 import { detectViolations, detectIndexHygieneViolations } from '../../src/cli/lib/violations.js';
 
@@ -53,12 +54,14 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
   }
 
   it('R049: warns on unknown options in Module() instead of silently ignoring them', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
     await runModuleIndex('users', "Module('users', { unknownFlag: true });");
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy.mock.calls[0][0]).toContain('[UNKNOWN_MODULE_OPTION]');
-    expect(warnSpy.mock.calls[0][0]).toContain('unknownFlag');
+    expect(warnSpy.mock.calls[0][0]).toMatchObject({ module: 'module' });
+    expect(warnSpy.mock.calls[0][1]).toContain('[UNKNOWN_MODULE_OPTION]');
+    expect(warnSpy.mock.calls[0][1]).toContain('unknownFlag');
   });
 
   it('R051 & AIE-074: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
@@ -201,7 +204,8 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
   });
 
   it('R081: warns when a module has its own _shared folder', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
     const root = makeTmpDir();
     const modDir = path.join(root, 'users');
     fs.mkdirSync(path.join(modDir, '_shared'), { recursive: true });
@@ -213,7 +217,7 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
       await import(`${pathToFileURL(indexPath).href}?t=${Date.now()}`);
     });
 
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[MODULE_SHARED_FOLDER]'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'module' }), expect.stringContaining('[MODULE_SHARED_FOLDER]'));
   });
 
   it('R085: throws INVALID_MODULE_NAME when Module() name does not match /^[a-z0-9-]+$/', async () => {

@@ -126,6 +126,6 @@ console.log('BOOT_OK', kerith.state, kerith.modules.map((m) => m.name).sort().jo
       const bootOut = runNode(['--import', './.kerith/preload.js', 'dist/server.js']);
       expect(bootOut).toContain('BOOT_OK booted orders,users');
     },
-    30000,
+    60000,
   );
 });

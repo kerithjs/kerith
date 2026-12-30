@@ -8,6 +8,7 @@ import {
   normalizeCanonicalFileUrl,
 } from '../../src/aliases/runtime.js';
 import { KerithError } from '../../src/core/errors.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 
 describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
   beforeEach(() => {
@@ -409,16 +410,17 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
     await runtime.get('client/failing');
     await runtime.get('client/last');
 
-    // Suppress console.error during test
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Suppress Pino error during test
+    const errSpy = vi.fn();
+    const pinoSpy = vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ error: errSpy, warn: vi.fn() } as any);
 
     await runtime.disposeAll();
 
     // LIFO order: last, then failing (throws but caught), then first
     expect(disposed).toEqual(['client/last', 'client/failing-attempted', 'client/first']);
     expect(errSpy).toHaveBeenCalledOnce();
-    expect(errSpy.mock.calls[0][0]).toMatch(/Failed to close client/);
-    errSpy.mockRestore();
+    expect(errSpy.mock.calls[0][1]).toMatch(/Failed to close client/);
+    pinoSpy.mockRestore();
   });
 
   it('disposeAll() enforces 5000ms timeout per alias and continues with next', async () => {
@@ -451,7 +453,8 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
     await runtime.get('client/fast');
     await runtime.get('client/slow');
 
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const errSpy = vi.fn();
+    const pinoSpy = vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ error: errSpy, warn: vi.fn() } as any);
 
     const disposePromise = runtime.disposeAll();
 
@@ -464,9 +467,10 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
     // Check call count and error message
     expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
     const timeoutCall = errSpy.mock.calls.find((call) =>
-      typeof call[0] === 'string' && call[0].includes('Dispose timed out after 5000ms')
+      typeof call[1] === 'string' && call[1].includes('Dispose timed out after 5000ms')
     );
     expect(timeoutCall).toBeDefined();
+    pinoSpy.mockRestore();
 
     errSpy.mockRestore();
     vi.useRealTimers();
@@ -535,16 +539,17 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
     await runtime.get('client/after');
     await runtime.get('client/throwing');
 
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const errSpy = vi.fn();
+    const pinoSpy = vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ error: errSpy, warn: vi.fn() } as any);
 
     await expect(runtime.disposeAll()).resolves.toBeUndefined();
 
-    // The failing dispose is logged via console.error and does not abort the next one.
+    // The failing dispose is logged via defaultLogHandler and does not abort the next one.
     expect(disposed).toEqual(['client/throwing-attempted', 'client/after']);
     expect(errSpy).toHaveBeenCalledOnce();
-    expect(errSpy.mock.calls[0][0]).toMatch(/dispose exploded/);
+    expect(errSpy.mock.calls[0][1]).toMatch(/dispose exploded/);
 
-    errSpy.mockRestore();
+    pinoSpy.mockRestore();
   });
 
   it('_resetAliasRuntime() clears the runtime singleton', () => {
@@ -688,7 +693,8 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
 
   describe('6.2 — required: false', () => {
     it('returns undefined and warns when required: false and factory fails', async () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const warnSpy = vi.fn();
+      const pinoSpy = vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy, error: vi.fn() } as any);
       const runtime = getAliasRuntime();
       runtime.declare({
         prefix: 'client',
@@ -703,11 +709,12 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
       const res = await runtime.get('client/redis-optional');
       expect(res).toBeUndefined();
       expect(warnSpy).toHaveBeenCalledOnce();
-      warnSpy.mockRestore();
+      pinoSpy.mockRestore();
     });
 
     it('warns only once when called multiple times with required: false', async () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const warnSpy = vi.fn();
+      const pinoSpy = vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy, error: vi.fn() } as any);
       const runtime = getAliasRuntime();
       runtime.declare({
         prefix: 'client',
@@ -725,7 +732,7 @@ describe('AliasRuntime (core/src/aliases/runtime.ts)', () => {
 
       // instance is memoized after first call; warn should fire exactly once
       expect(warnSpy).toHaveBeenCalledOnce();
-      warnSpy.mockRestore();
+      pinoSpy.mockRestore();
     });
 
     it('uses the injected logger.warn instead of console.warn when available', async () => {

@@ -30,6 +30,7 @@ import { runEagerAliases } from "./steps/step-06b-eager-aliases.js";
 import { runValidations } from "./steps/step-07-validations.js";
 import { runControllersAndMount } from "./steps/step-08-controllers.js";
 import { runCacheWrite } from "./steps/step-09-cache-write.js";
+import { defaultLogHandler } from "../core/logger.js";
 import { KERITH_VERSION } from "./version.js";
 
 export { KERITH_VERSION };
@@ -263,7 +264,7 @@ export async function createApp(
         if (ctx?.log) {
           ctx.log.error(`Error during bootstrap rollback (disposeAll): ${msg}`, { _module: "boot" });
         } else {
-          console.error(`[Kerith] Error during bootstrap rollback (disposeAll): ${msg}`);
+          defaultLogHandler('error', `Error during bootstrap rollback (disposeAll): ${msg}`, { _module: "boot" });
         }
       }
       _resetExtensionStore();

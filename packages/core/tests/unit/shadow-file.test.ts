@@ -13,6 +13,7 @@ import {
   isShadowFileRecord,
   type ShadowFileRecord,
 } from "../../src/nits/shadow-file.types.js";
+import * as pinoModule from "../../src/core/pino-instance.js";
 
 vi.mock("node:fs");
 
@@ -168,14 +169,16 @@ describe("Shadow File Identity System", () => {
         vi.mocked(fs.readFileSync).mockImplementation(() => {
           throw new Error("EACCES: permission denied");
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const result = readShadowFile(fakeDirPath);
         expect(result).toBeNull();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Shadow file read error"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("handles non-Error objects thrown during read", () => {
@@ -183,55 +186,63 @@ describe("Shadow File Identity System", () => {
         vi.mocked(fs.readFileSync).mockImplementation(() => {
           throw "String error";
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const result = readShadowFile(fakeDirPath);
         expect(result).toBeNull();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("String error"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("returns null and logs warning if JSON is malformed", () => {
         vi.mocked(fs.existsSync).mockReturnValue(true);
         vi.mocked(fs.readFileSync).mockReturnValue("{ invalid json");
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const result = readShadowFile(fakeDirPath);
         expect(result).toBeNull();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Shadow file corrupted at"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("returns null and logs warning if the ID format does not match mod_[8hex]", () => {
         const invalidRecord = { id: "bad_id", name: "test", createdAt: "2024-01-01T00:00:00Z" };
         vi.mocked(fs.existsSync).mockReturnValue(true);
         vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(invalidRecord));
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const result = readShadowFile(fakeDirPath);
         expect(result).toBeNull();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("has an invalid structure"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("returns null and logs warning if name is empty", () => {
         const invalidRecord = { id: "mod_11223344", name: "", createdAt: "2024-01-01T00:00:00Z" };
         vi.mocked(fs.existsSync).mockReturnValue(true);
         vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(invalidRecord));
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const result = readShadowFile(fakeDirPath);
         expect(result).toBeNull();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("has an invalid structure"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("does not mutate the object between successive calls to the same file", () => {
@@ -320,7 +331,8 @@ describe("Shadow File Identity System", () => {
         vi.mocked(fs.writeFileSync).mockImplementation(() => {
           throw new Error("EACCES: permission denied");
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const record: ShadowFileRecord = {
           version: 1,
@@ -331,9 +343,10 @@ describe("Shadow File Identity System", () => {
 
         expect(() => writeShadowFile(fakeDirPath, record)).not.toThrow();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Could not write shadow file"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("handles non-Error objects thrown during write", () => {
@@ -341,7 +354,8 @@ describe("Shadow File Identity System", () => {
         vi.mocked(fs.writeFileSync).mockImplementation(() => {
           throw "Write string error";
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         const record: ShadowFileRecord = {
           version: 1,
@@ -352,9 +366,10 @@ describe("Shadow File Identity System", () => {
 
         expect(() => writeShadowFile(fakeDirPath, record)).not.toThrow();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Write string error"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
 
       it("writes only the v1 schema fields (strips extra fields)", () => {
@@ -453,26 +468,30 @@ describe("Shadow File Identity System", () => {
         vi.mocked(fs.unlinkSync).mockImplementation(() => {
           throw new Error("EACCES: permission denied");
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         expect(() => deleteShadowFile(fakeDirPath)).not.toThrow();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Could not delete shadow file"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
       it("handles non-Error objects thrown during deletion", () => {
         vi.mocked(fs.existsSync).mockReturnValue(true);
         vi.mocked(fs.unlinkSync).mockImplementation(() => {
           throw "Delete string error";
         });
-        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warnSpy = vi.fn();
+        const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy } as any);
 
         expect(() => deleteShadowFile(fakeDirPath)).not.toThrow();
         expect(warnSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ module: "nits" }),
           expect.stringContaining("Delete string error"),
         );
-        warnSpy.mockRestore();
+        pinoSpy.mockRestore();
       });
     });
   });
