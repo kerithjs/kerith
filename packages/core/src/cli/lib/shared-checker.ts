@@ -639,8 +639,8 @@ export async function checkSharedAccess(
         const nonLiteralDynamics = extractNonLiteralDynamicImports(file);
         for (const dyn of nonLiteralDynamics) {
           violations.push({
-            type: ViolationType.SHARED_IMPORTS_BUSINESS,
-            severity: 'warn',
+            type: ViolationType.SHARED_NON_LITERAL_DYNAMIC_IMPORT,
+            severity: getCheckSeverity(ViolationType.SHARED_NON_LITERAL_DYNAMIC_IMPORT),
             module: sharedEntry.alias,
             domain: sharedEntry.domain,
             message: `${scopeLabel} uses non-literal dynamic import "import(${dyn.expression})" which cannot be statically verified against shared boundaries.`,

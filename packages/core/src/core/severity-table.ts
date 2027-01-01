@@ -11,12 +11,13 @@ import type { ViolationType } from '../cli/lib/violations.js';
 export type SeverityLevel = 'error' | 'warn' | 'off';
 
 /**
- * Rule tier (D-2):
- * - `'invariant'` — Structural or boundary guarantee that cannot be `'off'` or downgraded by config.
- * - `'policy'`    — Advisory, heuristic, or configurable rule (e.g. `CIRCULAR_DEPENDENCY`, default `'error'`).
- *                   User overrides (`rules.<CODE>: 'off' | 'warn' | 'error'`) apply only to `'policy'` rules.
+ * Rule tier (D-2, A.3):
+ * - `'invariant'`   — Structural or boundary guarantee that cannot be `'off'` or downgraded by config.
+ * - `'policy'`      — Advisory, heuristic, or configurable rule (e.g. `CIRCULAR_DEPENDENCY`, default `'error'`).
+ *                     User overrides (`rules.<CODE>: 'off' | 'warn' | 'error'`) apply only to `'policy'` rules.
+ * - `'operational'` — Non-rule operational error (CLI, config, lifecycle, extensions, runtime failures).
  */
-export type SeverityTier = 'invariant' | 'policy';
+export type SeverityTier = 'invariant' | 'policy' | 'operational';
 
 export type SeverityContext = 'normal' | 'strict' | 'check' | 'checkStrict' | 'build' | 'lint';
 
@@ -69,7 +70,8 @@ export type CheckOnlySeverityCode =
   | 'DOMAIN_SHARED_REEXPORT'
   | 'ALIAS_INTO_MODULE'
   | 'ALIAS_NPM_COLLISION'
-  | 'SUBMODULE_STALE_IDENTITY';
+  | 'SUBMODULE_STALE_IDENTITY'
+  | 'SHARED_NON_LITERAL_DYNAMIC_IMPORT';
 
 export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
 
@@ -104,43 +106,43 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   INVALID_MODULE_IMPORT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   NON_STATIC_CONFIG:              { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
   UNKNOWN_CONFIG_OPTION:          { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
-  INVALID_CONFIG_VALUE:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  ORIGIN_NOT_FOUND:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CONFIG_VALUE:           { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  ORIGIN_NOT_FOUND:               { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
   PARENT_MODULE_NOT_FOUND:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   INVALID_DECLARATION:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   INVALID_DOMAIN_DECLARATION:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   INVALID_SUBMODULE_DECLARATION:  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   INVALID_MODULE_DECLARATION:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_CONTROLLER:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CONTROLLER:             { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
   ALIAS_NOT_FOUND:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   ALIAS_INVALID:                  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_RESERVED:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ALIAS_KEY:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_ALIAS:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_BOOTSTRAP:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  REGISTRY_MISSING_CONTEXT:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_RESERVED:                 { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ALIAS_KEY:              { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS:                { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BOOTSTRAP:            { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  REGISTRY_MISSING_CONTEXT:       { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_SERVICE:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_REPOSITORY:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   DUPLICATE_SCHEMA:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ESM_ENV:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  CLI_ERROR:                      { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  PRELOADER_REQUIRED:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  PRELOADER_VERSION_MISMATCH:     { tier: 'policy',    normal: 'error', strict: 'error', check: 'error' },
-  MODULE_LOAD_TIMEOUT:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_IDENTIFIER_NAME:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_ALIAS_IDENTIFIER:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_MIDDLEWARE_IDENTIFIER:{ tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_SCHEDULE_IDENTIFIER:  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_BINDING_IDENTIFIER:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_EXTENSION_PROVIDER:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  MISSING_PEER_DEPENDENCY:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_CRON_EXPRESSION:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_FACTORY_FAILED:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_FACTORY_TIMEOUT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ESM_ENV:                { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  CLI_ERROR:                      { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_REQUIRED:             { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_VERSION_MISMATCH:     { tier: 'operational',    normal: 'error', strict: 'error', check: 'error' },
+  MODULE_LOAD_TIMEOUT:            { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_IDENTIFIER_NAME:        { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS_IDENTIFIER:     { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MIDDLEWARE_IDENTIFIER:{ tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SCHEDULE_IDENTIFIER:  { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BINDING_IDENTIFIER:   { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_EXTENSION_PROVIDER:   { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  MISSING_PEER_DEPENDENCY:        { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CRON_EXPRESSION:        { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_FAILED:           { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_TIMEOUT:          { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
   ALIAS_CIRCULAR:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  BINDING_EXECUTION_FAILED:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  MIDDLEWARE_RESOLUTION_FAILED:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ENV_CONFIG:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  BINDING_EXECUTION_FAILED:       { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  MIDDLEWARE_RESOLUTION_FAILED:   { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ENV_CONFIG:             { tier: 'operational', normal: 'error', strict: 'error', check: 'error' },
   EXPORT_MISMATCH:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   FACADE_EXPORT_MISMATCH:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   RELATIVE_BOUNDARY_VIOLATION:    { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
@@ -192,6 +194,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   ALIAS_INTO_MODULE:              { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'error' },
   ALIAS_NPM_COLLISION:            { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
   SUBMODULE_STALE_IDENTITY:       { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  SHARED_NON_LITERAL_DYNAMIC_IMPORT: { tier: 'policy', normal: 'off',   strict: 'off',   check: 'warn'  },
 };
 
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
@@ -209,6 +212,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
   'shared-missing-index': 'SHARED_MISSING_INDEX',
   'shared-imports-business': 'SHARED_IMPORTS_BUSINESS',
+  'shared-non-literal-dynamic-import': 'SHARED_NON_LITERAL_DYNAMIC_IMPORT',
   'fan-out-high': 'FAN_OUT_HIGH',
   'fan-in-high': 'FAN_IN_HIGH',
   'module-depth-exceeded': 'MODULE_DEPTH_EXCEEDED',

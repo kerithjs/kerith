@@ -33,6 +33,7 @@ export const ViolationType = {
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',
   SHARED_MISSING_INDEX: 'shared-missing-index',
   SHARED_IMPORTS_BUSINESS: 'shared-imports-business',
+  SHARED_NON_LITERAL_DYNAMIC_IMPORT: 'shared-non-literal-dynamic-import',
   FAN_OUT_HIGH: 'fan-out-high',
   FAN_IN_HIGH: 'fan-in-high',
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',

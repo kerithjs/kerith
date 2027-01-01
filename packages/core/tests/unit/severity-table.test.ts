@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   SEVERITY_TABLE,
   VIOLATION_TO_SEVERITY_CODE,
@@ -95,7 +98,7 @@ describe('T0.3 — severity-table', () => {
 
   it('A.1 (D-2): assigns a valid tier to every row and prevents invariants from being off or downgraded', () => {
     for (const [code, rule] of Object.entries(SEVERITY_TABLE)) {
-      expect(['invariant', 'policy']).toContain(rule.tier);
+      expect(['invariant', 'policy', 'operational']).toContain(rule.tier);
       if (rule.tier === 'invariant') {
         expect(rule.normal, `${code}.normal must not be off`).not.toBe('off');
         expect(rule.strict, `${code}.strict must not be off`).not.toBe('off');
@@ -135,5 +138,81 @@ describe('T0.3 — severity-table', () => {
     } finally {
       SEVERITY_TABLE.UNUSED_IMPORT.check = original;
     }
+  });
+
+  it('A.3: forbids hardcoded severity literals/assignments outside severity-table.ts', () => {
+    const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
+    const offenders: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts')) continue;
+        if (full.endsWith(path.join('core', 'severity-table.ts'))) continue;
+
+        const lines = fs.readFileSync(full, 'utf8').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const trimmed = line.trim();
+          if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
+          // Ignore TS union type declarations like `severity: 'error' | 'warn';`
+          if (/severity\s*:\s*['"](error|warn|off)['"]\s*\|/.test(line)) continue;
+          if (/\bseverity\s*[:=]\s*['"](error|warn|off)['"]/.test(line)) {
+            offenders.push(`${path.relative(srcDir, full)}:${i + 1}: ${trimmed}`);
+          }
+        }
+      }
+    };
+
+    walk(srcDir);
+    expect(offenders).toEqual([]);
+  });
+
+  it('A.3: every code thrown directly via new KerithError() is error in normal and strict (unless guarded by getRuntimeSeverity)', () => {
+    const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
+    // Codes whose throw sites are intentionally guarded by getRuntimeSeverity().
+    const guardedByRuntimeSeverity = new Set([
+      'SHARED_MISSING_INDEX',
+      'ALIAS_CONFLICT',
+      'DOMAIN_MISSING_FACADE',
+      'FACADE_EXPORT_MISMATCH',
+      'EXPORT_MISMATCH',
+    ]);
+    const offenders: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts')) continue;
+        if (full.endsWith(path.join('core', 'errors.ts'))) continue;
+
+        const lines = fs.readFileSync(full, 'utf8').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          if (!lines[i].includes('new KerithError(')) continue;
+          const snippet = lines.slice(i, i + 4).join(' ');
+          const m = snippet.match(/new KerithError\(\s*['"]([A-Z_]+)['"]/);
+          if (!m) continue;
+          const code = m[1] as keyof typeof SEVERITY_TABLE;
+          if (guardedByRuntimeSeverity.has(code)) continue;
+          const rule = SEVERITY_TABLE[code];
+          if (!rule) {
+            offenders.push(`${path.relative(srcDir, full)}:${i + 1}: ${code} missing from SEVERITY_TABLE`);
+          } else if (rule.normal !== 'error' || rule.strict !== 'error') {
+            offenders.push(`${path.relative(srcDir, full)}:${i + 1}: ${code} is normal=${rule.normal}, strict=${rule.strict}`);
+          }
+        }
+      }
+    };
+
+    walk(srcDir);
+    expect(offenders).toEqual([]);
   });
 });

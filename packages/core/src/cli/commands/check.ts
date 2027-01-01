@@ -345,7 +345,7 @@ export function checkCommand(): Command {
         if (options.strict) {
           for (const v of systemViolations) {
             if (v.type === ViolationType.UNUSED_IMPORT) {
-              v.severity = 'error';
+              v.severity = getCheckSeverity(v.type, true);
             }
           }
         }
