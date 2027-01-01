@@ -102,7 +102,7 @@ export async function generatePreloadFile(
         delete aliases[key];
         warnCollision(
           `[Kerith] Ambiguous module alias "${key}" matches multiple modules (${existingPath} and ${displayPath}). ` +
-          `Omitting "${key}" from preload; use a relative path or rename one of the modules.`,
+          `Omitting "${key}" from preload; rename one of the modules or expose symbols through its domain facade.`,
         );
         return;
       }

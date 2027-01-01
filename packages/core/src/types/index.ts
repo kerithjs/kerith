@@ -116,9 +116,11 @@ export interface HttpLoggerOptions {
    * Function to get or generate the ID. Useful if a gateway already provides the ID
    * in a header (e.g. `X-Request-Id`).
    * Only used if `requestId: true`.
-   * @default () => crypto.randomUUID()
+   * @default crypto.randomUUID()
    * @example
-   *   getRequestId: (req) => req.headers['x-request-id'] as string ?? crypto.randomUUID()
+   * ```ts
+   * getRequestId: requestIdProvider
+   * ```
    */
   getRequestId?: (req: import('express').Request) => string;
 }
@@ -294,6 +296,7 @@ export interface ResolvedConfig {
   modules?: string;
   origin?: string;
   prefix: string;
+  profile?: 'ai';
   strict: boolean;
   resolveAliases: boolean;
   aliases: Record<string, string>;
@@ -349,12 +352,13 @@ export interface KerithRegistry {
 
 /**
  * Advanced registry interface — exposes internal graph utilities.
+ * @beta
  * @unstable May change between minor versions.
  */
 export interface KerithRegistryAdvanced extends KerithRegistry {
-  /** @unstable */
+  /** @beta @unstable */
   getDependencyGraph(): Map<string, string[]>;
-  /** @unstable */
+  /** @beta @unstable */
   findCircularDependencies(): string[][];
 }
 
@@ -413,12 +417,11 @@ export interface KerithApp {
    *
    * Also returns a `shutdown()` function you can call programmatically.
    *
-   * > **Independent of the Express `app` argument.**
-   * > `listen()` operates on the `http.Server` created by `app.listen(port)` —
-   * > not on the Express application itself. It is therefore valid to call
-   * > `createApp()` *without* an Express app (e.g. for background workers or
-   * > scheduled-job services) and still wire up graceful shutdown via
-   * > `kerith.listen(server)`.
+   * Independent of the Express `app` argument: `listen()` operates on the
+   * `http.Server` created by `app.listen(port)`, not on the Express application.
+   * It is therefore valid to call `createApp()` without an Express app (for
+   * example, for background workers or scheduled-job services) and still wire
+   * up graceful shutdown via `kerith.listen(server)`.
    *
    * @param server  - The http.Server returned by `expressApp.listen()`.
    * @param options - Optional shutdown hook and configuration.
@@ -442,7 +445,7 @@ export interface KerithApp {
 
 export interface GetAliasesOptions {
   /**
-   * If false, only returns auto-generated @modules/* aliases.
+   * If false, only returns auto-generated \@modules/* aliases.
    * Config-defined aliases (from kerith.config.ts `aliases`) are excluded.
    * Default: true (returns all aliases).
    */
@@ -458,6 +461,11 @@ export interface GetAliasesOptions {
   absolute?: boolean;
 }
 
+/**
+ * Internal watcher integration options.
+ * @beta
+ * @unstable
+ */
 export interface WatcherOptions {
   /** Paths or globs to watch. Accepts string or array of strings. */
   paths: string | string[];

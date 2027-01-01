@@ -1,6 +1,8 @@
 import type { RequestHandler, ErrorRequestHandler } from 'express';
 import type { ControllerEntry } from '../types/index.js';
 
+export type { ControllerEntry } from '../types/index.js';
+
 export interface AliasProvider {
   prefix: string;
   name: string;

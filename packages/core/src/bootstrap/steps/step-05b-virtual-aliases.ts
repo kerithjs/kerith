@@ -97,7 +97,7 @@ function warnOrThrowAliasConflicts(
         `[ALIAS_CONFLICT] User alias "${alias}" resolves "${specifier}" to an existing file ` +
         `"${destination}", which conflicts with the virtual alias "${specifier}". ` +
         "The virtual alias takes precedence for this specifier.";
-      if (getRuntimeSeverity("ALIAS_CONFLICT", ctx.config?.strict === true) === 'error') {
+      if (getRuntimeSeverity("ALIAS_CONFLICT", ctx.config?.strict === true, ctx.config?.severityOverrides) === 'error') {
         throw new KerithError(
           "ALIAS_CONFLICT",
           message,

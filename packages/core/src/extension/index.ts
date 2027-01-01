@@ -21,6 +21,11 @@ import type {
 
 const INVALID_NAME_PATTERN = /[/\s]/;
 
+/**
+ * Internal validation helper; extension consumers should register providers directly.
+ * @beta
+ * @unstable
+ */
 export function assertValidIdentifierName(name: string, providerLabel: string): void {
   if (typeof name !== 'string' || name.length === 0 || INVALID_NAME_PATTERN.test(name)) {
     throw new KerithError(
@@ -60,6 +65,7 @@ function checkDuplicateProvider(
   }
 }
 
+/** @public Registers an alias provider for the active Kerith application. */
 export function registerAliasProvider(provider: AliasProvider): void {
   assertValidIdentifierName(provider.name, 'AliasProvider');
   assertValidIdentifierName(provider.prefix, 'AliasProvider prefix');
@@ -88,6 +94,7 @@ export function registerAliasProvider(provider: AliasProvider): void {
   addAliasProvider(provider);
 }
 
+/** @public Registers a middleware resolver for the active Kerith application. */
 export function registerMiddlewareResolver(resolver: MiddlewareResolver): void {
   assertValidIdentifierName(resolver.name, 'MiddlewareResolver');
   
@@ -103,6 +110,7 @@ export function registerMiddlewareResolver(resolver: MiddlewareResolver): void {
   addMiddlewareResolver(resolver);
 }
 
+/** @public Registers a schedule provider for the active Kerith application. */
 export function registerScheduleProvider(provider: ScheduleProvider): void {
   assertValidIdentifierName(provider.name, 'ScheduleProvider');
   
@@ -118,6 +126,7 @@ export function registerScheduleProvider(provider: ScheduleProvider): void {
   addScheduleProvider(provider);
 }
 
+/** @public Registers a binding provider for the active Kerith application. */
 export function registerBindingProvider(provider: BindingProvider): void {
   assertValidIdentifierName(provider.name, 'BindingProvider');
   
@@ -133,6 +142,7 @@ export function registerBindingProvider(provider: BindingProvider): void {
   addBindingProvider(provider);
 }
 
+/** @public Registers identifier metadata for ecosystem tooling. */
 export function registerIdentifierMetadata(meta: MetadataType): void {
   const exists = getRegisteredIdentifierMetadata().some(m => m.name === meta.name);
   if (exists) {
@@ -141,13 +151,5 @@ export function registerIdentifierMetadata(meta: MetadataType): void {
   addIdentifierMetadata(meta);
 }
 
+/** @public Provider contracts supported by the extension entrypoint. */
 export type * from './types.js';
-
-export {
-  getRegisteredAliasProviders,
-  getRegisteredBindingProviders,
-  getRegisteredScheduleProviders,
-  getRegisteredMiddlewareResolvers,
-  getRegisteredIdentifierMetadata,
-  _resetExtensionStore,
-} from './store.js';

@@ -64,6 +64,38 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(warnSpy.mock.calls[0][1]).toContain('unknownFlag');
   });
 
+  it('collects all runtime validation errors before aborting bootstrap', async () => {
+    const root = makeTmpDir();
+    const moduleDir = path.join(root, 'orders');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    const registry = createRegistry();
+    registry.registerModule(
+      'orders',
+      { imports: ['missing-users', 'missing-billing'] },
+      moduleDir,
+      path.join(moduleDir, 'index.ts'),
+      'id_orders',
+    );
+
+    const ctx = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map() },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    } as any;
+    const error = await runValidations(ctx).catch((err: unknown) => err);
+    expect(error).toMatchObject({
+      code: 'MISSING_IMPORT',
+      message: expect.stringContaining('Found 2 validation errors.'),
+      details: expect.stringContaining('missing-users'),
+    });
+    expect(error).toMatchObject({
+      details: expect.stringContaining('missing-billing'),
+    });
+  });
+
   it('R051 & AIE-074: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
     await expect(
       runModuleIndex('users', "Module('users', { imports: ['auth', 'auth'] });"),
@@ -2405,6 +2437,47 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
           allProjectFiles: [],
         } as any),
       ).rejects.toMatchObject({ code: 'SHARED_IN_IMPORTS' });
+    }
+  });
+
+  it.each([
+    ['@shared', 'GLOBAL_SHARED_REEXPORT'],
+    ['@billing/shared', 'DOMAIN_SHARED_REEXPORT'],
+  ] as const)('validates shared re-exports during bootstrap: %s', async (specifier, expectedCode) => {
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-shared-reexport-'));
+    const moduleDir = path.join(root, 'src', 'billing', 'orders');
+    const indexFile = path.join(moduleDir, 'index.ts');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    fs.writeFileSync(indexFile, `export { value } from '${specifier}';\n`);
+
+    try {
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: path.join(root, 'src', 'billing'), exports: [] });
+      registry.registerModule(
+        'orders',
+        { exports: [], imports: [] },
+        moduleDir,
+        indexFile,
+        'nits-orders',
+        'billing',
+      );
+
+      await expect(
+        runValidations({
+          cwd: root,
+          strict: false,
+          log: createLogger(() => {}, 'error'),
+          registry,
+          config: { strict: false, resolvedAliases: new Map(), nits: { mode: 'off' } } as any,
+          allModules: registry.getAllModules(),
+          allProjectFiles: [indexFile],
+        } as any),
+      ).rejects.toMatchObject({ code: expectedCode });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 

@@ -3,7 +3,7 @@
  *
  * Step 07 — Validate Dependencies
  *
- * This step performs static analysis when `config.strict` is true.
+ * This step applies strict runtime validations when `profile: 'ai'` is enabled.
  * It checks that:
  * 1. Modules declared in `imports[]` actually exist.
  * 2. Shared declarations and aliases are valid.
@@ -18,8 +18,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import fg from "fast-glob";
-import { KerithError, type KerithErrorCode } from "../../core/errors.js";
+import type { KerithErrorCode } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
+import { createDiagnostic } from "../../core/diagnostic.js";
+import { DiagnosticCollector } from "../../core/diagnostic-collector.js";
 import {
   extractModuleImportsAsync,
   extractRelativeCrossModuleImports,
@@ -65,14 +67,20 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   );
 
   const isStrict = Boolean(config.strict);
+  const diagnostics = new DiagnosticCollector();
   const reportBySeverity = (
     code: KerithErrorCode,
     message: string,
     details: string,
   ): void => {
-    const sev = getRuntimeSeverity(code, isStrict);
+    const sev = getRuntimeSeverity(code, isStrict, config.severityOverrides);
     if (sev === 'error') {
-      throw new KerithError(code, message, details);
+      diagnostics.add(createDiagnostic({
+        code,
+        context: isStrict ? 'strict' : 'normal',
+        message,
+        hint: details,
+      }));
     } else if (sev === 'warn') {
       log.warn(message, { _module: "bootstrap", code, details });
     }
@@ -94,7 +102,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   };
 
   // Step 7.0a — Validate DOM-029 (domain name cannot conflict with a configured alias)
-  if (getRuntimeSeverity("CONFLICTING_ALIAS_NAME", isStrict) !== 'off') {
+  if (getRuntimeSeverity("CONFLICTING_ALIAS_NAME", isStrict, config.severityOverrides) !== 'off') {
     for (const domainEntry of registry.getAllDomains()) {
       const domainAlias = `@${domainEntry.name}`;
       if (config.resolvedAliases.has(domainAlias) || config.resolvedAliases.has(domainEntry.name)) {
@@ -108,7 +116,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   }
 
   // Step 7.0b — Validate R081 (module _shared folder)
-  if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict) === 'error') {
+  if (getRuntimeSeverity("MODULE_SHARED_FOLDER", isStrict, config.severityOverrides) === 'error') {
     for (const mod of allModules) {
       const modSharedDir = path.join(mod.path, '_shared');
       if (fs.existsSync(modSharedDir) && fs.statSync(modSharedDir).isDirectory()) {
@@ -128,8 +136,8 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     /^@[a-z0-9-]+\/shared(?:\/.*)?$/.test(entry);
 
   // Step 7.0 — Validate bare domain in imports[] (AIE-066) and missing imports
-  const checkDomainInImports = getRuntimeSeverity("DOMAIN_IN_IMPORTS", isStrict) !== 'off';
-  const checkMissingImport = getRuntimeSeverity("MISSING_IMPORT", isStrict) !== 'off';
+  const checkDomainInImports = getRuntimeSeverity("DOMAIN_IN_IMPORTS", isStrict, config.severityOverrides) !== 'off';
+  const checkMissingImport = getRuntimeSeverity("MISSING_IMPORT", isStrict, config.severityOverrides) !== 'off';
   if (checkDomainInImports || checkMissingImport) {
     for (const mod of allModules) {
       for (const importName of mod.imports) {
@@ -163,7 +171,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   }
 
   // Step 7.0c — Validate Domain facade exports[] (R445, R446, R449)
-  if (getRuntimeSeverity("FACADE_EXPORT_MISMATCH", isStrict) !== 'off') {
+  if (getRuntimeSeverity("FACADE_EXPORT_MISMATCH", isStrict, config.severityOverrides) !== 'off') {
     for (const domainEntry of registry.getAllDomains()) {
       const facadeExports = domainEntry.exports ?? [];
       if (facadeExports.length === 0) continue;
@@ -247,6 +255,61 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
+  const indexOwners = new Map<string, { name: string; domain?: string }>();
+  for (const mod of allModules) {
+    const rawMod = registry.getRawModule(mod.name, mod.domain);
+    if (rawMod) {
+      indexOwners.set(normalizePath(path.resolve(rawMod.path)), {
+        name: mod.name,
+        domain: mod.domain,
+      });
+    }
+  }
+  for (const sub of registry.getAllSubModules()) {
+    indexOwners.set(normalizePath(path.resolve(sub.path)), {
+      name: sub.name,
+      domain: sub.domain,
+    });
+  }
+
+  const indexFilesByDirectory = new Map<string, string>();
+  for (const file of allProjectFiles) {
+    if (/^index\.(?:[cm]?[jt]sx?)$/i.test(path.basename(file))) {
+      indexFilesByDirectory.set(normalizePath(path.resolve(path.dirname(file))), file);
+    }
+  }
+
+  if (
+    getRuntimeSeverity('GLOBAL_SHARED_REEXPORT', isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity('DOMAIN_SHARED_REEXPORT', isStrict, config.severityOverrides) !== 'off'
+  ) {
+    for (const [directory, owner] of indexOwners) {
+      const indexFile = indexFilesByDirectory.get(directory);
+      if (!indexFile) continue;
+
+      const reexports = await extractAstImportsAsync(indexFile);
+      for (const reexport of reexports) {
+        if (reexport.kind !== 'reexport' && reexport.kind !== 'export-star') continue;
+
+        if (reexport.specifier === '@shared' || reexport.specifier.startsWith('@shared/')) {
+          reportBySeverity(
+            'GLOBAL_SHARED_REEXPORT',
+            `The index of module "${owner.name}" reexports global shared symbols from "${reexport.specifier}".`,
+            `File: ${path.normalize(indexFile)}:${reexport.line} — Do not expose global shared symbols as part of this module contract.`,
+          );
+        }
+
+        if (/^@[^/]+\/shared(?:\/.*)?$/.test(reexport.specifier)) {
+          reportBySeverity(
+            'DOMAIN_SHARED_REEXPORT',
+            `The index of module "${owner.name}" reexports shared symbols from its domain facade "${reexport.specifier}".`,
+            `File: ${path.normalize(indexFile)}:${reexport.line} — Remove the domain shared symbols from the module contract.`,
+          );
+        }
+      }
+    }
+  }
+
   // Step 7.2 — Validate that imports[] doesn't contain shared aliases
   for (const mod of allModules) {
     const rawMod = registry.getRawModule(mod.name, mod.domain);
@@ -275,7 +338,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     .sort((a, b) => b.normPath.length - a.normPath.length);
 
   // Step 7.4 — Validate relative boundary violations (R225, R229)
-  if (getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict) !== 'off') {
+  if (getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict, config.severityOverrides) !== 'off') {
     const allSourceFiles = allProjectFiles.filter((f) => !f.endsWith(".cjs"));
     const groupedForRelative = groupFilesByModulePath(
       allSourceFiles,
@@ -318,12 +381,12 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
   // Step 7.5 — Undeclared / unused imports
   const runImportValidations =
-    getRuntimeSeverity("DOMAIN_BOUNDARY_VIOLATION", isStrict) !== 'off' ||
-    getRuntimeSeverity("SHARED_SCOPE_VIOLATION", isStrict) !== 'off' ||
-    getRuntimeSeverity("UNDECLARED_IMPORT", isStrict) !== 'off' ||
-    getRuntimeSeverity("UNUSED_IMPORT", isStrict) !== 'off' ||
-    getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict) !== 'off' ||
-    getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict) !== 'off';
+    getRuntimeSeverity("DOMAIN_BOUNDARY_VIOLATION", isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity("SHARED_SCOPE_VIOLATION", isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity("UNDECLARED_IMPORT", isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity("UNUSED_IMPORT", isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity("SUBMODULE_DOMAIN_BYPASS", isStrict, config.severityOverrides) !== 'off' ||
+    getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict, config.severityOverrides) !== 'off';
   const domainEntries = registry.getAllDomains().map((d) => ({
     name: d.name,
     dirPath: d.path,
@@ -388,7 +451,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           if (
             currentSubMatch &&
             imp.specifier === `@modules/${currentSubMatch.sub.parentModule}` &&
-            getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict) !== 'off'
+            getRuntimeSeverity("RELATIVE_BOUNDARY_VIOLATION", isStrict, config.severityOverrides) !== 'off'
           ) {
             reportBySeverity(
               "RELATIVE_BOUNDARY_VIOLATION",
@@ -400,7 +463,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
           // AIE-104 / AIE-106: Detect SUBMODULE_DIRECT_SIBLING via specifier or physical path
           if (
             currentSubMatch &&
-            getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict) !== 'off'
+            getRuntimeSeverity("SUBMODULE_DIRECT_SIBLING", isStrict, config.severityOverrides) !== 'off'
           ) {
             let siblingName: string | null = null;
             if (imp.specifier.includes('/submodules/')) {
@@ -679,7 +742,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
 
   if (
     config.resolvedRules?.circularDependency !== false &&
-    getRuntimeSeverity("CIRCULAR_DEPENDENCY", isStrict) !== 'off'
+    getRuntimeSeverity("CIRCULAR_DEPENDENCY", isStrict, config.severityOverrides) !== 'off'
   ) {
     const cycles = registry.findCircularDependencies();
     if (cycles.length > 0) {
@@ -692,7 +755,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
     }
   }
 
-  if (getRuntimeSeverity("SHARED_IMPORTS_BUSINESS", isStrict) !== 'off') {
+  if (getRuntimeSeverity("SHARED_IMPORTS_BUSINESS", isStrict, config.severityOverrides) !== 'off') {
     const sharedEntries = registry.getAllShared();
     if (sharedEntries.length > 0) {
       const classifierIndex = buildClassifierIndexFromRegistry(registry);
@@ -746,6 +809,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   }
 
   // Mutate context
+  diagnostics.throwIfErrors({ cwd: ctx.cwd });
   ctx.modulePathMap = modulePathMap;
   ctx.sortedModulePaths = sortedModulePaths;
 }

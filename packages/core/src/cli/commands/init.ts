@@ -9,7 +9,11 @@ import { SHADOW_FILE_VERSION } from '../../nits/shadow-file.types.js';
 import { createLogger, defaultLogHandler } from '../../core/logger.js';
 import { KERITH_VERSION } from '../../bootstrap/version.js';
 
-export function initCommand() {
+/**
+ * Creates the `kerith init` command.
+ * @public
+ */
+export function initCommand(): Command {
   return new Command('init')
     .description('Initialize a new Kerith Express project')
     .option('--yes', 'Non-interactive mode, use all defaults')
@@ -24,7 +28,7 @@ export function initCommand() {
       validateDirectoryGuard(cwd, !!options.yes);
 
       // Determine language, port, and prefix
-      let ext: string;
+      let ext: 'ts' | 'js';
       let port: string;
       let prefix: string;
 
@@ -54,7 +58,7 @@ export function initCommand() {
           ],
           initialValue: 'ts',
         });
-        ext = language as string;
+        ext = language as 'ts' | 'js';
 
         const portInput = await text({
           message: 'Server port?',
@@ -198,6 +202,11 @@ export function initCommand() {
     });
 }
 
+/**
+ * Validates whether project scaffolding may safely write into `cwd`.
+ * @beta
+ * @unstable
+ */
 export function validateDirectoryGuard(cwd: string, isYes: boolean): void {
   // Mode A guard: Check if package.json exists
   if (fs.existsSync(path.join(cwd, 'package.json'))) {
@@ -229,7 +238,23 @@ export function validateDirectoryGuard(cwd: string, isYes: boolean): void {
   }
 }
 
-export function generateProjectStructure(projectName: string, ext: string, port: string, prefix: string, kerithVersion: string): Record<string, string> {
+/**
+ * Generates the file map used to scaffold a Kerith project.
+ * @param projectName - Project directory name.
+ * @param ext - Source-file extension.
+ * @param port - Development server port.
+ * @param prefix - Global route prefix.
+ * @param kerithVersion - Core version embedded in the generated package.
+ * @beta
+ * @unstable
+ */
+export function generateProjectStructure(
+  projectName: string,
+  ext: 'ts' | 'js',
+  port: string,
+  prefix: string,
+  kerithVersion: string,
+): Record<string, string> {
   const files: Record<string, string> = {};
   
   files['package.json'] = generatePackageJson(projectName, ext, kerithVersion);

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   detectViolations,
@@ -295,6 +296,60 @@ describe('kerith check', () => {
     it('--strict throws error when there are violations', async () => {
       const cmd = checkCommand();
       await expect(cmd.parseAsync(['node', 'test', '--strict'])).rejects.toThrow(/violations found/i);
+    });
+
+    it('reports SHARED_CONTAINS_IDENTIFIER instead of aborting check during scan', async () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-check-shared-id-'));
+      const sharedDir = path.join(tmpRoot, 'src', 'shared');
+      const moduleDir = path.join(tmpRoot, 'src', 'orders');
+      fs.mkdirSync(sharedDir, { recursive: true });
+      fs.mkdirSync(moduleDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(sharedDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('invalid-shared-module');\n",
+      );
+      fs.writeFileSync(
+        path.join(moduleDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('orders', { imports: [] });\n",
+      );
+      const originalCwd = process.cwd();
+      const jsonLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const loadSpy = vi.spyOn(configModule, 'loadConfig').mockResolvedValue({
+        origin: 'src',
+        prefix: '',
+        aliases: {},
+        strict: false,
+        resolveAliases: false,
+        nits: { enabled: false },
+        resolvedRules: DEFAULT_QUALITY_RULES,
+        severityOverrides: {},
+      } as any);
+
+      try {
+        process.chdir(tmpRoot);
+        vi.spyOn(process, 'cwd').mockReturnValue(tmpRoot);
+        const cmd = checkCommand();
+        await expect(
+          cmd.parseAsync(['node', 'test', '--format', 'json']),
+        ).rejects.toThrow(/violations found/i);
+
+        const output = jsonLogSpy.mock.calls
+          .map(([line]) => typeof line === 'string' ? line : '')
+          .find((line) => line.includes('"violations":'));
+        expect(output).toBeDefined();
+        const report = JSON.parse(output!);
+        expect(report.violations).toContainEqual(
+          expect.objectContaining({
+            type: ViolationType.SHARED_CONTAINS_IDENTIFIER,
+            location: expect.objectContaining({ file: 'src/shared/index.ts', line: 2 }),
+          }),
+        );
+      } finally {
+        process.chdir(originalCwd);
+        loadSpy.mockRestore();
+        jsonLogSpy.mockRestore();
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
 
     it('--format json produces standard JSON structure', async () => {

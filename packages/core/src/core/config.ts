@@ -2,12 +2,16 @@ import type { ResolvedConfig, LogHandler } from '../types/index.js';
 import { loadKerithConfig } from '../config/kerith-config.js';
 import { defaultLogHandler, resolveLogLevel } from './logger.js';
 import { type ResolvedQualityRules, DEFAULT_QUALITY_RULES } from '../config/rules.types.js';
-
-const defaultStrict = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
+import {
+  SEVERITY_TABLE,
+  type SeverityCode,
+  type SeverityLevel,
+  type SeverityOverrides,
+} from './severity-table.js';
 
 export const DEFAULTS: Omit<ResolvedConfig, 'aliases' | 'modules' | 'origin'> = {
   prefix: '',
-  strict: defaultStrict,
+  strict: false,
   resolveAliases: true,
   logger: defaultLogHandler,
   logLevel: resolveLogLevel(),
@@ -29,6 +33,7 @@ export const DEFAULTS: Omit<ResolvedConfig, 'aliases' | 'modules' | 'origin'> = 
 export type BootConfig = ResolvedConfig & {
   resolvedAliases: Map<string, string>;
   resolvedRules: ResolvedQualityRules;
+  severityOverrides: SeverityOverrides;
 };
 
 export function normalizePrefix(prefix?: string): string {
@@ -39,9 +44,9 @@ export function normalizePrefix(prefix?: string): string {
 }
 
 export const loadConfig = async (
-  options: { logger?: LogHandler } = {}
+  options: { logger?: LogHandler; cwd?: string } = {}
 ): Promise<BootConfig> => {
-  const cwd = process.cwd();
+  const cwd = options.cwd ?? process.cwd();
   
   const fileConfig = await loadKerithConfig(cwd, options.logger ?? defaultLogHandler);
 
@@ -58,12 +63,21 @@ export const loadConfig = async (
     finalModules = undefined;
   }
 
+  const severityOverrides: SeverityOverrides = {};
+  for (const [key, value] of Object.entries(fileConfig.rules ?? {})) {
+    if (Object.prototype.hasOwnProperty.call(SEVERITY_TABLE, key)) {
+      severityOverrides[key as SeverityCode] = value as SeverityLevel;
+    }
+  }
+
   return {
     ...fileConfig,
     modules:             finalModules,
     origin:              finalOrigin,
     prefix:              normalizePrefix(fileConfig.prefix ?? DEFAULTS.prefix),
-    strict:              fileConfig.strict              ?? DEFAULTS.strict,
+    strict:              fileConfig.profile !== undefined
+      ? fileConfig.profile === 'ai'
+      : fileConfig.strict ?? DEFAULTS.strict,
     resolveAliases:      fileConfig.resolveAliases      ?? DEFAULTS.resolveAliases,
     aliases:             fileConfig.aliases             ?? {},
     logger:              options.logger                 ?? defaultLogHandler,
@@ -87,5 +101,6 @@ export const loadConfig = async (
     },
     resolvedAliases:     fileConfig.resolvedAliases     ?? new Map(),
     resolvedRules:       fileConfig.resolvedRules,
+    severityOverrides,
   };
 };

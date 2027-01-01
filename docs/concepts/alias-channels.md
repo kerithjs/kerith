@@ -200,7 +200,7 @@ providers are activated — use direct file imports inside binding logic.
 
 Channel prefixes are **not reserved**. If a user folder alias (e.g. `"@config/*": "./src/config/*"`)
 would resolve a channel specifier to an existing physical file, Kerith reports
-`ALIAS_CONFLICT`: it throws in `strict` mode and warns otherwise. For keys present in the alias
+`ALIAS_CONFLICT`: it throws with `profile: 'ai'` and warns otherwise. For keys present in the alias
 table, the **virtual alias wins** over the folder alias; other subpaths still resolve physically.
 
 ### Error codes
@@ -214,7 +214,7 @@ table, the **virtual alias wins** over the folder alias; other subpaths still re
 | `ALIAS_FACTORY_FAILED` | The factory threw/rejected, or a `Config` factory returned `null`/`undefined`. |
 | `ALIAS_FACTORY_TIMEOUT` | An async factory exceeded `timeout`. Includes a cycle hint if other aliases were in flight. |
 | `ALIAS_CIRCULAR` | A dependency cycle was detected (static scan or runtime guard). |
-| `ALIAS_CONFLICT` | A user alias physically shadows a virtual alias (strict mode). |
+| `ALIAS_CONFLICT` | A user alias physically shadows a virtual alias (`profile: 'ai'`). |
 
 ### `ALIAS_CIRCULAR`
 
@@ -303,10 +303,11 @@ the scanner, preload, and runtime together (see
 `packages/app/tests/runtime/alias-channel-acceptance.test.ts`).
 
 For unit tests that need a controlled alias, reset the singleton and declare the test double
-directly. These APIs are exported from `@kerith/core` and are **internal** (leading underscore):
+directly. These APIs are available from `@kerith/core/internal` and are **unstable**. They are for
+first-party integration and tests, not application code:
 
 ```ts
-import { _resetAliasRuntime, getAliasRuntime } from '@kerith/core';
+import { _resetAliasRuntime, getAliasRuntime } from '@kerith/core/internal';
 
 _resetAliasRuntime();
 

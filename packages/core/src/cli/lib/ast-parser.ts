@@ -40,6 +40,96 @@ export interface TopLevelIdentifier {
   type: KerithTopLevelIdentifierType;
   name: string;
   options: Record<string, unknown>;
+  line?: number;
+  column?: number;
+}
+
+export interface SourceLocationEntry {
+  value: string;
+  line: number;
+  column: number;
+}
+
+export interface DeclarationLocation {
+  type: KerithTopLevelIdentifierType;
+  name: string;
+  file: string;
+  line: number;
+  column: number;
+  imports: SourceLocationEntry[];
+  exports: SourceLocationEntry[];
+}
+
+/**
+ * Extracts exact 1-indexed line and column locations for `Domain()`, `Module()`,
+ * and `SubModule()` declarations, plus every literal entry in their `imports[]`
+ * and `exports[]` arrays.
+ */
+export function extractDeclarationLocations(
+  code: string,
+  filePath: string,
+): DeclarationLocation[] {
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    code,
+    ts.ScriptTarget.Latest,
+    false,
+    filePath.endsWith('.js') || filePath.endsWith('.mjs') ? ts.ScriptKind.JS : ts.ScriptKind.TS,
+  );
+
+  const loc = (node: ts.Node): { line: number; column: number } => {
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    return { line: pos.line + 1, column: pos.character + 1 };
+  };
+
+  const extractArrayEntries = (obj: ts.ObjectLiteralExpression, fieldName: string): SourceLocationEntry[] => {
+    const entries: SourceLocationEntry[] = [];
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
+      if (key !== fieldName || !ts.isArrayLiteralExpression(prop.initializer)) continue;
+      for (const el of prop.initializer.elements) {
+        if (ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el)) {
+          const p = loc(el);
+          entries.push({ value: el.text, line: p.line, column: p.column });
+        }
+      }
+    }
+    return entries;
+  };
+
+  const results: DeclarationLocation[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      KERITH_TOP_LEVEL_CALLEES.includes(node.expression.text as KerithTopLevelIdentifierType) &&
+      node.arguments.length >= 1
+    ) {
+      const firstArg = node.arguments[0];
+      if (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) {
+        const type = node.expression.text as KerithTopLevelIdentifierType;
+        const callPos = loc(node);
+        const secondArg = node.arguments[1];
+        const optionsObj = secondArg && ts.isObjectLiteralExpression(secondArg) ? secondArg : undefined;
+
+        results.push({
+          type,
+          name: firstArg.text,
+          file: filePath,
+          line: callPos.line,
+          column: callPos.column,
+          imports: optionsObj ? extractArrayEntries(optionsObj, 'imports') : [],
+          exports: optionsObj ? extractArrayEntries(optionsObj, 'exports') : [],
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  ts.forEachChild(sourceFile, visit);
+  return results;
 }
 
 const KERITH_TOP_LEVEL_CALLEES: KerithTopLevelIdentifierType[] = [
@@ -535,6 +625,8 @@ export async function extractTopLevelIdentifier(
           type: calleeName as KerithTopLevelIdentifierType,
           name: nameArg.value,
           options,
+          line: node.loc?.start.line,
+          column: node.loc?.start.column === undefined ? undefined : node.loc.start.column + 1,
         };
       },
     });
@@ -555,6 +647,7 @@ export async function extractTopLevelIdentifier(
             type: first.type as KerithTopLevelIdentifierType,
             name: first.name,
             options: first.options,
+            line: first.line,
           };
           if (process.env.DEBUG || process.argv.includes('--verbose')) {
             console.log(`[kerith check] INFO: Used TypeScript parser fallback for ${filePath}`);

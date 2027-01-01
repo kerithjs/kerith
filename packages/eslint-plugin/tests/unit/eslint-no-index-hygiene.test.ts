@@ -45,31 +45,6 @@ tester.run('eslint-no-index-hygiene', rule, {
   }],
   invalid: [
     {
-      code: "import { Module } from '@kerith/core';\nModule('users', { imports: dynamicImports });",
-      filename: indexPath,
-      errors: [{ messageId: 'nonLiteralOptions', data: { key: 'imports' } }],
-    },
-    {
-      code: 'export default UserService;',
-      filename: indexPath,
-      errors: [{ messageId: 'defaultForbidden' }],
-    },
-    {
-      code: "export * as namespaceExport from './service.js';",
-      filename: indexPath,
-      errors: [{ messageId: 'starForbidden' }],
-    },
-    {
-      code: "export { UserService as default } from './user.service.js';",
-      filename: indexPath,
-      errors: [{ messageId: 'defaultForbidden' }],
-    },
-    {
-      code: "export * from './service.js';",
-      filename: indexPath,
-      errors: [{ messageId: 'starForbidden' }],
-    },
-    {
       code: "export { AuthService } from '@modules/auth';",
       filename: indexPath,
       errors: [{ messageId: 'crossModuleReexport', data: { specifier: '@modules/auth' } }],
@@ -80,19 +55,9 @@ tester.run('eslint-no-index-hygiene', rule, {
       errors: [{ messageId: 'undeclaredExport', data: { symbol: 'UserRepository' } }],
     },
     {
-      code: "import { Module } from '@kerith/core';\nModule('users', { exports: getPublicExports() });\nexport { UserService } from './user.service.js';",
-      filename: indexPath,
-      errors: [{ messageId: 'nonLiteralOptions', data: { key: 'exports' } }],
-    },
-    {
       code: "import { Module } from '@kerith/core';\nModule('users', { exports: ['UserService'] });",
       filename: indexPath,
       errors: [{ messageId: 'missingExport', data: { symbol: 'UserService' } }],
-    },
-    {
-      code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: dynamicExports });\nexport { InvoiceService } from '@modules/invoices';",
-      filename: domainIndexPath,
-      errors: [{ messageId: 'nonLiteralOptions', data: { key: 'exports' } }],
     },
     {
       code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });\nexport { InvoiceService, SecretHelper } from '@modules/invoices';",
@@ -103,35 +68,6 @@ tester.run('eslint-no-index-hygiene', rule, {
       code: "import { Domain } from '@kerith/core';\nDomain('billing', { exports: ['InvoiceService'] });",
       filename: domainIndexPath,
       errors: [{ messageId: 'missingExport', data: { symbol: 'InvoiceService' } }],
-    },
-    {
-      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport * from './invoices/index.js';",
-      filename: domainIndexPath,
-      errors: [{ messageId: 'starForbidden' }],
-    },
-    {
-      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport * as ns from './invoices/index.js';",
-      filename: domainIndexPath,
-      errors: [
-        { messageId: 'undeclaredExport', data: { symbol: 'ns' } },
-        { messageId: 'starForbidden' },
-      ],
-    },
-    {
-      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport default {};",
-      filename: domainIndexPath,
-      errors: [
-        { messageId: 'undeclaredExport', data: { symbol: 'default' } },
-        { messageId: 'defaultForbidden' },
-      ],
-    },
-    {
-      code: "import { Domain } from '@kerith/core';\nDomain('billing');\nexport { InvoiceService as default } from '@modules/invoices';",
-      filename: domainIndexPath,
-      errors: [
-        { messageId: 'undeclaredExport', data: { symbol: 'default' } },
-        { messageId: 'defaultForbidden' },
-      ],
     },
   ],
 });

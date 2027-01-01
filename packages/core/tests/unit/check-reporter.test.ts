@@ -5,7 +5,8 @@ import {
   printViolationDetails,
   printIdentitySection,
   printSummary,
-  printCheckReport
+  printCheckReport,
+  summarize,
 } from '../../src/cli/lib/check-reporter.js';
 import type { ModuleNode } from '../../src/cli/lib/graph-builder.js';
 import type { Violation } from '../../src/cli/lib/violations.js';
@@ -63,6 +64,19 @@ describe('check-reporter', () => {
       ...overrides,
     };
   }
+
+  it('summarize blocks only when warning count exceeds maxWarnings', () => {
+    const warning: Violation = {
+      type: 'private-import',
+      severity: 'warn',
+      module: 'orders',
+      message: 'Private import.',
+      suggestion: 'Use the public entrypoint.',
+    };
+    expect(summarize([warning], false, 1).blocked).toBe(false);
+    expect(summarize([warning], false, 0).blocked).toBe(true);
+    expect(summarize([warning], true).blocked).toBe(true);
+  });
 
   describe('printHeader()', () => {
     it('Output contains the version passed as argument and project name', () => {
@@ -212,12 +226,12 @@ describe('check-reporter', () => {
       expect(getOutput()).toContain('✗');
     });
 
-    it('verbose: module with warn violation → ⚠', () => {
+    it('verbose: module with warn violation → canonical warning diagnostic', () => {
       const mod = createMockModule('payments', 'shadow-file');
       const v: Violation = { type: 'private-import', severity: 'warn', module: 'payments', message: 'bad import', suggestion: 'fix' };
       const data = createMockData({ modules: [mod], violations: [v], options: { verbose: true, strict: false } });
       printCheckReport(data);
-      expect(getOutput()).toContain('⚠');
+      expect(getOutput()).toContain('WARN [PRIVATE_IMPORT]');
     });
 
     it('verbose: module with no id shows unknown', () => {

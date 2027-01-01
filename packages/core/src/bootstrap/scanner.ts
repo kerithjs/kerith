@@ -8,6 +8,7 @@ import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
 import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
 import { getRuntimeSeverity } from '../core/severity-table.js';
+import type { SeverityOverrides } from '../core/severity-table.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -50,6 +51,7 @@ export interface ScanResult {
   modules: ModuleScanEntry[];
   submodules: SubModuleScanEntry[];
   shared: SharedEntry[];
+  sharedIdentifierFindings?: SharedIdentifierFinding[];
 }
 
 export interface ScanOptions {
@@ -58,6 +60,17 @@ export interface ScanOptions {
   log?: LogHandler;
   domainsToScan?: string[];
   strict?: boolean;
+  severityOverrides?: SeverityOverrides;
+  collectSharedIdentifierFindings?: boolean;
+}
+
+export interface SharedIdentifierFinding {
+  scope: string;
+  type: 'Domain' | 'Module' | 'SubModule';
+  name: string;
+  file: string;
+  line?: number;
+  column?: number;
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
@@ -132,6 +145,7 @@ export function inferParentModule(
 async function assertNoKerithIdentifiersInShared(
   sharedPath: string,
   scopeDescription: string,
+  findings?: SharedIdentifierFinding[],
 ): Promise<void> {
   const sharedFiles = await fg('**/*.{ts,js,mts,mjs}', {
     cwd: sharedPath,
@@ -139,15 +153,31 @@ async function assertNoKerithIdentifiersInShared(
     onlyFiles: true,
     ignore: ['**/*.d.ts', '**/node_modules/**'],
   });
+  const discovered: SharedIdentifierFinding[] = [];
   for (const sharedFile of sharedFiles) {
     const ident = await extractTopLevelIdentifier(sharedFile);
     if (ident && ['Domain', 'Module', 'SubModule'].includes(ident.type)) {
-      throw new KerithError(
-        'SHARED_CONTAINS_IDENTIFIER',
-        `${scopeDescription} cannot contain Kerith identifier ${ident.type}("${ident.name}").`,
-        `File: ${sharedFile} — Remove ${ident.type}() from shared or move the file outside shared.`,
-      );
+      discovered.push({
+        scope: scopeDescription,
+        type: ident.type,
+        name: ident.name,
+        file: sharedFile,
+        line: ident.line,
+        column: ident.column,
+      });
     }
+  }
+  if (findings) {
+    findings.push(...discovered);
+    return;
+  }
+  const [first] = discovered;
+  if (first) {
+    throw new KerithError(
+      'SHARED_CONTAINS_IDENTIFIER',
+      `${first.scope} cannot contain Kerith identifier ${first.type}("${first.name}").`,
+      `File: ${first.file} — Remove ${first.type}() from shared or move the file outside shared.`,
+    );
   }
 }
 
@@ -155,17 +185,23 @@ export async function detectGlobalSharedEntry(
   scanRoot: string,
   log?: LogHandler,
   isStrict = false,
+  severityOverrides?: SeverityOverrides,
+  sharedIdentifierFindings?: SharedIdentifierFinding[],
 ): Promise<SharedEntry | null> {
   const globalSharedPath = path.join(scanRoot, 'shared');
   try {
     if (fs.existsSync(globalSharedPath) && fs.statSync(globalSharedPath).isDirectory()) {
       // SHG-039: Module(), Domain(), or SubModule() inside global shared is an error (SHARED_CONTAINS_IDENTIFIER).
-      await assertNoKerithIdentifiersInShared(globalSharedPath, 'Global shared directory');
+      await assertNoKerithIdentifiersInShared(
+        globalSharedPath,
+        'Global shared directory',
+        sharedIdentifierFindings,
+      );
 
       // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, or index.mjs).
       const globalSharedIndex = resolveIndexFile(globalSharedPath);
       if (!globalSharedIndex) {
-        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict, severityOverrides);
         if (sev === 'error') {
           throw new KerithError(
             'SHARED_MISSING_INDEX',
@@ -204,10 +240,18 @@ async function detectSharedEntries(
   domains: DomainScanEntry[],
   log?: LogHandler,
   isStrict = false,
+  severityOverrides?: SeverityOverrides,
+  sharedIdentifierFindings?: SharedIdentifierFinding[],
 ): Promise<SharedEntry[]> {
   const shared: SharedEntry[] = [];
 
-  const globalEntry = await detectGlobalSharedEntry(scanRoot, log, isStrict);
+  const globalEntry = await detectGlobalSharedEntry(
+    scanRoot,
+    log,
+    isStrict,
+    severityOverrides,
+    sharedIdentifierFindings,
+  );
   if (globalEntry) {
     shared.push(globalEntry);
   }
@@ -216,12 +260,16 @@ async function detectSharedEntries(
     const sharedPath = path.join(domain.dirPath, '_shared');
     if (fs.existsSync(sharedPath) && fs.statSync(sharedPath).isDirectory()) {
       // DOM-066: Module(), Domain(), or SubModule() inside _shared is an error (SHARED_CONTAINS_IDENTIFIER).
-      await assertNoKerithIdentifiersInShared(sharedPath, `_shared directory for domain "${domain.name}"`);
+      await assertNoKerithIdentifiersInShared(
+        sharedPath,
+        `_shared directory for domain "${domain.name}"`,
+        sharedIdentifierFindings,
+      );
 
       // DOM-074: Domain _shared must have an index file (index.ts, index.js, index.mts, index.mjs).
       const sharedIndex = resolveIndexFile(sharedPath);
       if (!sharedIndex) {
-        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict, severityOverrides);
         if (sev === 'error') {
           throw new KerithError(
             'SHARED_MISSING_INDEX',
@@ -462,13 +510,22 @@ export async function scanOrigin(
     resolvedSubmodules.push(sub);
   }
 
-  const shared = await detectSharedEntries(absoluteOrigin, domains, log, Boolean(options.strict));
+  const sharedIdentifierFindings = options.collectSharedIdentifierFindings ? [] : undefined;
+  const shared = await detectSharedEntries(
+    absoluteOrigin,
+    domains,
+    log,
+    Boolean(options.strict),
+    options.severityOverrides,
+    sharedIdentifierFindings,
+  );
 
   return {
     domains,
     modules,
     submodules: resolvedSubmodules,
     shared,
+    sharedIdentifierFindings,
   };
 }
 
@@ -530,13 +587,22 @@ export async function scanModulesLegacy(
 
   const modulesBase = globPattern.split('*')[0].replace(/\/$/, '');
   const scanRoot = path.resolve(cwd, path.dirname(modulesBase) || modulesBase);
-  const shared = await detectSharedEntries(scanRoot, [], options.log, Boolean(options.strict));
+  const sharedIdentifierFindings = options.collectSharedIdentifierFindings ? [] : undefined;
+  const shared = await detectSharedEntries(
+    scanRoot,
+    [],
+    options.log,
+    Boolean(options.strict),
+    options.severityOverrides,
+    sharedIdentifierFindings,
+  );
 
   return {
     domains: [],
     modules,
     submodules: [],
     shared,
+    sharedIdentifierFindings,
   };
 }
 
@@ -550,9 +616,18 @@ export async function scanFromConfig(
   config: KerithConfig,
   cwd: string,
   log?: LogHandler,
-  domainsToScan?: string[]
+  domainsToScan?: string[],
+  severityOverrides?: SeverityOverrides,
+  scanOptions: Pick<ScanOptions, 'collectSharedIdentifierFindings'> = {},
 ): Promise<ScanResult> {
-  const options: ScanOptions = { cwd, log, domainsToScan, strict: Boolean(config.strict) };
+  const options: ScanOptions = {
+    cwd,
+    log,
+    domainsToScan,
+    strict: Boolean(config.strict),
+    severityOverrides,
+    collectSharedIdentifierFindings: scanOptions.collectSharedIdentifierFindings,
+  };
 
   if (config.origin) {
     const originPath = path.resolve(cwd, config.origin);

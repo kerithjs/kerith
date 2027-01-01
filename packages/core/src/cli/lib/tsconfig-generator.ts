@@ -33,7 +33,7 @@ export async function generatePathAliases(config: KerithConfig, cwd: string, log
         delete pathsObj[key];
         emitCollisionWarning(
           `[Kerith] Ambiguous module alias "${key}" matches multiple modules (${existingPath} and ${relPath}). ` +
-          `Omitting "${key}" from tsconfig paths; use a relative path or rename one of the modules.`,
+          `Omitting "${key}" from tsconfig paths; rename one of the modules or expose symbols through its domain facade.`,
         );
         return;
       }

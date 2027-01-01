@@ -15,7 +15,8 @@ import { buildModuleKey } from '../../core/registry.js';
 import { normalizePath } from '../../core/utils/paths.js';
 import type { AliasScanResult } from '../../bootstrap/alias-scan.js';
 import { ALIAS_CHANNEL_PREFIXES } from '../../aliases/virtual-hooks.js';
-import { getCheckSeverity } from '../../core/severity-table.js';
+import { getCheckSeverity, VIOLATION_TO_SEVERITY_CODE } from '../../core/severity-table.js';
+import { createDiagnostic, type Diagnostic } from '../../core/diagnostic.js';
 import { readIndexExports } from './index-exports-reader.js';
 
 export const ViolationType = {
@@ -28,11 +29,15 @@ export const ViolationType = {
   SUBMODULE_DIRECT_SIBLING: 'submodule-direct-sibling',
   SUBMODULE_DOMAIN_BYPASS: 'submodule-domain-bypass',
   MODULE_SPACE_CONFLICT: 'module-space-conflict',
+  MODULE_IN_SHARED: 'module-in-shared',
+  SHARED_IN_IMPORTS: 'shared-in-imports',
+  SHARED_CONTAINS_IDENTIFIER: 'shared-contains-identifier',
   UNDECLARED_SHARED: 'undeclared-shared',
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',
   SHARED_MISSING_INDEX: 'shared-missing-index',
   SHARED_IMPORTS_BUSINESS: 'shared-imports-business',
+  SHARED_NON_LITERAL_DYNAMIC_IMPORT: 'shared-non-literal-dynamic-import',
   FAN_OUT_HIGH: 'fan-out-high',
   FAN_IN_HIGH: 'fan-in-high',
   MODULE_DEPTH_EXCEEDED: 'module-depth-exceeded',
@@ -72,8 +77,10 @@ export interface RelativeBoundaryViolation {
   domain?: string;
   file: string;
   line?: number;
+  column?: number;
   import: string;
   hint: string;
+  diagnostic?: Diagnostic;
 }
 
 export interface StandardViolation {
@@ -86,11 +93,39 @@ export interface StandardViolation {
   domain?: string;
   message: string;
   suggestion: string;
-  location?: { file: string; line: number };
+  location?: { file: string; line: number; column?: number };
   cycle?: string[];
+  diagnostic?: Diagnostic;
 }
 
 export type Violation = RelativeBoundaryViolation | StandardViolation;
+
+/** Converts any `kerith check` violation into the unified `Diagnostic` shape. */
+export function violationToDiagnostic(v: Violation): Diagnostic {
+  if (v.diagnostic) return v.diagnostic;
+  const code = VIOLATION_TO_SEVERITY_CODE[v.type];
+  if (v.type === ViolationType.RELATIVE_BOUNDARY_VIOLATION) {
+    return createDiagnostic({
+      code,
+      severity: v.severity,
+      message: `Relative import "${v.import}" escapes the boundary of module "${v.module}".`,
+      file: v.file,
+      line: v.line,
+      column: v.column,
+      specifier: v.import,
+      hint: v.hint,
+    });
+  }
+  return createDiagnostic({
+    code,
+    severity: v.severity,
+    message: v.message,
+    file: v.location?.file,
+    line: v.location?.line,
+    column: v.location?.column,
+    hint: v.suggestion,
+  });
+}
 
 const BOUNDARY_HINT =
   'Use the alias @modules/<module> to import from another module.';

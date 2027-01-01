@@ -29,6 +29,7 @@ export default defineConfig([
   {
     entry: ['src/preload/preload-hook.ts'],
     format: ['esm'],
+    dts: true,
     outDir: 'dist/preload',
     target: 'node20',
     minify: false,

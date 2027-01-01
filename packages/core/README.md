@@ -4,6 +4,9 @@
 
 # @kerith/core
 
+See [Public API and entrypoints](../../docs/public-api.md) for the supported package surfaces
+and versioned API reports.
+
 **The architecture engine — deterministic bootstrap, module discovery, NITS identity tracking, HTTP logging, and CLI.**
 
 [![npm](https://img.shields.io/npm/v/@kerith/core?color=e4f222&label=%40kerith%2Fcore&style=flat-square)](https://www.npmjs.com/package/@kerith/core)
@@ -444,10 +447,10 @@ import { db } from "@billing/shared/db"; // implicit access — no declaration n
 
 | Rule                                                                              | Behavior                                                                                           |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| A module name (not `@shared`/`@shared/*`) is placed in `shared[]`                 | Should be in `imports[]` instead. Throws `SHARED_IN_IMPORTS` in strict mode; `log.warn` otherwise. |
-| A `@shared`-family alias is placed in `imports[]`                                 | Should be in `shared[]` instead. Throws `SHARED_IN_IMPORTS` in strict mode; `log.warn` otherwise.  |
-| `shared[]` contains something that isn't `'@shared'` or a `'@shared/...'` subpath | Throws `UNDECLARED_SHARED` in strict mode; `log.warn` otherwise.                                   |
-| `shared: ['@shared']` is declared but no global `src/shared/` folder exists       | Throws `UNDECLARED_SHARED` in strict mode; `log.warn` otherwise.                                   |
+| A module name (not `@shared`/`@shared/*`) is placed in `shared[]`                 | Should be in `imports[]` instead. Throws `SHARED_IN_IMPORTS` with `profile: 'ai'`; `log.warn` otherwise. |
+| A `@shared`-family alias is placed in `imports[]`                                 | Should be in `shared[]` instead. Throws `SHARED_IN_IMPORTS` with `profile: 'ai'`; `log.warn` otherwise. |
+| `shared[]` contains something that isn't `'@shared'` or a `'@shared/...'` subpath | Throws `UNDECLARED_SHARED` with `profile: 'ai'`; `log.warn` otherwise. |
+| `shared: ['@shared']` is declared but no global `src/shared/` folder exists       | Throws `UNDECLARED_SHARED` with `profile: 'ai'`; `log.warn` otherwise. |
 
 `UNUSED_SHARED` (declared but never actually imported) and `SHARED_SCOPE_VIOLATION` (a module from a foreign domain imports `@{domain}/shared`) are **not** thrown at bootstrap — they're detected exclusively by [`kerith check`](#kerith-check--architecture-violations), where `SHARED_SCOPE_VIOLATION` is a hard error and `UNUSED_SHARED` is a warning.
 
@@ -535,7 +538,7 @@ import { defineConfig } from "@kerith/core";
 export default defineConfig({
   origin: "src",
   prefix: "/api/v1",
-  strict: true,
+  profile: "ai",
   aliases: { "@config": "./src/config" },
   rules: {
     fanOutThreshold: 8, // large monolith: higher threshold
@@ -550,7 +553,8 @@ Config candidates are searched **in this order** from `cwd`, first match wins: `
 | `origin`                   | `string`                                 | `'src'` (if `modules` is also unset)                                         | Scan root for the v2 `Domain → Module → SubModule` hierarchy. Takes precedence over `modules` when both are set.                                                  |
 | `modules`                  | `string`                                 | —                                                                            | **Deprecated**, replaced by `origin`. v1.x flat-module glob, e.g. `'src/modules/*'`.                                                                              |
 | `prefix`                   | `string`                                 | `''`                                                                         | Global HTTP route prefix.                                                                                                                                         |
-| `strict`                   | `boolean`                                | `true` in dev, `false` when `NODE_ENV=production`                            | Enables `MISSING_IMPORT`, `UNDECLARED_IMPORT`, `UNUSED_IMPORT`, `CIRCULAR_DEPENDENCY`, and hard-fails `SHARED_IN_IMPORTS`/`UNDECLARED_SHARED` instead of warning. |
+| `profile`                  | `'ai'`                                   | omitted (strict checks are opt-in in every environment)                       | `ai` enables strict runtime architecture checks.                                                                                                                |
+| `strict`                   | `boolean`                                | deprecated; `false`                                                           | Deprecated alias for opting in to strict runtime checks. Use `profile: 'ai'`.                                                                                   |
 | `resolveAliases`           | `boolean`                                | `true`                                                                       | If `false`, the runtime ESM alias hook is not activated (use `getAliases()` with a bundler instead).                                                              |
 | `logLevel`                 | `'debug' \| 'info' \| 'warn' \| 'error'` | `'info'` (or `KERITH_LOG_LEVEL` / `debug` if `NODE_DEBUG` includes `kerith`) | Minimum severity emitted.                                                                                                                                         |
 | `logFormat`                | `'pretty' \| 'json' \| 'auto'`           | `'auto'` (`json` if `NODE_ENV=production`, else `pretty`)                    | Log output format.                                                                                                                                                |
@@ -558,11 +562,22 @@ Config candidates are searched **in this order** from `cwd`, first match wins: `
 | `nits.enabled`             | `boolean`                                | `true`                                                                       | Enables NITS identity tracking.                                                                                                                                   |
 | `nits.similarityThreshold` | `number`                                 | `0.9`                                                                        | Jaccard similarity threshold used by NITS Step 2 (hash-based match).                                                                                              |
 | `aliases`                  | `Record<string, string>`                 | `{}`                                                                         | User alias map — see [Import aliases](#import-aliases).                                                                                                           |
-| `rules`                    | `QualityRulesConfig`                     | see below                                                                    | Architectural quality rules — see next section.                                                                                                                   |
+| `rules`                    | `QualityRulesConfig` + severity overrides | see below                                                                    | Architectural quality rules and policy severity overrides — see next section.                                                                                   |
 
 ### Quality rules
 
 All rules live under the single `rules` key. Numeric/boolean rules accept `false` to disable them explicitly (except `moduleLoadTimeout` and `stalePurgeCycles`, which always require a positive number).
+
+Policy severity overrides use an uppercase severity code and accept only `off`, `warn`, or `error`. They cannot change invariant or operational codes:
+
+These overrides control runtime, `kerith check`, and `kerith build`. ESLint uses the table's lint defaults; customize lint severity through your ESLint configuration.
+
+```ts
+rules: {
+  CIRCULAR_DEPENDENCY: "warn",
+  UNUSED_IMPORT: "off",
+}
+```
 
 ```ts
 export default defineConfig({
@@ -877,7 +892,7 @@ try {
 | `PRELOADER_REQUIRED`                                              | `requirePreloader: true` and the process wasn't started with `--import ./.kerith/preload.js`.                                  |
 | `ALIAS_RESERVED`                                                  | An alias key in `kerith.config.ts` is `@modules`, `@shared`, or `@`.                                                           |
 | `INVALID_ALIAS_KEY`                                               | An alias key doesn't match `/^@[a-zA-Z][a-zA-Z0-9-]*$/`.                                                                       |
-| `ALIAS_CONFLICT`                                                  | A user folder alias covers a virtual alias-channel specifier whose destination file exists (strict throws, non-strict warns).   |
+| `ALIAS_CONFLICT`                                                  | A user folder alias covers a virtual alias-channel specifier whose destination file exists (`profile: 'ai'` throws, otherwise warns). |
 | `ALIAS_NOT_FOUND`                                                 | An alias key is missing from the alias table, or its `dist` path is required but absent.                                      |
 | `ALIAS_INVALID`                                                   | Non-literal alias name, invalid `lazy`/`timeout`/`required`/`dispose` option, or a channel alias subpath (`@config/app/x`).   |
 | `DUPLICATE_ALIAS_IDENTIFIER`                                      | The same alias key is declared twice in the same file.                                                                        |
@@ -894,12 +909,12 @@ try {
 | `DUPLICATE_MODULE` / `DUPLICATE_DOMAIN` / `DUPLICATE_SUBMODULE`   | Two identifiers of the same kind register the same name/NITS ID/folder.                                                        |
 | `DUPLICATE_SERVICE` / `DUPLICATE_REPOSITORY` / `DUPLICATE_SCHEMA` | Two `Service()`/`Repository()`/`Schema()` calls share the same name.                                                           |
 | `MODULE_SPACE_CONFLICT`                                           | A module name exists in both flat space and domain space simultaneously.                                                       |
-| `MISSING_IMPORT`                                                  | A module in `imports[]` doesn't exist in the registry (strict only).                                                           |
-| `UNDECLARED_IMPORT`                                               | A file imports a module not listed in its `Module()` `imports[]` (strict only).                                                |
-| `UNUSED_IMPORT`                                                   | A module declares an import in `imports[]` it never actually uses (strict only).                                               |
-| `CIRCULAR_DEPENDENCY`                                             | A dependency cycle was detected (strict only).                                                                                 |
-| `SHARED_IN_IMPORTS`                                               | A module name is in `shared[]`, or a `@shared` alias is in `imports[]` (strict throws, non-strict warns).                      |
-| `UNDECLARED_SHARED`                                               | `shared[]` contains something other than `'@shared'`/subpath, or `@shared` isn't registered (strict throws, non-strict warns). |
+| `MISSING_IMPORT`                                                  | A module in `imports[]` doesn't exist in the registry (`profile: 'ai'` runtime validation).                                    |
+| `UNDECLARED_IMPORT`                                               | A file imports a module not listed in its `Module()` `imports[]` (`profile: 'ai'` runtime validation).                         |
+| `UNUSED_IMPORT`                                                   | A module declares an import in `imports[]` it never actually uses (`profile: 'ai'` runtime validation).                         |
+| `CIRCULAR_DEPENDENCY`                                             | A dependency cycle was detected by runtime validation and `kerith check`.                                                       |
+| `SHARED_IN_IMPORTS`                                               | A module name is in `shared[]`, or a `@shared` alias is in `imports[]` (`profile: 'ai'` throws, otherwise warns).               |
+| `UNDECLARED_SHARED`                                               | `shared[]` contains something other than `'@shared'`/subpath, or `@shared` isn't registered (`profile: 'ai'` throws, otherwise warns). |
 | `EXPORT_MISMATCH`                                                 | A name in `exports[]` isn't a real export of the module's `index.ts`.                                                          |
 | `INVALID_CONTROLLER`                                              | A controller file failed to import, or has no `default export` of an Express `Router`.                                         |
 | `MODULE_LOAD_TIMEOUT`                                             | A dynamic import of a module, domain, submodule, or controller exceeded `rules.moduleLoadTimeout`.                             |
@@ -915,7 +930,7 @@ try {
 
 ### Reserved codes present in the type union but not currently thrown
 
-`DUPLICATE_ALIAS` is the only reserved code that no code path constructs as a `KerithError` today. `UNUSED_SHARED` and `SHARED_SCOPE_VIOLATION` **are** implemented — just as `kerith check` violation types, not as bootstrap-time exceptions. `MODULE_IN_SHARED` is thrown by the strict step-07 validations (warns in non-strict mode). `ALIAS_INVALID` is thrown by the static alias scanner for non-literal names and by the alias runtime for invalid options. `ALIAS_NOT_FOUND` and `ALIAS_CONFLICT` are now thrown during bootstrap (see the table above). `RELATIVE_BOUNDARY_VIOLATION` and the other `kerith check`-only violation types are also part of `KerithErrorCode` but are only ever surfaced through the CLI report, not thrown by `createApp()`.
+`DUPLICATE_ALIAS` is the only reserved code that no code path constructs as a `KerithError` today. `UNUSED_SHARED` and `SHARED_SCOPE_VIOLATION` **are** implemented — just as `kerith check` violation types, not as bootstrap-time exceptions. `MODULE_IN_SHARED` is thrown by the step-07 validations with `profile: 'ai'` (warns otherwise). `ALIAS_INVALID` is thrown by the static alias scanner for non-literal names and by the alias runtime for invalid options. `ALIAS_NOT_FOUND` and `ALIAS_CONFLICT` are now thrown during bootstrap (see the table above). `RELATIVE_BOUNDARY_VIOLATION` and the other `kerith check`-only violation types are also part of `KerithErrorCode` but are only ever surfaced through the CLI report, not thrown by `createApp()`.
 
 ---
 
@@ -1056,12 +1071,13 @@ npx kerith dev src/server.ts --watch
 Static architecture analysis — inspects raw ASTs across the module structure without evaluating your application code. (Note: Uses a fast lightweight parser by default, but gracefully falls back to the TypeScript compiler API to fully support decorators like `@Controller` without false positives). See the [next section](#kerith-check--architecture-violations) for the full violation table.
 
 ```bash
-npx kerith check --strict --format json
+npx kerith check --max-warnings 0 --format json
 ```
 
 | Option                                      | Description                                                                    |
 | ------------------------------------------- | ------------------------------------------------------------------------------ |
-| `--strict`                                  | Exit 1 if **any** violation is found (including `warn`-severity ones).         |
+| `--max-warnings <number>`                   | Exit 1 when warning count exceeds this non-negative integer.                   |
+| `--strict`                                  | Deprecated alias for `--max-warnings 0`.                                       |
 | `--module <name>`                           | Narrow analysis to a specific module.                                          |
 | `--level <domain\|module\|submodule\|flat>` | Filter output sections.                                                        |
 | `--format <text\|json>`                     | Output format. `json` includes a `coupling` map (`fanOut`/`fanIn` per module). |
@@ -1086,7 +1102,7 @@ npx kerith clean --cache          # deletes .kerith/bootstrap-cache.json
 
 ## `kerith check` — architecture violations
 
-`kerith check` detects 18 violation types. Only a handful are hard errors (`severity: 'error'`, always exit 1); the rest are `warn` — exit 0 unless `--strict` is passed.
+`kerith check` detects 18 violation types. Only a handful are hard errors (`severity: 'error'`, always exit 1); the rest are `warn` — exit 0 unless the warning count exceeds `--max-warnings` (unlimited by default).
 
 | Violation                     | Severity | Description                                                                                              |
 | ----------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
@@ -1112,8 +1128,8 @@ npx kerith clean --cache          # deletes .kerith/bootstrap-cache.json
 `kerith check`'s exit-code messaging reflects this directly:
 
 - `exit 0 — no violations found`
-- `exit 0 — N warnings (use --strict to block)`
-- `exit 1 — violations found` (any hard error, or any violation at all with `--strict`)
+- `exit 0 — N warnings (use --max-warnings 0 to block)`
+- `exit 1 — violations found` (any hard error, or warnings exceeding `--max-warnings`)
 
 Example (illustrative, domain-mode project):
 

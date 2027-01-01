@@ -32,6 +32,28 @@ describe('Shared Checker', () => {
   });
 
   describe('Step A — UNDECLARED_SHARED', () => {
+    it('reports MODULE_IN_SHARED and SHARED_IN_IMPORTS during check', async () => {
+      const r = setupRegistry();
+      r.registerModule('orders', { imports: [], shared: [] }, '/project/src/modules/orders', '/project/src/modules/orders/index.ts', 'id_0');
+      r.registerModule('users', { imports: ['@shared', 'orders'], shared: ['orders'] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');
+
+      const graph: any = {
+        modules: [
+          { name: 'orders', dirPath: '/project/src/modules/orders', declaredImports: [], imports: [], files: [] },
+          { name: 'users', dirPath: '/project/src/modules/users', declaredImports: ['orders'], imports: [], files: [] },
+        ],
+        submodules: [],
+        domains: [],
+      };
+
+      vi.spyOn(importScanner, 'extractModuleImports').mockReturnValue([]);
+
+      const violations = await checkSharedAccess(graph, r, cwd);
+      expect(violations.map((violation) => violation.type)).toEqual(
+        expect.arrayContaining([ViolationType.MODULE_IN_SHARED, ViolationType.SHARED_IN_IMPORTS]),
+      );
+    });
+
     it('Module imports @shared/utils without shared: ["@shared"] -> violation reported', async () => {
       const r = setupRegistry();
       r.registerModule('users', { imports: [], shared: [] }, '/project/src/modules/users', '/project/src/modules/users/index.ts', 'id_1');

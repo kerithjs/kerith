@@ -233,20 +233,24 @@ export type KerithErrorCode =
    */
   | "INVALID_ENV_CONFIG";
 
+import type { Diagnostic } from './diagnostic.js';
+
 export class KerithError extends Error {
   readonly code: KerithErrorCode;
   readonly details?: string;
+  readonly diagnostic?: Diagnostic;
 
   constructor(
     code: KerithErrorCode,
     message: string,
     details?: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; diagnostic?: Diagnostic },
   ) {
     super(message, options);
     this.name = "KerithError";
     this.code = code;
     this.details = details;
+    this.diagnostic = options?.diagnostic;
     if (options?.cause !== undefined && (this as any).cause === undefined) {
       (this as any).cause = options.cause;
     }

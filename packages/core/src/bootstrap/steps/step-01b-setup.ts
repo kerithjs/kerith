@@ -58,6 +58,7 @@ export async function runSetupPhase(ctx: BootstrapContext): Promise<void> {
     if (preloadConfig?._version && preloadConfig._version !== KERITH_VERSION) {
       log.warn(
         `Pre-loader version mismatch: preload.js was generated with v${preloadConfig._version} but Kerith-core v${KERITH_VERSION} is installed. Run: kerith sync-preload`,
+        { _module: "boot", code: "PRELOADER_VERSION_MISMATCH" },
       );
     }
   }
@@ -78,6 +79,7 @@ export async function runSetupPhase(ctx: BootstrapContext): Promise<void> {
     origin: config.origin ?? "(none)",
     modules: config.modules,
     prefix: config.prefix || "(none)",
+    profile: config.profile ?? "default",
     strict: config.strict,
     nodeVersion: process.version,
   });

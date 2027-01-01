@@ -22,7 +22,8 @@ export const defaultLogHandler: LogHandler = (level, rawMessage, meta) => {
 
 /**
  * Resolves the effective minimum log level.
- * Priority: explicit logLevel option > KERITH_LOG_LEVEL > NODE_DEBUG env var > default ('info').
+ * Resolution order: explicit logLevel option, KERITH_LOG_LEVEL, NODE_DEBUG environment
+ * variable, then the default ('info').
  */
 export function resolveLogLevel(explicit?: LogLevel): LogLevel {
   if (explicit) return explicit;
@@ -42,7 +43,8 @@ export function resolveLogLevel(explicit?: LogLevel): LogLevel {
 
 /**
  * Resolves the effective log format.
- * Priority: explicit logFormat option > KERITH_LOG_FORMAT > auto (based on NODE_ENV).
+ * Resolution order: explicit logFormat option, KERITH_LOG_FORMAT, then automatic
+ * selection based on NODE_ENV.
  */
 export function resolveLogFormat(explicit?: import('../types/index.js').LogFormat): 'pretty' | 'json' {
   if (explicit && explicit !== 'auto') return explicit;
@@ -75,8 +77,8 @@ export function resolveLogFormat(explicit?: import('../types/index.js').LogForma
  * @param name - The name of the application or service (used as the `service` property).
  */
 export function useLogger(name: string): Logger {
-  const child = getPinoInstance().child({ service: name });
-  return buildLoggerFromPino(child);
+  const child = getPinoInstance().child({ service: name, tier: 'app' });
+  return buildLoggerFromPino(child, 'app');
 }
 
 /**
@@ -95,7 +97,7 @@ export function useLogger(name: string): Logger {
  * // Integration with kerith.config.ts using a custom handler wrapping Pino:
  * ```ts
  * export default {
- *   logger: (level, msg, meta) => myCustomLogger[level]({ ...meta }, msg),
+ *   logger: myCustomLogger,
  *   logLevel: 'debug'
  * };
  * ```
@@ -113,8 +115,8 @@ export function createLogger(
 ): Logger {
   // ── String overload: user-facing convenience API ──────────────────────────
   if (typeof handlerOrName === 'string') {
-    const child = getPinoInstance().child({ service: handlerOrName });
-    return buildLoggerFromPino(child);
+    const child = getPinoInstance().child({ service: handlerOrName, tier: 'app' });
+    return buildLoggerFromPino(child, 'app');
   }
 
   // ── Handler overload: full-control internal API ───────────────────────────
@@ -145,12 +147,15 @@ function _buildLogger(handler: LogHandler, minLevel: LogLevel, module?: string):
 
 /**
  * Maps a Pino logger instance to the public Logger interface.
+ * Enforces `tier: 'app'` when created for user code so user metadata cannot spoof `tier: 'system'`.
  */
-function buildLoggerFromPino(child: import('pino').Logger): Logger {
+function buildLoggerFromPino(child: import('pino').Logger, enforcedTier?: 'app'): Logger {
+  const sanitize = (meta?: Record<string, unknown>) =>
+    enforcedTier ? { ...meta, tier: enforcedTier } : { ...meta };
   return {
-    debug: (msg, meta) => child.debug({ ...meta }, msg),
-    info:  (msg, meta) => child.info({ ...meta }, msg),
-    warn:  (msg, meta) => child.warn({ ...meta }, msg),
-    error: (msg, meta) => child.error({ ...meta }, msg),
+    debug: (msg, meta) => child.debug(sanitize(meta), msg),
+    info:  (msg, meta) => child.info(sanitize(meta), msg),
+    warn:  (msg, meta) => child.warn(sanitize(meta), msg),
+    error: (msg, meta) => child.error(sanitize(meta), msg),
   };
 }

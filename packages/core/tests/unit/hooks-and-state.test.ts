@@ -9,8 +9,8 @@ import {
   registerAliasProvider,
   registerScheduleProvider,
   registerBindingProvider,
-  _resetExtensionStore,
 } from '../../src/extension/index.js';
+import { _resetExtensionStore } from '../../src/extension/store.js';
 import { _resetAliasRuntime } from '../../src/aliases/runtime.js';
 import { resetGlobalState } from '../../src/core/state.js';
 import { getAppState } from '../../src/bootstrap/steps/step-00-guard.js';

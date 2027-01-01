@@ -23,6 +23,7 @@ export type ImportKind =
 export interface AstImportRecord {
   specifier: string;
   line: number;
+  column?: number;
   file: string;
   symbols: ImportedSymbol[];
   isTypeOnly: boolean;
@@ -60,8 +61,13 @@ function getScriptKind(filePath: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
+function getLineAndColumn(sourceFile: ts.SourceFile, node: ts.Node): { line: number; column: number } {
+  const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  return { line: pos.line + 1, column: pos.character + 1 };
+}
+
 function getLine(sourceFile: ts.SourceFile, node: ts.Node): number {
-  return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  return getLineAndColumn(sourceFile, node).line;
 }
 
 function extractImportDeclaration(
@@ -72,13 +78,14 @@ function extractImportDeclaration(
   if (!ts.isStringLiteral(node.moduleSpecifier)) return null;
 
   const specifier = node.moduleSpecifier.text;
-  const line = getLine(sourceFile, node);
+  const { line, column } = getLineAndColumn(sourceFile, node);
   const clause = node.importClause;
 
   if (!clause) {
     return {
       specifier,
       line,
+      column,
       file: filePath,
       symbols: [],
       isTypeOnly: false,
@@ -133,6 +140,7 @@ function extractImportDeclaration(
   return {
     specifier,
     line,
+    column,
     file: filePath,
     symbols,
     isTypeOnly,
@@ -154,13 +162,14 @@ function extractExportDeclaration(
   }
 
   const specifier = node.moduleSpecifier.text;
-  const line = getLine(sourceFile, node);
+  const { line, column } = getLineAndColumn(sourceFile, node);
   const declIsTypeOnly = Boolean(node.isTypeOnly);
 
   if (!node.exportClause) {
     return {
       specifier,
       line,
+      column,
       file: filePath,
       symbols: [{ name: '*', local: '*', isTypeOnly: declIsTypeOnly }],
       isTypeOnly: declIsTypeOnly,
@@ -176,6 +185,7 @@ function extractExportDeclaration(
     return {
       specifier,
       line,
+      column,
       file: filePath,
       symbols: [
         {
@@ -216,6 +226,7 @@ function extractExportDeclaration(
     return {
       specifier,
       line,
+      column,
       file: filePath,
       symbols,
       isTypeOnly,
@@ -291,9 +302,11 @@ export function extractAstImportsFromCode(
       ts.isStringLiteral(node.moduleReference.expression)
     ) {
       const isTypeOnly = Boolean(node.isTypeOnly);
+      const pos = getLineAndColumn(sourceFile, node);
       results.push({
         specifier: node.moduleReference.expression.text,
-        line: getLine(sourceFile, node),
+        line: pos.line,
+        column: pos.column,
         file: filePath,
         symbols: [{ name: '*', local: node.name.text, isTypeOnly }],
         isTypeOnly,
@@ -310,9 +323,11 @@ export function extractAstImportsFromCode(
       const arg = node.arguments[0];
       if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          const pos = getLineAndColumn(sourceFile, node);
           results.push({
             specifier: arg.text,
-            line: getLine(sourceFile, node),
+            line: pos.line,
+            column: pos.column,
             file: filePath,
             symbols: [],
             isTypeOnly: false,
@@ -327,9 +342,11 @@ export function extractAstImportsFromCode(
           node.expression.text === 'require' &&
           node.arguments.length === 1
         ) {
+          const pos = getLineAndColumn(sourceFile, node);
           results.push({
             specifier: arg.text,
-            line: getLine(sourceFile, node),
+            line: pos.line,
+            column: pos.column,
             file: filePath,
             symbols: [],
             isTypeOnly: false,
@@ -346,6 +363,7 @@ export function extractAstImportsFromCode(
       ts.isLiteralTypeNode(node.argument) &&
       ts.isStringLiteral(node.argument.literal)
     ) {
+      const pos = getLineAndColumn(sourceFile, node);
       const symbols: ImportedSymbol[] = node.qualifier
         ? [
             {
@@ -357,7 +375,8 @@ export function extractAstImportsFromCode(
         : [];
       results.push({
         specifier: node.argument.literal.text,
-        line: getLine(sourceFile, node),
+        line: pos.line,
+        column: pos.column,
         file: filePath,
         symbols,
         isTypeOnly: true,

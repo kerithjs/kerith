@@ -76,7 +76,7 @@ export async function runAliasActivation(ctx: BootstrapContext): Promise<void> {
     const aliasKey = `@modules/${modName}`;
     if (mods.length > 1) {
       log.warn(
-        `[Kerith] Ambiguous module alias "${aliasKey}" matches multiple modules (${mods.map((m) => m.indexPath).join(' and ')}). Omitting "${aliasKey}"; use a relative path or rename one of the modules.`,
+        `[Kerith] Ambiguous module alias "${aliasKey}" matches multiple modules (${mods.map((m) => m.indexPath).join(' and ')}). Omitting "${aliasKey}"; rename one of the modules or expose symbols through its domain facade.`,
         { _module: "alias" },
       );
       continue;

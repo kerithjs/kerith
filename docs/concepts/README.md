@@ -77,7 +77,7 @@ import { X } from "@modules/payments"; // ✅ declared cross-module connection
 import { X } from "../payments/service"; // ❌ RELATIVE_BOUNDARY_VIOLATION
 ```
 
-A relative path that escapes the module directory is **always** a hard error in `kerith check` (exit 1, regardless of `--strict`). In domain mode, reaching directly into another domain's internal module is a domain boundary violation (also a hard error):
+A relative path that escapes the module directory is **always** a hard error in `kerith check` (exit 1, regardless of `--max-warnings`). In domain mode, reaching directly into another domain's internal module is a domain boundary violation (also a hard error):
 
 ```ts
 import { X } from "@billing/payments"; // ❌ from outside 'billing' — DOMAIN_BOUNDARY_VIOLATION
@@ -132,12 +132,12 @@ Enforced at bootstrap (severity differs between `strict` and non-`strict` mode):
 
 | Rule                                                                              | Behavior                                                                                  |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A module name (not `@shared`/subpath) is placed in `shared[]`                     | Should be in `imports[]` instead. `SHARED_IN_IMPORTS` (throws in strict, warns otherwise) |
+| A module name (not `@shared`/subpath) is placed in `shared[]`                     | Should be in `imports[]` instead. `SHARED_IN_IMPORTS` (throws with `profile: 'ai'`, warns otherwise) |
 | A `@shared`-family alias is placed in `imports[]`                                 | Should be in `shared[]` instead. Same code.                                               |
-| `shared[]` contains something that isn't `'@shared'` or a `'@shared/...'` subpath | `UNDECLARED_SHARED` (throws in strict, warns otherwise)                                   |
-| `shared: ['@shared']` is declared but no global `src/shared/` folder exists       | `UNDECLARED_SHARED` (throws in strict, warns otherwise)                                   |
+| `shared[]` contains something that isn't `'@shared'` or a `'@shared/...'` subpath | `UNDECLARED_SHARED` (throws with `profile: 'ai'`, warns otherwise)                         |
+| `shared: ['@shared']` is declared but no global `src/shared/` folder exists       | `UNDECLARED_SHARED` (throws with `profile: 'ai'`, warns otherwise)                         |
 
-`UNUSED_SHARED` (declared but never actually imported) and `SHARED_SCOPE_VIOLATION` (a module from a foreign domain imports `@{domain}/shared`) are **not** thrown at bootstrap — they're detected exclusively by `kerith check` (`SHARED_SCOPE_VIOLATION` is a hard error, always exit 1 even without `--strict`; `UNUSED_SHARED` is a warning). `@kerith/eslint-plugin` mirrors the same rules at edit time via `no-undeclared-shared` and `no-shared-scope-violation`.
+`UNUSED_SHARED` (declared but never actually imported) and `SHARED_SCOPE_VIOLATION` (a module from a foreign domain imports `@{domain}/shared`) are **not** thrown at bootstrap — they're detected exclusively by `kerith check` (`SHARED_SCOPE_VIOLATION` is a hard error, always exit 1 regardless of `--max-warnings`; `UNUSED_SHARED` is a warning). `@kerith/eslint-plugin` mirrors the same rules at edit time via `no-undeclared-shared` and `no-shared-scope-violation`.
 
 ---
 
@@ -217,7 +217,7 @@ interface AliasProvider {
 
 #### Alias-channel and user-alias precedence
 
-User folder aliases such as `@config` remain valid; channel prefixes are not reserved. If a user alias covers a virtual channel specifier and its mapped destination exists, Kerith reports `ALIAS_CONFLICT`: it throws in strict mode and warns otherwise. For example, `@config: './src/config'` conflicts with `Config('app')` in `src/config/app.config.ts` when that file is a physical destination for `@config/app`.
+User folder aliases such as `@config` remain valid; channel prefixes are not reserved. If a user alias covers a virtual channel specifier and its mapped destination exists, Kerith reports `ALIAS_CONFLICT`: it throws with `profile: 'ai'` and warns otherwise. For example, `@config: './src/config'` conflicts with `Config('app')` in `src/config/app.config.ts` when that file is a physical destination for `@config/app`.
 
 For keys present in the alias table, the virtual alias hook wins over the user folder-alias hook. Kerith registers it later, so Node's LIFO hook ordering resolves `import config from '@config/app'` to the alias-channel instance. Other specifiers covered by the folder alias continue to resolve physically.
 
