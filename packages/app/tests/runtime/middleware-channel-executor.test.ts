@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-import { _resetExtensionStore } from '@kerith/core/extension'
+import { _resetExtensionStore } from '@kerith/core/internal'
 
 describe('Middleware Channel Executor', () => {
   afterEach(() => {

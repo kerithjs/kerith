@@ -9,7 +9,7 @@ describe('@kerith/app entry point', () => {
 
   it('registers the full catalog without throwing', async () => {
     await import('../src/index.js')
-    const { getRegisteredIdentifierMetadata } = await import('@kerith/core/extension')
+    const { getRegisteredIdentifierMetadata } = await import('@kerith/core/internal')
     expect(getRegisteredIdentifierMetadata().length).toBeGreaterThan(0)
   })
 

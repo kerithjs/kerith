@@ -22,7 +22,8 @@ export const defaultLogHandler: LogHandler = (level, rawMessage, meta) => {
 
 /**
  * Resolves the effective minimum log level.
- * Priority: explicit logLevel option > KERITH_LOG_LEVEL > NODE_DEBUG env var > default ('info').
+ * Resolution order: explicit logLevel option, KERITH_LOG_LEVEL, NODE_DEBUG environment
+ * variable, then the default ('info').
  */
 export function resolveLogLevel(explicit?: LogLevel): LogLevel {
   if (explicit) return explicit;
@@ -42,7 +43,8 @@ export function resolveLogLevel(explicit?: LogLevel): LogLevel {
 
 /**
  * Resolves the effective log format.
- * Priority: explicit logFormat option > KERITH_LOG_FORMAT > auto (based on NODE_ENV).
+ * Resolution order: explicit logFormat option, KERITH_LOG_FORMAT, then automatic
+ * selection based on NODE_ENV.
  */
 export function resolveLogFormat(explicit?: import('../types/index.js').LogFormat): 'pretty' | 'json' {
   if (explicit && explicit !== 'auto') return explicit;
@@ -95,7 +97,7 @@ export function useLogger(name: string): Logger {
  * // Integration with kerith.config.ts using a custom handler wrapping Pino:
  * ```ts
  * export default {
- *   logger: (level, msg, meta) => myCustomLogger[level]({ ...meta }, msg),
+ *   logger: myCustomLogger,
  *   logLevel: 'debug'
  * };
  * ```

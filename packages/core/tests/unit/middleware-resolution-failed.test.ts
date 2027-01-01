@@ -2,9 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { KerithError } from '../../src/core/errors.js';
 import {
   registerMiddlewareResolver,
-  getRegisteredMiddlewareResolvers,
 } from '../../src/extension/index.js';
-import { _resetExtensionStore } from '../../src/extension/store.js';
+import { _resetExtensionStore, getRegisteredMiddlewareResolvers } from '../../src/extension/store.js';
 
 describe('Middleware Resolution Failed Error', () => {
   beforeEach(() => {

@@ -1,3 +1,4 @@
+/** @public A quality rule value or `false` to disable that rule. */
 export type QualityRuleValue<T> = T | false;
 import type { LogHandler } from "../types/index.js";
 

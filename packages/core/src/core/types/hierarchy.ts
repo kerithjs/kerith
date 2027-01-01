@@ -14,12 +14,16 @@ export interface KerithModules {}
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface KerithDomains {}
 
-type Known<K, Fallback> = [K] extends [never] ? Fallback : K;
+/** @public Type-level fallback used by module and domain declaration options. */
+export type Known<K, Fallback> = [K] extends [never] ? Fallback : K;
 export type ModuleName = Known<keyof KerithModules & string, string>;
 export type DomainName = Known<keyof KerithDomains & string, string>;
-type DomainFacade = `@${DomainName}`;
-type ExportsOf<N> = N extends keyof KerithModules ? KerithModules[N] : string;
-type DomainExportsOf<D> = D extends keyof KerithDomains ? KerithDomains[D] : string;
+/** @public */
+export type DomainFacade = `@${DomainName}`;
+/** @public */
+export type ExportsOf<N> = N extends keyof KerithModules ? KerithModules[N] : string;
+/** @public */
+export type DomainExportsOf<D> = D extends keyof KerithDomains ? KerithDomains[D] : string;
 
 export interface DomainOptions<D extends string = string> {
   /** Public facade symbols exposed by this domain. */
@@ -40,10 +44,13 @@ export interface ModuleOptions<N extends string = string> {
   exports?: NoInfer<ExportsOf<N>>[];
   /**
    * Global shared resources this module declares it uses.
-   * Only accepts exact `'@shared'`; subpaths (e.g. `'@shared/utils'`) and wildcards are not allowed.
-   * Access to `'@{domain}/shared'` is implicit via domain membership — do not list it here.
+   * Only accepts exact `'\@shared'`; subpaths (e.g. `'\@shared/utils'`) and wildcards are not allowed.
+   * Access to `'\@{domain}/shared'` is implicit via domain membership — do not list it here.
    * Never use module names or domain-scoped shared aliases in this array.
-   * @example shared: ['@shared']
+   * @example
+   * ```ts
+   * shared: ['\@shared']
+   * ```
    */
   shared?: '@shared'[];
   /** Documentation only — does not affect runtime behavior. */

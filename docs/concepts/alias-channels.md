@@ -303,10 +303,11 @@ the scanner, preload, and runtime together (see
 `packages/app/tests/runtime/alias-channel-acceptance.test.ts`).
 
 For unit tests that need a controlled alias, reset the singleton and declare the test double
-directly. These APIs are exported from `@kerith/core` and are **internal** (leading underscore):
+directly. These APIs are available from `@kerith/core/internal` and are **unstable**. They are for
+first-party integration and tests, not application code:
 
 ```ts
-import { _resetAliasRuntime, getAliasRuntime } from '@kerith/core';
+import { _resetAliasRuntime, getAliasRuntime } from '@kerith/core/internal';
 
 _resetAliasRuntime();
 

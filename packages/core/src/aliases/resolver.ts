@@ -47,16 +47,16 @@ function mergeAliasesIntoPreloadConfig(aliases: Record<string, string>): void {
  * Activates the runtime ESM alias resolver hook.
  * 
  * This hook handles:
- * 1. **Exact aliases**: e.g. `@config` -> `/abs/path/config.ts`.
- * 2. **Directory subpaths**: e.g. `@shared/utils` -> `/abs/path/shared/utils` (if `@shared` points to a directory).
- * 3. **Classic wildcards**: e.g. `@modules/*` -> `/abs/path/modules/*`.
+ * 1. **Exact aliases**: e.g. `@config` maps to `/abs/path/config.ts`.
+ * 2. **Directory subpaths**: e.g. `@shared/utils` maps to `/abs/path/shared/utils` (if `@shared` points to a directory).
+ * 3. **Classic wildcards**: e.g. `@modules/*` maps to `/abs/path/modules/*`.
  * 
  * User-defined aliases take precedence over auto-generated module aliases.
  * 
- * Limitation: This ESM hook is strictly for Node ESM pipelines (Node >= 24).
+ * Limitation: This ESM hook is strictly for Node ESM pipelines (Node 24 or later).
  * For CJS and bundlers (Vite, esbuild), use getAliases() to configure their specific resolvers.
  * 
- * @param moduleAliases  - Auto-generated aliases starting with @modules/
+ * @param moduleAliases  - Auto-generated aliases starting with \@modules/
  * @param folderAliases  - Custom user-defined aliases from config
  * @param log            - Logger instance
  * @returns Promise that resolves when the hook is registered

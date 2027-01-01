@@ -11,7 +11,7 @@ export interface PreloadConfig {
   modulesDir: string;
   /** All aliases resolved to absolute paths at sync-preload time. */
   aliases: Record<string, string>;
-  /** Alias channel table mapping key -> { src, dist?, deps } */
+  /** Alias channel table mapping each key to its source, output, and dependencies. */
   aliasTable?: Record<string, AliasTableFileEntry>;
   /** Always `true` — used as a type-safe discriminator. */
   preloaded: true;
@@ -34,9 +34,11 @@ declare global {
  * @since v1.5.0
  *
  * @example
+ * ```ts
  * if (!isPreloaderActive()) {
  *   console.warn('Run: npx kerith sync-preload');
  * }
+ * ```
  */
 export function isPreloaderActive(): boolean {
   return globalThis.__KERITH_PRELOAD_CONFIG__?.preloaded === true;

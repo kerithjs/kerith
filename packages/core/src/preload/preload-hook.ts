@@ -1,3 +1,4 @@
+import type {} from './index.js';
 import {
   createAliasMatcher,
   type ContextualAliasOptions,

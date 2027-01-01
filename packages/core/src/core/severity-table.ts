@@ -44,6 +44,7 @@ export interface SeverityRule {
   lint?: SeverityLevel;
 }
 
+/** @public Severity codes emitted only by static checks or lint rules. */
 export type CheckOnlySeverityCode =
   | 'PRIVATE_IMPORT'
   | 'SUBMODULE_DIRECT_SIBLING'

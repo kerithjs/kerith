@@ -4,6 +4,9 @@
 
 # @kerith/core
 
+See [Public API and entrypoints](../../docs/public-api.md) for the supported package surfaces
+and versioned API reports.
+
 **The architecture engine — deterministic bootstrap, module discovery, NITS identity tracking, HTTP logging, and CLI.**
 
 [![npm](https://img.shields.io/npm/v/@kerith/core?color=e4f222&label=%40kerith%2Fcore&style=flat-square)](https://www.npmjs.com/package/@kerith/core)
