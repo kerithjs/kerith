@@ -1,5 +1,6 @@
 import { pino, Logger as PinoLogger, stdSerializers } from 'pino';
 import { resolveLogLevel, resolveLogFormat } from './logger.js';
+import { supportsColor } from './diagnostic-formatter.js';
 
 let _instance: PinoLogger | null = null;
 
@@ -99,6 +100,11 @@ function formatPrettyLine(obj: Record<string, unknown>): string {
   return `${tsStr} ${lvStr}${svcStr}${modStr} ${msgStr}${responseTime}${errStr}`;
 }
 
+function stripAnsi(input: string): string {
+  // eslint-disable-next-line no-control-regex
+  return input.replace(/\x1b\[[0-9;]*m/g, '');
+}
+
 // ── Custom inline stream (replaces pino-pretty transport) ────────────────────
 // This avoids the pino-pretty worker-thread approach which fails in consumer
 // projects because pino-pretty is only in devDependencies of Kerith-core.
@@ -109,7 +115,8 @@ function createPrettyStream() {
         const line = chunk.trim();
         if (line) {
           const obj = JSON.parse(line) as Record<string, unknown>;
-          process.stdout.write(formatPrettyLine(obj) + '\n');
+          const formatted = formatPrettyLine(obj);
+          process.stdout.write((supportsColor(process.stdout) ? formatted : stripAnsi(formatted)) + '\n');
         }
       } catch {
         process.stdout.write(chunk);
@@ -130,7 +137,7 @@ export function createDefaultPinoInstance(
 
   const baseOpts = {
     level: resolvedLevel,
-    base: { service: 'system' },
+    base: { service: 'system', tier: 'system' as const },
     serializers: {
       err:   stdSerializers.err,
       error: stdSerializers.err,

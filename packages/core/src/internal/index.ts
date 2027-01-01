@@ -124,6 +124,13 @@ export {
   type DiagnosticRelated,
   type CreateDiagnosticInput,
 } from '../core/diagnostic.js';
+export {
+  supportsColor,
+  formatDiagnosticLocation,
+  renderCodeFrame,
+  formatDiagnostic,
+  type FormatDiagnosticOptions,
+} from '../core/diagnostic-formatter.js';
 
 // Preload hook internal
 export { initPreloadVirtualAliases } from '../preload/preload-hook.js';

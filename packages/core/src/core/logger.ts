@@ -75,8 +75,8 @@ export function resolveLogFormat(explicit?: import('../types/index.js').LogForma
  * @param name - The name of the application or service (used as the `service` property).
  */
 export function useLogger(name: string): Logger {
-  const child = getPinoInstance().child({ service: name });
-  return buildLoggerFromPino(child);
+  const child = getPinoInstance().child({ service: name, tier: 'app' });
+  return buildLoggerFromPino(child, 'app');
 }
 
 /**
@@ -113,8 +113,8 @@ export function createLogger(
 ): Logger {
   // ── String overload: user-facing convenience API ──────────────────────────
   if (typeof handlerOrName === 'string') {
-    const child = getPinoInstance().child({ service: handlerOrName });
-    return buildLoggerFromPino(child);
+    const child = getPinoInstance().child({ service: handlerOrName, tier: 'app' });
+    return buildLoggerFromPino(child, 'app');
   }
 
   // ── Handler overload: full-control internal API ───────────────────────────
@@ -145,12 +145,15 @@ function _buildLogger(handler: LogHandler, minLevel: LogLevel, module?: string):
 
 /**
  * Maps a Pino logger instance to the public Logger interface.
+ * Enforces `tier: 'app'` when created for user code so user metadata cannot spoof `tier: 'system'`.
  */
-function buildLoggerFromPino(child: import('pino').Logger): Logger {
+function buildLoggerFromPino(child: import('pino').Logger, enforcedTier?: 'app'): Logger {
+  const sanitize = (meta?: Record<string, unknown>) =>
+    enforcedTier ? { ...meta, tier: enforcedTier } : { ...meta };
   return {
-    debug: (msg, meta) => child.debug({ ...meta }, msg),
-    info:  (msg, meta) => child.info({ ...meta }, msg),
-    warn:  (msg, meta) => child.warn({ ...meta }, msg),
-    error: (msg, meta) => child.error({ ...meta }, msg),
+    debug: (msg, meta) => child.debug(sanitize(meta), msg),
+    info:  (msg, meta) => child.info(sanitize(meta), msg),
+    warn:  (msg, meta) => child.warn(sanitize(meta), msg),
+    error: (msg, meta) => child.error(sanitize(meta), msg),
   };
 }
