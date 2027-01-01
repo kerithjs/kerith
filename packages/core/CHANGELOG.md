@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`kerith sync-types` module & domain declarations (E3-1, E3-6)**: `kerith sync-types` (and `sync-tsconfig` / `kerith dev`) now generates `.kerith/types/modules.d.ts` with `KerithModules` and `KerithDomains` declaration merging for `@kerith/core` using static scanning (`scanFromConfig` + `readIndexExports`, without executing user code). `Module()`, `Domain()`, `Service()`, `Repository()`, and `Schema()` validate and autocomplete against the generated names/exports, falling back to `string` when no generated file exists.
 - **Public surface split (`@kerith/core/internal`, E4-3)**: Replaced wildcard `export *` in `src/index.ts` with explicit named exports and moved shared internal helpers to the `@unstable` `@kerith/core/internal` subpath.
+- **Severity table tiers & contexts (E4 / A.1–A.3)**:
+  - Added required `tier: 'invariant' | 'policy' | 'operational'` to every entry in `SEVERITY_TABLE`, along with `checkStrict` and `build` contexts (`getTier()`, `isInvariant()`, `resolveRuleSeverity()`, `getBuildSeverity()`, `isCheckEnabled()`).
+  - Added `SHARED_NON_LITERAL_DYNAMIC_IMPORT` (`policy`, `check: 'warn'`) for non-literal dynamic `import()` inside shared folders, replacing the hardcoded `'warn'` in `shared-checker.ts`.
+  - Attached `code: 'PRELOADER_VERSION_MISMATCH'` to the pre-loader version mismatch warning in bootstrap setup.
 
 ### Changed
 
@@ -40,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed `modules` and `subModules` from `DomainOptions` (D-19).
 - `DEFAULT_QUALITY_RULES.unusedExports` is now `false` by default until symbol-level reimplementation; `rules.circularDependency` is now also honoured during runtime validation (`step-07-validations.ts`).
 - `SUBMODULE_DIRECT_SIBLING` now emits a warning in both runtime (`normal`/`strict`) and `kerith check`.
+- `MODULE_SPACE_CONFLICT` severity in `kerith check` is now `'error'` (matching runtime).
+- `ORIGIN_NOT_FOUND` in `SEVERITY_TABLE` now matches its runtime `'warn'` behavior (`policy`).
+- `getCheckSeverity()` now throws if a rule's check severity is `'off'` instead of coercing it to `'warn'`.
 
 ### Fixed
 
