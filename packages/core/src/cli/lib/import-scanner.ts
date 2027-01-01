@@ -25,6 +25,7 @@ export {
 export interface ImportFound {
   specifier: string;
   line: number;
+  column?: number;
   file: string;
   symbols?: ImportedSymbol[];
   isTypeOnly?: boolean;

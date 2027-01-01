@@ -115,5 +115,15 @@ export {
   type FacadeSymbolProvenance,
 } from '../cli/lib/index-exports-reader.js';
 
+export {
+  buildDocsUrl,
+  createDiagnostic,
+  findSimilar,
+  formatDidYouMean,
+  type Diagnostic,
+  type DiagnosticRelated,
+  type CreateDiagnosticInput,
+} from '../core/diagnostic.js';
+
 // Preload hook internal
 export { initPreloadVirtualAliases } from '../preload/preload-hook.js';

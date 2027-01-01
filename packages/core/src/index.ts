@@ -15,6 +15,8 @@ export { defineConfig, isValidAliasKey, RESERVED_ALIASES } from './config/kerith
 export type { KerithConfig, AliasMap } from './config/kerith-config.types.js';
 
 // Errors
+export type { Diagnostic, DiagnosticRelated, CreateDiagnosticInput } from './core/diagnostic.js';
+export { buildDocsUrl, createDiagnostic } from './core/diagnostic.js';
 export { KerithError } from './core/errors.js';
 export type { KerithErrorCode } from './core/errors.js';
 

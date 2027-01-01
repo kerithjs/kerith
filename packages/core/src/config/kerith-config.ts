@@ -11,6 +11,7 @@ import {
 } from './kerith-config.types.js';
 import { resolveQualityRules, type ResolvedQualityRules } from './rules.types.js';
 import { KerithError } from '../core/errors.js';
+import { formatDidYouMean } from '../core/diagnostic.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -106,9 +107,10 @@ function objectSchema(
       const subPath = keyPath ? `${keyPath}.${subKey}` : subKey;
       const validator = fields[subKey];
       if (!validator) {
+        const suggestion = formatDidYouMean(subKey, Object.keys(fields));
         logger(
           'warn',
-          `[UNKNOWN_CONFIG_OPTION] Unknown option "${subPath}" in kerith.config.`,
+          `[UNKNOWN_CONFIG_OPTION] Unknown option "${subPath}" in kerith.config.${suggestion}`,
           { _module: 'config', option: subPath },
         );
         continue;
@@ -340,9 +342,10 @@ export async function loadKerithConfig(
       }
       const validator = (CONFIG_SCHEMA as Record<string, ConfigValidator>)[key];
       if (!validator) {
+        const suggestion = formatDidYouMean(key, Object.keys(CONFIG_SCHEMA));
         logger(
           'warn',
-          `[UNKNOWN_CONFIG_OPTION] Unknown root option "${key}" in kerith.config.`,
+          `[UNKNOWN_CONFIG_OPTION] Unknown root option "${key}" in kerith.config.${suggestion}`,
           { _module: 'config', option: key },
         );
         continue;
