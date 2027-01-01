@@ -4,6 +4,7 @@ import type { Violation, RelativeBoundaryViolation, StandardViolation } from './
 import { ViolationType, isHardViolation } from './violations.js';
 import { type ModuleNode as ModuleGraphNode, type DomainNode, type SubModuleNode } from './graph-builder.js';
 import { buildModuleKey } from '../../core/registry.js';
+import { formatDiagnosticLocation } from '../../core/diagnostic-formatter.js';
 
 /** Returns true when violation v belongs to the graph node (matches both name and domain). */
 function belongsTo(v: Violation, node: { name: string; domain?: string }): boolean {
@@ -364,12 +365,11 @@ export function printViolationDetails(violations: Violation[], data: CheckReport
 
     for (const v of moduleViolations) {
       if (v.type === ViolationType.RELATIVE_BOUNDARY_VIOLATION) {
-        const icon = `${AYU.red}✗${R}`;
-        const lineSuffix = v.line !== undefined ? `:${v.line}` : '';
-        const fileBase = v.file.split(/[/\\]/).pop() || v.file;
+        const icon = isHardViolation(v) ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
+        const loc = formatDiagnosticLocation(v.file, v.line, v.column) ?? v.file;
         console.log(`    ${icon}  ${AYU.fg}RELATIVE_BOUNDARY_VIOLATION${R}`);
         console.log(
-          `       ${AYU.dim}${fileBase}${lineSuffix}  →  import from '${v.import}'${R}`,
+          `       ${AYU.dim}${loc}  →  import from '${v.import}'${R}`,
         );
         console.log(`       ${AYU.dim}${v.hint}${R}`);
         continue;
@@ -401,8 +401,8 @@ export function printViolationDetails(violations: Violation[], data: CheckReport
         console.log(`       ${AYU.dim}${v.cycle.join(' → ')}${R}`);
         console.log(`       ${AYU.dim}${v.suggestion}${R}`);
       } else if (v.location) {
-        const fileBase = v.location.file.split(/[/\\]/).pop() || v.location.file;
-        console.log(`       ${AYU.dim}${fileBase}:${v.location.line}  →  ${v.suggestion}${R}`);
+        const loc = formatDiagnosticLocation(v.location.file, v.location.line, v.location.column) ?? v.location.file;
+        console.log(`       ${AYU.dim}${loc}  →  ${v.suggestion}${R}`);
       } else {
         console.log(`       ${AYU.dim}${v.suggestion}${R}`);
       }

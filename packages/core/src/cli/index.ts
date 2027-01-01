@@ -14,6 +14,10 @@ import { initCommand } from './commands/init.js'
 import { generateCommand } from './commands/generate.js'
 import { buildCommand } from './commands/build.js'
 
+import { createDiagnostic } from '../core/diagnostic.js';
+import { KerithError } from '../core/errors.js';
+import { resolveLogLevel } from '../core/logger.js';
+import { createCliReporter } from './lib/cli-reporter.js';
 import fs from 'node:fs';
 
 const pkgPath = new URL('../../package.json', import.meta.url);
@@ -39,6 +43,9 @@ program
   .addCommand(cleanCommand())
   .exitOverride();
 
+const reporter = createCliReporter();
+const isDebug = resolveLogLevel() === 'debug';
+
 try {
   await program.parseAsync();
 } catch (err: any) {
@@ -48,15 +55,28 @@ try {
       process.exit(0);
     }
     // Validation errors (missing args, etc.) should just show the message
-    console.error(err.message);
+    reporter.stderr(err.message);
     process.exit(err.exitCode || 1);
+  }
+
+  if (err instanceof KerithError) {
+    const diag = err.diagnostic ?? createDiagnostic({
+      code: err.code,
+      message: err.message,
+      hint: err.details,
+    });
+    reporter.diagnostic(diag, { debug: isDebug, stack: err.stack });
+    process.exit(typeof (err as any).exitCode === 'number' ? (err as any).exitCode : 1);
   }
 
   // Custom or unexpected errors
   if (err.message && err.message.includes('\nError:')) {
-    console.error(err.message);
+    reporter.stderr(err.message);
   } else {
-    console.error(`\n${err.message || 'An unknown error occurred'}\n`);
+    reporter.stderr(`\n${err.message || 'An unknown error occurred'}\n`);
+  }
+  if (isDebug && err.stack) {
+    reporter.stderr(err.stack);
   }
   process.exit(typeof err.exitCode === 'number' ? err.exitCode : 1);
 }

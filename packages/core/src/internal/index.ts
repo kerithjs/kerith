@@ -131,6 +131,7 @@ export {
   formatDiagnostic,
   type FormatDiagnosticOptions,
 } from '../core/diagnostic-formatter.js';
+export { DiagnosticCollector } from '../core/diagnostic-collector.js';
 
 // Preload hook internal
 export { initPreloadVirtualAliases } from '../preload/preload-hook.js';
