@@ -29,12 +29,16 @@ export {
   VIOLATION_TO_SEVERITY_CODE,
   ESLINT_RULE_TO_SEVERITY_CODE,
   getSeverity,
+  getTier,
+  isInvariant,
+  resolveRuleSeverity,
   getRuntimeSeverity,
   getCheckSeverity,
   getLintSeverity,
 } from '../core/severity-table.js';
 export type {
   SeverityLevel,
+  SeverityTier,
   SeverityContext,
   SeverityRule,
   CheckOnlySeverityCode,

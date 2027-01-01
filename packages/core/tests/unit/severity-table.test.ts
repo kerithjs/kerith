@@ -4,6 +4,9 @@ import {
   VIOLATION_TO_SEVERITY_CODE,
   ESLINT_RULE_TO_SEVERITY_CODE,
   getSeverity,
+  getTier,
+  isInvariant,
+  resolveRuleSeverity,
   getRuntimeSeverity,
   getCheckSeverity,
   getLintSeverity,
@@ -86,5 +89,30 @@ describe('T0.3 — severity-table', () => {
     for (const ruleName of Object.keys(ESLINT_RULE_TO_SEVERITY_CODE)) {
       expect(getLintSeverity(ruleName)).not.toBe('off');
     }
+  });
+
+  it('A.1 (D-2): assigns a valid tier to every row and prevents invariants from being off or downgraded', () => {
+    for (const [code, rule] of Object.entries(SEVERITY_TABLE)) {
+      expect(['invariant', 'policy']).toContain(rule.tier);
+      if (rule.tier === 'invariant') {
+        expect(rule.normal, `${code}.normal must not be off`).not.toBe('off');
+        expect(rule.strict, `${code}.strict must not be off`).not.toBe('off');
+        expect(rule.check, `${code}.check must not be off`).not.toBe('off');
+        if (rule.lint !== undefined) {
+          expect(rule.lint, `${code}.lint must not be off`).not.toBe('off');
+        }
+        expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'normal', 'off')).toBe(rule.normal);
+        expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'check', 'warn')).toBe(rule.check);
+      }
+    }
+
+    // D-2 specific decisions: boundaries are invariant; cycles are policy (default error).
+    expect(getTier('DOMAIN_BOUNDARY_VIOLATION')).toBe('invariant');
+    expect(getTier('RELATIVE_BOUNDARY_VIOLATION')).toBe('invariant');
+    expect(getTier('SHARED_SCOPE_VIOLATION')).toBe('invariant');
+    expect(isInvariant('CIRCULAR_DEPENDENCY')).toBe(false);
+    expect(getTier('CIRCULAR_DEPENDENCY')).toBe('policy');
+    expect(getSeverity('CIRCULAR_DEPENDENCY', 'normal')).toBe('error');
+    expect(resolveRuleSeverity('CIRCULAR_DEPENDENCY', 'check', 'warn')).toBe('warn');
   });
 });

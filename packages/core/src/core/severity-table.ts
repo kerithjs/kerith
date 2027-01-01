@@ -1,10 +1,28 @@
 import type { KerithErrorCode } from './errors.js';
 import type { ViolationType } from '../cli/lib/violations.js';
 
+/**
+ * Final severity scale shared across runtime, `kerith check`, and ESLint.
+ *
+ * - `'error'` — Blocking failure: aborts bootstrap or exits `check` with code `1`.
+ * - `'warn'`  — Non-blocking diagnostic: logged/reported; blocks `check` only under `--strict`.
+ * - `'off'`   — Disabled in that context. Never allowed for `tier: 'invariant'` rules.
+ */
 export type SeverityLevel = 'error' | 'warn' | 'off';
+
+/**
+ * Rule tier (D-2):
+ * - `'invariant'` — Structural or boundary guarantee that cannot be `'off'` or downgraded by config.
+ * - `'policy'`    — Advisory, heuristic, or configurable rule (e.g. `CIRCULAR_DEPENDENCY`, default `'error'`).
+ *                   User overrides (`rules.<CODE>: 'off' | 'warn' | 'error'`) apply only to `'policy'` rules.
+ */
+export type SeverityTier = 'invariant' | 'policy';
+
 export type SeverityContext = 'normal' | 'strict' | 'check' | 'lint';
 
 export interface SeverityRule {
+  /** Whether this rule is an unbreakable `'invariant'` or a configurable `'policy'`. */
+  tier: SeverityTier;
   /** Severity during runtime bootstrap when `strict` is false. */
   normal: SeverityLevel;
   /** Severity during runtime bootstrap when `strict` is true. */
@@ -55,115 +73,115 @@ export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
  */
 export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   // ─── Hard runtime / structural errors ──────────────────────────────────────
-  MODULE_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_MODULE:               { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_DOMAIN:               { normal: 'error', strict: 'error', check: 'error' },
-  DOMAIN_NESTED:                  { normal: 'error', strict: 'error', check: 'error' },
-  DOMAIN_MISSING_FACADE:          { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_SUBMODULE:            { normal: 'error', strict: 'error', check: 'error' },
-  SUBMODULE_NESTED:               { normal: 'error', strict: 'error', check: 'error' },
-  SUBMODULE_OUTSIDE_FOLDER:       { normal: 'error', strict: 'error', check: 'error' },
-  UNKNOWN_MODULE_OPTION:          { normal: 'warn',  strict: 'warn',  check: 'warn'  },
-  DUPLICATE_MODULE_IMPORT:        { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_MODULE_EXPORT:        { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_MODULE_SHARED:        { normal: 'error', strict: 'error', check: 'error' },
-  SELF_IMPORT:                    { normal: 'error', strict: 'error', check: 'error' },
-  RESERVED_NAME:                  { normal: 'error', strict: 'error', check: 'error' },
-  MODULE_SHARED_FOLDER:           { normal: 'warn',  strict: 'error', check: 'error' },
-  INVALID_MODULE_NAME:            { normal: 'error', strict: 'error', check: 'error' },
-  UNKNOWN_OPTION:                 { normal: 'error', strict: 'error', check: 'error' },
-  DOMAIN_IN_IMPORTS:              { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_MODULE_IMPORT:          { normal: 'error', strict: 'error', check: 'error' },
-  NON_STATIC_CONFIG:              { normal: 'warn',  strict: 'warn',  check: 'warn'  },
-  UNKNOWN_CONFIG_OPTION:          { normal: 'warn',  strict: 'warn',  check: 'warn'  },
-  INVALID_CONFIG_VALUE:           { normal: 'error', strict: 'error', check: 'error' },
-  ORIGIN_NOT_FOUND:               { normal: 'error', strict: 'error', check: 'error' },
-  PARENT_MODULE_NOT_FOUND:        { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_DECLARATION:            { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_DOMAIN_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_SUBMODULE_DECLARATION:  { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_MODULE_DECLARATION:     { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_CONTROLLER:             { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_NOT_FOUND:                { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_INVALID:                  { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_RESERVED:                 { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ALIAS_KEY:              { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_ALIAS:                { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_BOOTSTRAP:            { normal: 'error', strict: 'error', check: 'error' },
-  REGISTRY_MISSING_CONTEXT:       { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_SERVICE:              { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_REPOSITORY:           { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_SCHEMA:               { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ESM_ENV:                { normal: 'error', strict: 'error', check: 'error' },
-  CLI_ERROR:                      { normal: 'error', strict: 'error', check: 'error' },
-  PRELOADER_REQUIRED:             { normal: 'error', strict: 'error', check: 'error' },
-  PRELOADER_VERSION_MISMATCH:     { normal: 'error', strict: 'error', check: 'error' },
-  MODULE_LOAD_TIMEOUT:            { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_IDENTIFIER_NAME:        { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_ALIAS_IDENTIFIER:     { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_MIDDLEWARE_IDENTIFIER:{ normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_SCHEDULE_IDENTIFIER:  { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_BINDING_IDENTIFIER:   { normal: 'error', strict: 'error', check: 'error' },
-  DUPLICATE_EXTENSION_PROVIDER:   { normal: 'error', strict: 'error', check: 'error' },
-  MISSING_PEER_DEPENDENCY:        { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_CRON_EXPRESSION:        { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_FACTORY_FAILED:           { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_FACTORY_TIMEOUT:          { normal: 'error', strict: 'error', check: 'error' },
-  ALIAS_CIRCULAR:                 { normal: 'error', strict: 'error', check: 'error' },
-  BINDING_EXECUTION_FAILED:       { normal: 'error', strict: 'error', check: 'error' },
-  MIDDLEWARE_RESOLUTION_FAILED:   { normal: 'error', strict: 'error', check: 'error' },
-  INVALID_ENV_CONFIG:             { normal: 'error', strict: 'error', check: 'error' },
-  EXPORT_MISMATCH:                { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  FACADE_EXPORT_MISMATCH:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  RELATIVE_BOUNDARY_VIOLATION:    { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  NITS_DELETE_CONFIRMED:          { normal: 'off',   strict: 'off',   check: 'off'   },
+  MODULE_NOT_FOUND:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MODULE:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_DOMAIN:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_NESTED:                  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_MISSING_FACADE:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SUBMODULE:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  SUBMODULE_NESTED:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  SUBMODULE_OUTSIDE_FOLDER:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  UNKNOWN_MODULE_OPTION:          { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
+  DUPLICATE_MODULE_IMPORT:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MODULE_EXPORT:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MODULE_SHARED:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  SELF_IMPORT:                    { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  RESERVED_NAME:                  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  MODULE_SHARED_FOLDER:           { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
+  INVALID_MODULE_NAME:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  UNKNOWN_OPTION:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_IN_IMPORTS:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_MODULE_IMPORT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  NON_STATIC_CONFIG:              { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
+  UNKNOWN_CONFIG_OPTION:          { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
+  INVALID_CONFIG_VALUE:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ORIGIN_NOT_FOUND:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  PARENT_MODULE_NOT_FOUND:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_DECLARATION:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_DOMAIN_DECLARATION:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_SUBMODULE_DECLARATION:  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_MODULE_DECLARATION:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CONTROLLER:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_NOT_FOUND:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_INVALID:                  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_RESERVED:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ALIAS_KEY:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BOOTSTRAP:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  REGISTRY_MISSING_CONTEXT:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SERVICE:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_REPOSITORY:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SCHEMA:               { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ESM_ENV:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  CLI_ERROR:                      { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_REQUIRED:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  PRELOADER_VERSION_MISMATCH:     { tier: 'policy',    normal: 'error', strict: 'error', check: 'error' },
+  MODULE_LOAD_TIMEOUT:            { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_IDENTIFIER_NAME:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_ALIAS_IDENTIFIER:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_MIDDLEWARE_IDENTIFIER:{ tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_SCHEDULE_IDENTIFIER:  { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_BINDING_IDENTIFIER:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  DUPLICATE_EXTENSION_PROVIDER:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  MISSING_PEER_DEPENDENCY:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_CRON_EXPRESSION:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_FAILED:           { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_FACTORY_TIMEOUT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  ALIAS_CIRCULAR:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  BINDING_EXECUTION_FAILED:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  MIDDLEWARE_RESOLUTION_FAILED:   { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  INVALID_ENV_CONFIG:             { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  EXPORT_MISMATCH:                { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  FACADE_EXPORT_MISMATCH:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  RELATIVE_BOUNDARY_VIOLATION:    { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  NITS_DELETE_CONFIRMED:          { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'off'   },
 
   // ─── Mode-dependent runtime & boundary rules ───────────────────────────────
-  MISSING_IMPORT:                 { normal: 'error', strict: 'error', check: 'error' },
-  UNDECLARED_IMPORT:              { normal: 'error', strict: 'error', check: 'error', lint: 'warn'  },
-  UNUSED_IMPORT:                  { normal: 'warn',  strict: 'error', check: 'warn'  },
-  CIRCULAR_DEPENDENCY:            { normal: 'error', strict: 'error', check: 'error' },
-  DOMAIN_BOUNDARY_VIOLATION:      { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  MODULE_SPACE_CONFLICT:          { normal: 'error', strict: 'error', check: 'warn'  },
-  UNDECLARED_SHARED:              { normal: 'warn',  strict: 'error', check: 'warn',  lint: 'warn'  },
-  UNUSED_SHARED:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
-  SHARED_SCOPE_VIOLATION:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  SHARED_CONTAINS_IDENTIFIER:     { normal: 'error', strict: 'error', check: 'error' },
-  SHARED_MISSING_INDEX:           { normal: 'warn',  strict: 'error', check: 'error' },
-  SHARED_IN_IMPORTS:              { normal: 'warn',  strict: 'error', check: 'error' },
-  MODULE_IN_SHARED:               { normal: 'warn',  strict: 'error', check: 'error' },
-  SHARED_IMPORTS_BUSINESS:        { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  ALIAS_CONFLICT:                 { normal: 'warn',  strict: 'error', check: 'error' },
-  CONFLICTING_ALIAS_NAME:         { normal: 'error', strict: 'error', check: 'error' },
-  UNDECLARED_EXPORT:              { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn'  },
-  MODULE_NON_LITERAL_OPTIONS:     { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
-  EXPORT_DEFAULT_FORBIDDEN:       { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  INDEX_BUSINESS_LOGIC:           { normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
-  CROSS_MODULE_REEXPORT:          { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  GLOBAL_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  EXPORT_STAR_FORBIDDEN:          { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  DOMAIN_SHARED_REEXPORT:         { normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  MISSING_IMPORT:                 { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  UNDECLARED_IMPORT:              { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'warn'  },
+  UNUSED_IMPORT:                  { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'warn'  },
+  CIRCULAR_DEPENDENCY:            { tier: 'policy',    normal: 'error', strict: 'error', check: 'error' },
+  DOMAIN_BOUNDARY_VIOLATION:      { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  MODULE_SPACE_CONFLICT:          { tier: 'policy',    normal: 'error', strict: 'error', check: 'warn'  },
+  UNDECLARED_SHARED:              { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'warn',  lint: 'warn'  },
+  UNUSED_SHARED:                  { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  SHARED_SCOPE_VIOLATION:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  SHARED_CONTAINS_IDENTIFIER:     { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  SHARED_MISSING_INDEX:           { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
+  SHARED_IN_IMPORTS:              { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
+  MODULE_IN_SHARED:               { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
+  SHARED_IMPORTS_BUSINESS:        { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  ALIAS_CONFLICT:                 { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
+  CONFLICTING_ALIAS_NAME:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
+  UNDECLARED_EXPORT:              { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn'  },
+  MODULE_NON_LITERAL_OPTIONS:     { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  EXPORT_DEFAULT_FORBIDDEN:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  INDEX_BUSINESS_LOGIC:           { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  CROSS_MODULE_REEXPORT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  GLOBAL_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  EXPORT_STAR_FORBIDDEN:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  DOMAIN_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
-  PRIVATE_IMPORT:                 { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
-  SUBMODULE_DIRECT_SIBLING:       { normal: 'warn',  strict: 'warn',  check: 'warn'  },
-  SUBMODULE_DOMAIN_BYPASS:        { normal: 'warn',  strict: 'warn',  check: 'warn',  lint: 'warn'  },
-  UNDECLARED_ALIAS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
-  ALIAS_CYCLE:                    { normal: 'off',   strict: 'error', check: 'error' },
-  ALIAS_SCAN_ERROR:               { normal: 'off',   strict: 'off',   check: 'error' },
-  FAN_OUT_HIGH:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
-  FAN_IN_HIGH:                    { normal: 'off',   strict: 'off',   check: 'warn'  },
-  DEEP_IMPORT:                    { normal: 'off',   strict: 'off',   check: 'off',  lint: 'warn'  },
-  MODULE_DEPTH_EXCEEDED:          { normal: 'off',   strict: 'off',   check: 'warn',  lint: 'warn'  },
-  MODULE_TOO_LARGE:               { normal: 'off',   strict: 'off',   check: 'warn'  },
-  TOO_MANY_SUBMODULES:            { normal: 'off',   strict: 'off',   check: 'warn'  },
-  TOO_MANY_EXPORTS:               { normal: 'off',   strict: 'off',   check: 'warn'  },
-  UNUSED_EXPORT:                  { normal: 'off',   strict: 'off',   check: 'warn'  },
-  EMPTY_MODULE:                   { normal: 'off',   strict: 'off',   check: 'warn'  },
-  INDEX_HYGIENE:                  { normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
-  ALIAS_INTO_MODULE:              { normal: 'off',   strict: 'off',   check: 'error' },
-  ALIAS_NPM_COLLISION:            { normal: 'off',   strict: 'off',   check: 'warn'  },
-  SUBMODULE_STALE_IDENTITY:       { normal: 'off',   strict: 'off',   check: 'warn'  },
+  PRIVATE_IMPORT:                 { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn',  lint: 'error' },
+  SUBMODULE_DIRECT_SIBLING:       { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn'  },
+  SUBMODULE_DOMAIN_BYPASS:        { tier: 'policy',    normal: 'warn',  strict: 'warn',  check: 'warn',  lint: 'warn'  },
+  UNDECLARED_ALIAS:               { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  ALIAS_CYCLE:                    { tier: 'policy',    normal: 'off',   strict: 'error', check: 'error' },
+  ALIAS_SCAN_ERROR:               { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'error' },
+  FAN_OUT_HIGH:                   { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  FAN_IN_HIGH:                    { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  DEEP_IMPORT:                    { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'off',  lint: 'warn'  },
+  MODULE_DEPTH_EXCEEDED:          { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn',  lint: 'warn'  },
+  MODULE_TOO_LARGE:               { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  TOO_MANY_SUBMODULES:            { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  TOO_MANY_EXPORTS:               { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  UNUSED_EXPORT:                  { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  EMPTY_MODULE:                   { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  INDEX_HYGIENE:                  { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'error', lint: 'error' },
+  ALIAS_INTO_MODULE:              { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'error' },
+  ALIAS_NPM_COLLISION:            { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
+  SUBMODULE_STALE_IDENTITY:       { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
 };
 
 export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
@@ -224,6 +242,34 @@ export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-index-business-logic': 'INDEX_BUSINESS_LOGIC',
   'kerith/no-index-hygiene': 'INDEX_HYGIENE',
 };
+
+/** Returns the tier (`'invariant' | 'policy'`) for a severity code. */
+export function getTier(code: SeverityCode): SeverityTier {
+  return SEVERITY_TABLE[code].tier;
+}
+
+/** Returns `true` when the code is a non-negotiable architectural invariant. */
+export function isInvariant(code: SeverityCode): boolean {
+  return SEVERITY_TABLE[code].tier === 'invariant';
+}
+
+/**
+ * Resolves the effective severity for a rule, optionally applying a user config override.
+ * Invariant rules ignore any override that would disable (`'off'`) or downgrade them.
+ */
+export function resolveRuleSeverity(
+  code: SeverityCode,
+  context: SeverityContext,
+  override?: SeverityLevel,
+): SeverityLevel {
+  const base = getSeverity(code, context);
+  if (override === undefined) return base;
+  if (isInvariant(code)) {
+    const rank: Record<SeverityLevel, number> = { off: 0, warn: 1, error: 2 };
+    return rank[override] > rank[base] ? override : base;
+  }
+  return override;
+}
 
 /** Returns the configured severity level for a code in the given context. */
 export function getSeverity(code: SeverityCode, context: SeverityContext): SeverityLevel {
