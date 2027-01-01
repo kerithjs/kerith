@@ -18,7 +18,7 @@ export type SeverityLevel = 'error' | 'warn' | 'off';
  */
 export type SeverityTier = 'invariant' | 'policy';
 
-export type SeverityContext = 'normal' | 'strict' | 'check' | 'lint';
+export type SeverityContext = 'normal' | 'strict' | 'check' | 'checkStrict' | 'build' | 'lint';
 
 export interface SeverityRule {
   /** Whether this rule is an unbreakable `'invariant'` or a configurable `'policy'`. */
@@ -29,6 +29,16 @@ export interface SeverityRule {
   strict: SeverityLevel;
   /** Severity during `kerith check` static analysis. */
   check: SeverityLevel;
+  /**
+   * Severity during `kerith check --strict`.
+   * Defaults to `'error'` when `check` is `'warn'` or `'error'`, or `'off'` when `check` is `'off'`.
+   */
+  checkStrict?: SeverityLevel;
+  /**
+   * Severity during `kerith build`.
+   * Defaults to `strict`.
+   */
+  build?: SeverityLevel;
   /** Severity in `@kerith/eslint-plugin` (when an ESLint rule exists). */
   lint?: SeverityLevel;
 }
@@ -142,7 +152,7 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   UNUSED_IMPORT:                  { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'warn'  },
   CIRCULAR_DEPENDENCY:            { tier: 'policy',    normal: 'error', strict: 'error', check: 'error' },
   DOMAIN_BOUNDARY_VIOLATION:      { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  MODULE_SPACE_CONFLICT:          { tier: 'policy',    normal: 'error', strict: 'error', check: 'warn'  },
+  MODULE_SPACE_CONFLICT:          { tier: 'policy',    normal: 'error', strict: 'error', check: 'error' },
   UNDECLARED_SHARED:              { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'warn',  lint: 'warn'  },
   UNUSED_SHARED:                  { tier: 'policy',    normal: 'off',   strict: 'off',   check: 'warn'  },
   SHARED_SCOPE_VIOLATION:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
@@ -277,6 +287,12 @@ export function getSeverity(code: SeverityCode, context: SeverityContext): Sever
   if (context === 'lint') {
     return rule.lint ?? 'off';
   }
+  if (context === 'checkStrict') {
+    return rule.checkStrict ?? (rule.check === 'off' ? 'off' : 'error');
+  }
+  if (context === 'build') {
+    return rule.build ?? rule.strict;
+  }
   return rule[context];
 }
 
@@ -288,11 +304,31 @@ export function getRuntimeSeverity(
   return getSeverity(code, strict ? 'strict' : 'normal');
 }
 
-/** Returns the `kerith check` violation severity (`'error' | 'warn'`) for a `ViolationType`. */
-export function getCheckSeverity(violationType: ViolationType): 'error' | 'warn' {
+/** Returns the build-time severity (`'error' | 'warn' | 'off'`) for a code. */
+export function getBuildSeverity(code: SeverityCode): SeverityLevel {
+  return getSeverity(code, 'build');
+}
+
+/** Returns `true` when the violation type is enabled in `kerith check`. */
+export function isCheckEnabled(violationType: ViolationType, strict = false): boolean {
   const code = VIOLATION_TO_SEVERITY_CODE[violationType];
-  const level = getSeverity(code, 'check');
-  return level === 'error' ? 'error' : 'warn';
+  return getSeverity(code, strict ? 'checkStrict' : 'check') !== 'off';
+}
+
+/**
+ * Returns the `kerith check` violation severity (`'error' | 'warn'`) for a `ViolationType`.
+ * Throws if the rule is `'off'` in the check context instead of silently coercing it to `'warn'`.
+ */
+export function getCheckSeverity(violationType: ViolationType, strict = false): 'error' | 'warn' {
+  const code = VIOLATION_TO_SEVERITY_CODE[violationType];
+  const level = getSeverity(code, strict ? 'checkStrict' : 'check');
+  if (level === 'off') {
+    throw new Error(
+      `[kerith] Cannot emit check violation "${violationType}" (${code}) because its severity is "off". ` +
+      `Check isCheckEnabled("${violationType}") before constructing the violation.`,
+    );
+  }
+  return level;
 }
 
 /** Returns the `@kerith/eslint-plugin` severity for an ESLint rule name or `SeverityCode`. */

@@ -33,7 +33,9 @@ export {
   isInvariant,
   resolveRuleSeverity,
   getRuntimeSeverity,
+  getBuildSeverity,
   getCheckSeverity,
+  isCheckEnabled,
   getLintSeverity,
 } from '../core/severity-table.js';
 export type {

@@ -8,7 +8,9 @@ import {
   isInvariant,
   resolveRuleSeverity,
   getRuntimeSeverity,
+  getBuildSeverity,
   getCheckSeverity,
+  isCheckEnabled,
   getLintSeverity,
 } from '../../src/core/severity-table.js';
 import { ViolationType } from '../../src/cli/lib/violations.js';
@@ -114,5 +116,24 @@ describe('T0.3 — severity-table', () => {
     expect(getTier('CIRCULAR_DEPENDENCY')).toBe('policy');
     expect(getSeverity('CIRCULAR_DEPENDENCY', 'normal')).toBe('error');
     expect(resolveRuleSeverity('CIRCULAR_DEPENDENCY', 'check', 'warn')).toBe('warn');
+  });
+
+  it('A.2: supports checkStrict and build contexts and does not coerce off to warn in getCheckSeverity', () => {
+    expect(getSeverity('UNUSED_IMPORT', 'check')).toBe('warn');
+    expect(getSeverity('UNUSED_IMPORT', 'checkStrict')).toBe('error');
+    expect(getCheckSeverity(ViolationType.UNUSED_IMPORT, true)).toBe('error');
+    expect(getSeverity('MODULE_SPACE_CONFLICT', 'check')).toBe('error');
+    expect(getBuildSeverity('PRELOADER_REQUIRED')).toBe('error');
+    expect(getBuildSeverity('UNUSED_IMPORT')).toBe('error');
+    expect(isCheckEnabled(ViolationType.UNUSED_IMPORT)).toBe(true);
+
+    const original = SEVERITY_TABLE.UNUSED_IMPORT.check;
+    SEVERITY_TABLE.UNUSED_IMPORT.check = 'off';
+    try {
+      expect(isCheckEnabled(ViolationType.UNUSED_IMPORT)).toBe(false);
+      expect(() => getCheckSeverity(ViolationType.UNUSED_IMPORT)).toThrow(/severity is "off"/);
+    } finally {
+      SEVERITY_TABLE.UNUSED_IMPORT.check = original;
+    }
   });
 });

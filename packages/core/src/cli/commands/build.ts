@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { loadConfig } from '../../core/config.js';
 import { createLogger, defaultLogHandler } from '../../core/logger.js';
 import { generateAliasTable, writeAliasTableFile } from '../../bootstrap/alias-table.js';
+import { getBuildSeverity } from '../../core/severity-table.js';
 import { runSyncPreload } from './sync-preload.js';
 
 export function buildCommand(): Command {
@@ -45,7 +46,14 @@ export function buildCommand(): Command {
       try {
         await runSyncPreload(logger, options.silent);
       } catch (err: any) {
-        logger.warn(`Pre-loader generation failed: ${err.message}`, { _module: 'alias' });
+        const preloadSeverity = getBuildSeverity('PRELOADER_REQUIRED');
+        if (preloadSeverity === 'error') {
+          logger.error(`Pre-loader generation failed: ${err.message}`, { _module: 'alias' });
+          throw err;
+        }
+        if (preloadSeverity === 'warn') {
+          logger.warn(`Pre-loader generation failed: ${err.message}`, { _module: 'alias' });
+        }
       }
 
       // 3. Optional tsc compilation
