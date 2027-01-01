@@ -66,6 +66,26 @@ describe('B.3 & B.5 — Diagnostic formatter, color support, and log tier contra
     expect(debug).toContain('dist/index.js');
   });
 
+  it('formatDiagnostic renders the specifier and related locations', () => {
+    const diag = createDiagnostic({
+      code: 'DOMAIN_BOUNDARY_VIOLATION',
+      context: 'check',
+      message: 'Module "dispatch" imports across a domain boundary.',
+      specifier: '@billing/orders',
+      related: [{
+        message: 'Target module is in the billing domain.',
+        file: '/proj/src/billing/orders/index.ts',
+        line: 4,
+        column: 1,
+      }],
+    });
+
+    const rendered = formatDiagnostic(diag, { cwd: '/proj', color: false });
+    expect(rendered).toContain('specifier: @billing/orders');
+    expect(rendered).toContain('related: Target module is in the billing domain.');
+    expect(rendered).toContain('src/billing/orders/index.ts:4:1');
+  });
+
   it('B.5: prevents user loggers from spoofing tier: "system"', () => {
     const infoSpy = vi.fn();
     const childSpy = vi.fn().mockReturnValue({

@@ -10,3 +10,4 @@ All user-facing errors, warnings, and `kerith check` diagnostics follow these ru
 6. **"Did you mean?" suggestions:** Use `formatDidYouMean(target, candidates)` for unknown modules, exports, config keys, and aliases when a close match exists.
 7. **Canonical codes:** Error and severity codes use `UPPER_SNAKE_CASE`; `kerith check` violation types use `kebab-case`. Always derive `tier` and default `severity` from `SEVERITY_TABLE` via `createDiagnostic()`.
 8. **Punctuation & tone:** Sentence case, end with a period, avoid exclamation marks and internal jargon/file paths in public messages.
+9. **Rendered diagnostics:** Use the shared formatter so output consistently includes the severity/code, available location, specifier, related locations, actionable hint, and documentation link.

@@ -1,0 +1,324 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Phase B — rendered diagnostic snapshots for every severity code > snapshots the canonical diagnostic output for every code in SEVERITY_TABLE 1`] = `
+{
+  "ALIAS_CIRCULAR": "ERROR [ALIAS_CIRCULAR] Sample message for ALIAS_CIRCULAR.
+  hint: Sample fix for ALIAS_CIRCULAR.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_circular",
+  "ALIAS_CONFLICT": "ERROR [ALIAS_CONFLICT] Sample message for ALIAS_CONFLICT.
+  hint: Sample fix for ALIAS_CONFLICT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_conflict",
+  "ALIAS_CYCLE": "ERROR [ALIAS_CYCLE] Sample message for ALIAS_CYCLE.
+  hint: Sample fix for ALIAS_CYCLE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_cycle",
+  "ALIAS_FACTORY_FAILED": "ERROR [ALIAS_FACTORY_FAILED] Sample message for ALIAS_FACTORY_FAILED.
+  hint: Sample fix for ALIAS_FACTORY_FAILED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_factory_failed",
+  "ALIAS_FACTORY_TIMEOUT": "ERROR [ALIAS_FACTORY_TIMEOUT] Sample message for ALIAS_FACTORY_TIMEOUT.
+  hint: Sample fix for ALIAS_FACTORY_TIMEOUT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_factory_timeout",
+  "ALIAS_INTO_MODULE": "ERROR [ALIAS_INTO_MODULE] Sample message for ALIAS_INTO_MODULE.
+  hint: Sample fix for ALIAS_INTO_MODULE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_into_module",
+  "ALIAS_INVALID": "ERROR [ALIAS_INVALID] Sample message for ALIAS_INVALID.
+  hint: Sample fix for ALIAS_INVALID.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_invalid",
+  "ALIAS_NOT_FOUND": "ERROR [ALIAS_NOT_FOUND] Sample message for ALIAS_NOT_FOUND.
+  hint: Sample fix for ALIAS_NOT_FOUND.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_not_found",
+  "ALIAS_NPM_COLLISION": "WARN [ALIAS_NPM_COLLISION] Sample message for ALIAS_NPM_COLLISION.
+  hint: Sample fix for ALIAS_NPM_COLLISION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_npm_collision",
+  "ALIAS_RESERVED": "ERROR [ALIAS_RESERVED] Sample message for ALIAS_RESERVED.
+  hint: Sample fix for ALIAS_RESERVED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_reserved",
+  "ALIAS_SCAN_ERROR": "ERROR [ALIAS_SCAN_ERROR] Sample message for ALIAS_SCAN_ERROR.
+  hint: Sample fix for ALIAS_SCAN_ERROR.
+  docs: https://kerithjs.dev/docs/rules-and-errors#alias_scan_error",
+  "BINDING_EXECUTION_FAILED": "ERROR [BINDING_EXECUTION_FAILED] Sample message for BINDING_EXECUTION_FAILED.
+  hint: Sample fix for BINDING_EXECUTION_FAILED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#binding_execution_failed",
+  "CIRCULAR_DEPENDENCY": "ERROR [CIRCULAR_DEPENDENCY] Sample message for CIRCULAR_DEPENDENCY.
+  hint: Sample fix for CIRCULAR_DEPENDENCY.
+  docs: https://kerithjs.dev/docs/rules-and-errors#circular_dependency",
+  "CLI_ERROR": "ERROR [CLI_ERROR] Sample message for CLI_ERROR.
+  hint: Sample fix for CLI_ERROR.
+  docs: https://kerithjs.dev/docs/rules-and-errors#cli_error",
+  "CONFLICTING_ALIAS_NAME": "ERROR [CONFLICTING_ALIAS_NAME] Sample message for CONFLICTING_ALIAS_NAME.
+  hint: Sample fix for CONFLICTING_ALIAS_NAME.
+  docs: https://kerithjs.dev/docs/rules-and-errors#conflicting_alias_name",
+  "CROSS_MODULE_REEXPORT": "ERROR [CROSS_MODULE_REEXPORT] Sample message for CROSS_MODULE_REEXPORT.
+  hint: Sample fix for CROSS_MODULE_REEXPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#cross_module_reexport",
+  "DEEP_IMPORT": "OFF [DEEP_IMPORT] Sample message for DEEP_IMPORT.
+  hint: Sample fix for DEEP_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#deep_import",
+  "DOMAIN_BOUNDARY_VIOLATION": "ERROR [DOMAIN_BOUNDARY_VIOLATION] Sample message for DOMAIN_BOUNDARY_VIOLATION.
+  hint: Sample fix for DOMAIN_BOUNDARY_VIOLATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#domain_boundary_violation",
+  "DOMAIN_IN_IMPORTS": "ERROR [DOMAIN_IN_IMPORTS] Sample message for DOMAIN_IN_IMPORTS.
+  hint: Sample fix for DOMAIN_IN_IMPORTS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#domain_in_imports",
+  "DOMAIN_MISSING_FACADE": "ERROR [DOMAIN_MISSING_FACADE] Sample message for DOMAIN_MISSING_FACADE.
+  hint: Sample fix for DOMAIN_MISSING_FACADE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#domain_missing_facade",
+  "DOMAIN_NESTED": "ERROR [DOMAIN_NESTED] Sample message for DOMAIN_NESTED.
+  hint: Sample fix for DOMAIN_NESTED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#domain_nested",
+  "DOMAIN_SHARED_REEXPORT": "ERROR [DOMAIN_SHARED_REEXPORT] The index of module "<name>" reexports shared symbols from its domain facade "<specifier>".
+  hint: Remove the domain shared symbols from the module contract.
+  docs: https://kerithjs.dev/docs/rules-and-errors#domain_shared_reexport",
+  "DUPLICATE_ALIAS": "ERROR [DUPLICATE_ALIAS] Sample message for DUPLICATE_ALIAS.
+  hint: Sample fix for DUPLICATE_ALIAS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_alias",
+  "DUPLICATE_ALIAS_IDENTIFIER": "ERROR [DUPLICATE_ALIAS_IDENTIFIER] Sample message for DUPLICATE_ALIAS_IDENTIFIER.
+  hint: Sample fix for DUPLICATE_ALIAS_IDENTIFIER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_alias_identifier",
+  "DUPLICATE_BINDING_IDENTIFIER": "ERROR [DUPLICATE_BINDING_IDENTIFIER] Sample message for DUPLICATE_BINDING_IDENTIFIER.
+  hint: Sample fix for DUPLICATE_BINDING_IDENTIFIER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_binding_identifier",
+  "DUPLICATE_BOOTSTRAP": "ERROR [DUPLICATE_BOOTSTRAP] Sample message for DUPLICATE_BOOTSTRAP.
+  hint: Sample fix for DUPLICATE_BOOTSTRAP.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_bootstrap",
+  "DUPLICATE_DOMAIN": "ERROR [DUPLICATE_DOMAIN] Sample message for DUPLICATE_DOMAIN.
+  hint: Sample fix for DUPLICATE_DOMAIN.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_domain",
+  "DUPLICATE_EXTENSION_PROVIDER": "ERROR [DUPLICATE_EXTENSION_PROVIDER] Sample message for DUPLICATE_EXTENSION_PROVIDER.
+  hint: Sample fix for DUPLICATE_EXTENSION_PROVIDER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_extension_provider",
+  "DUPLICATE_MIDDLEWARE_IDENTIFIER": "ERROR [DUPLICATE_MIDDLEWARE_IDENTIFIER] Sample message for DUPLICATE_MIDDLEWARE_IDENTIFIER.
+  hint: Sample fix for DUPLICATE_MIDDLEWARE_IDENTIFIER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_middleware_identifier",
+  "DUPLICATE_MODULE": "ERROR [DUPLICATE_MODULE] Sample message for DUPLICATE_MODULE.
+  hint: Sample fix for DUPLICATE_MODULE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_module",
+  "DUPLICATE_MODULE_EXPORT": "ERROR [DUPLICATE_MODULE_EXPORT] Sample message for DUPLICATE_MODULE_EXPORT.
+  hint: Sample fix for DUPLICATE_MODULE_EXPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_module_export",
+  "DUPLICATE_MODULE_IMPORT": "ERROR [DUPLICATE_MODULE_IMPORT] Sample message for DUPLICATE_MODULE_IMPORT.
+  hint: Sample fix for DUPLICATE_MODULE_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_module_import",
+  "DUPLICATE_MODULE_SHARED": "ERROR [DUPLICATE_MODULE_SHARED] Sample message for DUPLICATE_MODULE_SHARED.
+  hint: Sample fix for DUPLICATE_MODULE_SHARED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_module_shared",
+  "DUPLICATE_REPOSITORY": "ERROR [DUPLICATE_REPOSITORY] Sample message for DUPLICATE_REPOSITORY.
+  hint: Sample fix for DUPLICATE_REPOSITORY.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_repository",
+  "DUPLICATE_SCHEDULE_IDENTIFIER": "ERROR [DUPLICATE_SCHEDULE_IDENTIFIER] Sample message for DUPLICATE_SCHEDULE_IDENTIFIER.
+  hint: Sample fix for DUPLICATE_SCHEDULE_IDENTIFIER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_schedule_identifier",
+  "DUPLICATE_SCHEMA": "ERROR [DUPLICATE_SCHEMA] Sample message for DUPLICATE_SCHEMA.
+  hint: Sample fix for DUPLICATE_SCHEMA.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_schema",
+  "DUPLICATE_SERVICE": "ERROR [DUPLICATE_SERVICE] Sample message for DUPLICATE_SERVICE.
+  hint: Sample fix for DUPLICATE_SERVICE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_service",
+  "DUPLICATE_SUBMODULE": "ERROR [DUPLICATE_SUBMODULE] Sample message for DUPLICATE_SUBMODULE.
+  hint: Sample fix for DUPLICATE_SUBMODULE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#duplicate_submodule",
+  "EMPTY_MODULE": "WARN [EMPTY_MODULE] Sample message for EMPTY_MODULE.
+  hint: Sample fix for EMPTY_MODULE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#empty_module",
+  "EXPORT_DEFAULT_FORBIDDEN": "ERROR [EXPORT_DEFAULT_FORBIDDEN] Sample message for EXPORT_DEFAULT_FORBIDDEN.
+  hint: Sample fix for EXPORT_DEFAULT_FORBIDDEN.
+  docs: https://kerithjs.dev/docs/rules-and-errors#export_default_forbidden",
+  "EXPORT_MISMATCH": "ERROR [EXPORT_MISMATCH] Sample message for EXPORT_MISMATCH.
+  hint: Sample fix for EXPORT_MISMATCH.
+  docs: https://kerithjs.dev/docs/rules-and-errors#export_mismatch",
+  "EXPORT_STAR_FORBIDDEN": "ERROR [EXPORT_STAR_FORBIDDEN] Sample message for EXPORT_STAR_FORBIDDEN.
+  hint: Sample fix for EXPORT_STAR_FORBIDDEN.
+  docs: https://kerithjs.dev/docs/rules-and-errors#export_star_forbidden",
+  "FACADE_EXPORT_MISMATCH": "ERROR [FACADE_EXPORT_MISMATCH] Sample message for FACADE_EXPORT_MISMATCH.
+  hint: Sample fix for FACADE_EXPORT_MISMATCH.
+  docs: https://kerithjs.dev/docs/rules-and-errors#facade_export_mismatch",
+  "FAN_IN_HIGH": "WARN [FAN_IN_HIGH] Sample message for FAN_IN_HIGH.
+  hint: Sample fix for FAN_IN_HIGH.
+  docs: https://kerithjs.dev/docs/rules-and-errors#fan_in_high",
+  "FAN_OUT_HIGH": "WARN [FAN_OUT_HIGH] Sample message for FAN_OUT_HIGH.
+  hint: Sample fix for FAN_OUT_HIGH.
+  docs: https://kerithjs.dev/docs/rules-and-errors#fan_out_high",
+  "GLOBAL_SHARED_REEXPORT": "ERROR [GLOBAL_SHARED_REEXPORT] The index of module "<name>" reexports global shared symbols from "<specifier>".
+  hint: Do not expose global shared symbols as part of this module contract.
+  docs: https://kerithjs.dev/docs/rules-and-errors#global_shared_reexport",
+  "INDEX_BUSINESS_LOGIC": "WARN [INDEX_BUSINESS_LOGIC] Sample message for INDEX_BUSINESS_LOGIC.
+  hint: Sample fix for INDEX_BUSINESS_LOGIC.
+  docs: https://kerithjs.dev/docs/rules-and-errors#index_business_logic",
+  "INDEX_HYGIENE": "ERROR [INDEX_HYGIENE] Sample message for INDEX_HYGIENE.
+  hint: Sample fix for INDEX_HYGIENE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#index_hygiene",
+  "INVALID_ALIAS_KEY": "ERROR [INVALID_ALIAS_KEY] Sample message for INVALID_ALIAS_KEY.
+  hint: Sample fix for INVALID_ALIAS_KEY.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_alias_key",
+  "INVALID_CONFIG_VALUE": "ERROR [INVALID_CONFIG_VALUE] Sample message for INVALID_CONFIG_VALUE.
+  hint: Sample fix for INVALID_CONFIG_VALUE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_config_value",
+  "INVALID_CONTROLLER": "ERROR [INVALID_CONTROLLER] Sample message for INVALID_CONTROLLER.
+  hint: Sample fix for INVALID_CONTROLLER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_controller",
+  "INVALID_CRON_EXPRESSION": "ERROR [INVALID_CRON_EXPRESSION] Sample message for INVALID_CRON_EXPRESSION.
+  hint: Sample fix for INVALID_CRON_EXPRESSION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_cron_expression",
+  "INVALID_DECLARATION": "ERROR [INVALID_DECLARATION] Sample message for INVALID_DECLARATION.
+  hint: Sample fix for INVALID_DECLARATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_declaration",
+  "INVALID_DOMAIN_DECLARATION": "ERROR [INVALID_DOMAIN_DECLARATION] Sample message for INVALID_DOMAIN_DECLARATION.
+  hint: Sample fix for INVALID_DOMAIN_DECLARATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_domain_declaration",
+  "INVALID_ENV_CONFIG": "ERROR [INVALID_ENV_CONFIG] Sample message for INVALID_ENV_CONFIG.
+  hint: Sample fix for INVALID_ENV_CONFIG.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_env_config",
+  "INVALID_ESM_ENV": "ERROR [INVALID_ESM_ENV] Sample message for INVALID_ESM_ENV.
+  hint: Sample fix for INVALID_ESM_ENV.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_esm_env",
+  "INVALID_IDENTIFIER_NAME": "ERROR [INVALID_IDENTIFIER_NAME] Sample message for INVALID_IDENTIFIER_NAME.
+  hint: Sample fix for INVALID_IDENTIFIER_NAME.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_identifier_name",
+  "INVALID_MODULE_DECLARATION": "ERROR [INVALID_MODULE_DECLARATION] Sample message for INVALID_MODULE_DECLARATION.
+  hint: Sample fix for INVALID_MODULE_DECLARATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_module_declaration",
+  "INVALID_MODULE_IMPORT": "ERROR [INVALID_MODULE_IMPORT] Sample message for INVALID_MODULE_IMPORT.
+  hint: Sample fix for INVALID_MODULE_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_module_import",
+  "INVALID_MODULE_NAME": "ERROR [INVALID_MODULE_NAME] Sample message for INVALID_MODULE_NAME.
+  hint: Sample fix for INVALID_MODULE_NAME.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_module_name",
+  "INVALID_SUBMODULE_DECLARATION": "ERROR [INVALID_SUBMODULE_DECLARATION] Sample message for INVALID_SUBMODULE_DECLARATION.
+  hint: Sample fix for INVALID_SUBMODULE_DECLARATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#invalid_submodule_declaration",
+  "MIDDLEWARE_RESOLUTION_FAILED": "ERROR [MIDDLEWARE_RESOLUTION_FAILED] Sample message for MIDDLEWARE_RESOLUTION_FAILED.
+  hint: Sample fix for MIDDLEWARE_RESOLUTION_FAILED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#middleware_resolution_failed",
+  "MISSING_IMPORT": "ERROR [MISSING_IMPORT] Sample message for MISSING_IMPORT.
+  hint: Sample fix for MISSING_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#missing_import",
+  "MISSING_PEER_DEPENDENCY": "ERROR [MISSING_PEER_DEPENDENCY] Sample message for MISSING_PEER_DEPENDENCY.
+  hint: Sample fix for MISSING_PEER_DEPENDENCY.
+  docs: https://kerithjs.dev/docs/rules-and-errors#missing_peer_dependency",
+  "MODULE_DEPTH_EXCEEDED": "WARN [MODULE_DEPTH_EXCEEDED] Sample message for MODULE_DEPTH_EXCEEDED.
+  hint: Sample fix for MODULE_DEPTH_EXCEEDED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_depth_exceeded",
+  "MODULE_IN_SHARED": "ERROR [MODULE_IN_SHARED] Module "<name>" declares "<sharedAlias>" in shared[] but it is a Kerith module alias.
+  hint: Move the module alias from \`shared[]\` to \`imports[]\` in \`Module()\`.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_in_shared",
+  "MODULE_LOAD_TIMEOUT": "ERROR [MODULE_LOAD_TIMEOUT] Sample message for MODULE_LOAD_TIMEOUT.
+  hint: Sample fix for MODULE_LOAD_TIMEOUT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_load_timeout",
+  "MODULE_NON_LITERAL_OPTIONS": "WARN [MODULE_NON_LITERAL_OPTIONS] Sample message for MODULE_NON_LITERAL_OPTIONS.
+  hint: Sample fix for MODULE_NON_LITERAL_OPTIONS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_non_literal_options",
+  "MODULE_NOT_FOUND": "ERROR [MODULE_NOT_FOUND] Sample message for MODULE_NOT_FOUND.
+  hint: Sample fix for MODULE_NOT_FOUND.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_not_found",
+  "MODULE_SHARED_FOLDER": "ERROR [MODULE_SHARED_FOLDER] Sample message for MODULE_SHARED_FOLDER.
+  hint: Sample fix for MODULE_SHARED_FOLDER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_shared_folder",
+  "MODULE_SPACE_CONFLICT": "ERROR [MODULE_SPACE_CONFLICT] Sample message for MODULE_SPACE_CONFLICT.
+  hint: Sample fix for MODULE_SPACE_CONFLICT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_space_conflict",
+  "MODULE_TOO_LARGE": "WARN [MODULE_TOO_LARGE] Sample message for MODULE_TOO_LARGE.
+  hint: Sample fix for MODULE_TOO_LARGE.
+  docs: https://kerithjs.dev/docs/rules-and-errors#module_too_large",
+  "NITS_DELETE_CONFIRMED": "OFF [NITS_DELETE_CONFIRMED] Sample message for NITS_DELETE_CONFIRMED.
+  hint: Sample fix for NITS_DELETE_CONFIRMED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#nits_delete_confirmed",
+  "NON_STATIC_CONFIG": "WARN [NON_STATIC_CONFIG] Sample message for NON_STATIC_CONFIG.
+  hint: Sample fix for NON_STATIC_CONFIG.
+  docs: https://kerithjs.dev/docs/rules-and-errors#non_static_config",
+  "ORIGIN_NOT_FOUND": "WARN [ORIGIN_NOT_FOUND] Sample message for ORIGIN_NOT_FOUND.
+  hint: Sample fix for ORIGIN_NOT_FOUND.
+  docs: https://kerithjs.dev/docs/rules-and-errors#origin_not_found",
+  "PARENT_MODULE_NOT_FOUND": "ERROR [PARENT_MODULE_NOT_FOUND] Sample message for PARENT_MODULE_NOT_FOUND.
+  hint: Sample fix for PARENT_MODULE_NOT_FOUND.
+  docs: https://kerithjs.dev/docs/rules-and-errors#parent_module_not_found",
+  "PRELOADER_REQUIRED": "ERROR [PRELOADER_REQUIRED] Sample message for PRELOADER_REQUIRED.
+  hint: Sample fix for PRELOADER_REQUIRED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#preloader_required",
+  "PRELOADER_VERSION_MISMATCH": "ERROR [PRELOADER_VERSION_MISMATCH] Sample message for PRELOADER_VERSION_MISMATCH.
+  hint: Sample fix for PRELOADER_VERSION_MISMATCH.
+  docs: https://kerithjs.dev/docs/rules-and-errors#preloader_version_mismatch",
+  "PRIVATE_IMPORT": "WARN [PRIVATE_IMPORT] Sample message for PRIVATE_IMPORT.
+  hint: Sample fix for PRIVATE_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#private_import",
+  "REGISTRY_MISSING_CONTEXT": "ERROR [REGISTRY_MISSING_CONTEXT] Sample message for REGISTRY_MISSING_CONTEXT.
+  hint: Sample fix for REGISTRY_MISSING_CONTEXT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#registry_missing_context",
+  "RELATIVE_BOUNDARY_VIOLATION": "ERROR [RELATIVE_BOUNDARY_VIOLATION] Sample message for RELATIVE_BOUNDARY_VIOLATION.
+  hint: Sample fix for RELATIVE_BOUNDARY_VIOLATION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#relative_boundary_violation",
+  "RESERVED_NAME": "ERROR [RESERVED_NAME] Sample message for RESERVED_NAME.
+  hint: Sample fix for RESERVED_NAME.
+  docs: https://kerithjs.dev/docs/rules-and-errors#reserved_name",
+  "SELF_IMPORT": "ERROR [SELF_IMPORT] Sample message for SELF_IMPORT.
+  hint: Sample fix for SELF_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#self_import",
+  "SHARED_CONTAINS_IDENTIFIER": "ERROR [SHARED_CONTAINS_IDENTIFIER] <scopeDescription> cannot contain Kerith identifier <type>("<name>").
+  hint: Remove the identifier call from the shared directory or move the file outside shared.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_contains_identifier",
+  "SHARED_IMPORTS_BUSINESS": "ERROR [SHARED_IMPORTS_BUSINESS] <scopeLabel> imports business target <targetLabel> via "<specifier>".
+  hint: Move the shared contract into the appropriate shared directory or invert the dependency.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_imports_business",
+  "SHARED_IN_IMPORTS": "ERROR [SHARED_IN_IMPORTS] Module "<name>" declares "<importEntry>" in imports[] but it is a shared alias.
+  hint: Move the shared alias from \`imports[]\` to \`shared[]\` in \`Module()\`.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_in_imports",
+  "SHARED_MISSING_INDEX": "ERROR [SHARED_MISSING_INDEX] Global shared directory is missing an index file (index.ts, index.js, index.mts, or index.mjs).
+  hint: Create an \`index.ts\` file inside the shared/\`_shared\` directory, or remove the empty folder.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_missing_index",
+  "SHARED_NON_LITERAL_DYNAMIC_IMPORT": "WARN [SHARED_NON_LITERAL_DYNAMIC_IMPORT] <scopeLabel> uses non-literal dynamic import "import(<expression>)" which cannot be statically verified against shared boundaries.
+  hint: Use a static string literal in \`import()\` or avoid dynamic imports inside the shared directory.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_non_literal_dynamic_import",
+  "SHARED_SCOPE_VIOLATION": "ERROR [SHARED_SCOPE_VIOLATION] '<@domain>/shared' is only available within the '<domain>' domain.
+  hint: Move the shared resource to global \`@shared\` if it must be used across domains.
+  docs: https://kerithjs.dev/docs/rules-and-errors#shared_scope_violation",
+  "SUBMODULE_DIRECT_SIBLING": "WARN [SUBMODULE_DIRECT_SIBLING] Sample message for SUBMODULE_DIRECT_SIBLING.
+  hint: Sample fix for SUBMODULE_DIRECT_SIBLING.
+  docs: https://kerithjs.dev/docs/rules-and-errors#submodule_direct_sibling",
+  "SUBMODULE_DOMAIN_BYPASS": "WARN [SUBMODULE_DOMAIN_BYPASS] Sample message for SUBMODULE_DOMAIN_BYPASS.
+  hint: Sample fix for SUBMODULE_DOMAIN_BYPASS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#submodule_domain_bypass",
+  "SUBMODULE_NESTED": "ERROR [SUBMODULE_NESTED] Sample message for SUBMODULE_NESTED.
+  hint: Sample fix for SUBMODULE_NESTED.
+  docs: https://kerithjs.dev/docs/rules-and-errors#submodule_nested",
+  "SUBMODULE_OUTSIDE_FOLDER": "ERROR [SUBMODULE_OUTSIDE_FOLDER] Sample message for SUBMODULE_OUTSIDE_FOLDER.
+  hint: Sample fix for SUBMODULE_OUTSIDE_FOLDER.
+  docs: https://kerithjs.dev/docs/rules-and-errors#submodule_outside_folder",
+  "SUBMODULE_STALE_IDENTITY": "WARN [SUBMODULE_STALE_IDENTITY] Sample message for SUBMODULE_STALE_IDENTITY.
+  hint: Sample fix for SUBMODULE_STALE_IDENTITY.
+  docs: https://kerithjs.dev/docs/rules-and-errors#submodule_stale_identity",
+  "TOO_MANY_EXPORTS": "WARN [TOO_MANY_EXPORTS] Sample message for TOO_MANY_EXPORTS.
+  hint: Sample fix for TOO_MANY_EXPORTS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#too_many_exports",
+  "TOO_MANY_SUBMODULES": "WARN [TOO_MANY_SUBMODULES] Sample message for TOO_MANY_SUBMODULES.
+  hint: Sample fix for TOO_MANY_SUBMODULES.
+  docs: https://kerithjs.dev/docs/rules-and-errors#too_many_submodules",
+  "UNDECLARED_ALIAS": "WARN [UNDECLARED_ALIAS] Sample message for UNDECLARED_ALIAS.
+  hint: Sample fix for UNDECLARED_ALIAS.
+  docs: https://kerithjs.dev/docs/rules-and-errors#undeclared_alias",
+  "UNDECLARED_EXPORT": "WARN [UNDECLARED_EXPORT] Sample message for UNDECLARED_EXPORT.
+  hint: Sample fix for UNDECLARED_EXPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#undeclared_export",
+  "UNDECLARED_IMPORT": "ERROR [UNDECLARED_IMPORT] Sample message for UNDECLARED_IMPORT.
+  hint: Sample fix for UNDECLARED_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#undeclared_import",
+  "UNDECLARED_SHARED": "WARN [UNDECLARED_SHARED] Module "<name>" declares "<sharedAlias>" in shared[] but it is not a valid shared alias; only exact "@shared" is valid.
+  hint: Declare \`shared: ['@shared']\` at most once in \`Module()\`, and ensure the global shared directory exists.
+  docs: https://kerithjs.dev/docs/rules-and-errors#undeclared_shared",
+  "UNKNOWN_CONFIG_OPTION": "WARN [UNKNOWN_CONFIG_OPTION] Sample message for UNKNOWN_CONFIG_OPTION.
+  hint: Sample fix for UNKNOWN_CONFIG_OPTION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unknown_config_option",
+  "UNKNOWN_MODULE_OPTION": "WARN [UNKNOWN_MODULE_OPTION] Sample message for UNKNOWN_MODULE_OPTION.
+  hint: Sample fix for UNKNOWN_MODULE_OPTION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unknown_module_option",
+  "UNKNOWN_OPTION": "ERROR [UNKNOWN_OPTION] Sample message for UNKNOWN_OPTION.
+  hint: Sample fix for UNKNOWN_OPTION.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unknown_option",
+  "UNUSED_EXPORT": "WARN [UNUSED_EXPORT] Sample message for UNUSED_EXPORT.
+  hint: Sample fix for UNUSED_EXPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unused_export",
+  "UNUSED_IMPORT": "WARN [UNUSED_IMPORT] Sample message for UNUSED_IMPORT.
+  hint: Sample fix for UNUSED_IMPORT.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unused_import",
+  "UNUSED_SHARED": "WARN [UNUSED_SHARED] Module "<name>" declares "<sharedDecl>" in shared[] but never imports from it.
+  hint: Remove the unused alias from \`shared[]\` in \`Module()\`, or import from it.
+  docs: https://kerithjs.dev/docs/rules-and-errors#unused_shared",
+}
+`;

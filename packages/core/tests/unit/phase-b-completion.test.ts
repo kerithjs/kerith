@@ -56,7 +56,8 @@ describe('Phase B completion — locations, collector, cli-reporter, clickable p
       expect.unreachable('should have thrown');
     } catch (err: any) {
       expect(err.code).toBe('INVALID_CONFIG_VALUE');
-      expect(err.message).toBe('Found 2 validation errors.');
+      expect(err.message).toContain('Found 2 validation errors.');
+      expect(err.message).toContain('Bad timeout.');
       expect(err.details).toContain('Bad timeout.');
       expect(err.details).toContain('Boundary crossed.');
       expect(err.diagnostic?.code).toBe('INVALID_CONFIG_VALUE');
@@ -108,5 +109,34 @@ describe('Phase B completion — locations, collector, cli-reporter, clickable p
     );
     const output = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
     expect(output).toContain('src/orders/service.ts:12:5');
+  });
+
+  it('check-reporter uses the shared diagnostic formatter for violations', () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    printViolationDetails(
+      [{
+        type: ViolationType.PRIVATE_IMPORT,
+        severity: 'warn',
+        module: 'orders',
+        message: 'Module "orders" imports a private file.',
+        suggestion: 'Import through the module public index.',
+        location: { file: 'src/orders/service.ts', line: 12, column: 5 },
+      }],
+      {
+        version: '2.0.0',
+        projectName: 'demo',
+        domains: [],
+        modules: [],
+        submodules: [],
+        violations: [],
+        qualityWarnings: [],
+        nitsResult: null,
+        options: { verbose: false, strict: false },
+      },
+    );
+    const output = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(output).toContain('WARN [PRIVATE_IMPORT]');
+    expect(output).toContain('src/orders/service.ts:12:5');
+    expect(output).toContain('hint: Import through the module public index.');
   });
 });

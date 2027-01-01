@@ -129,6 +129,22 @@ export function formatDiagnostic(
     lines.push(`  ${dim}at ${loc}${reset}`);
   }
 
+  if (diag.specifier) {
+    lines.push(`  ${dim}specifier: ${diag.specifier}${reset}`);
+  }
+
+  for (const related of diag.related ?? []) {
+    const relatedLoc = formatDiagnosticLocation(
+      related.file,
+      related.line,
+      related.column,
+      cwd,
+    );
+    lines.push(
+      `  ${dim}related: ${related.message}${relatedLoc ? ` (${relatedLoc})` : ''}${reset}`,
+    );
+  }
+
   if (options.codeFrame && diag.file && diag.line !== undefined) {
     const frame = renderCodeFrame(diag.file, diag.line, diag.column, cwd);
     if (frame) {

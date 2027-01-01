@@ -212,12 +212,12 @@ describe('check-reporter', () => {
       expect(getOutput()).toContain('✗');
     });
 
-    it('verbose: module with warn violation → ⚠', () => {
+    it('verbose: module with warn violation → canonical warning diagnostic', () => {
       const mod = createMockModule('payments', 'shadow-file');
       const v: Violation = { type: 'private-import', severity: 'warn', module: 'payments', message: 'bad import', suggestion: 'fix' };
       const data = createMockData({ modules: [mod], violations: [v], options: { verbose: true, strict: false } });
       printCheckReport(data);
-      expect(getOutput()).toContain('⚠');
+      expect(getOutput()).toContain('WARN [PRIVATE_IMPORT]');
     });
 
     it('verbose: module with no id shows unknown', () => {

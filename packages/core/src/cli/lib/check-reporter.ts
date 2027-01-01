@@ -1,10 +1,10 @@
 import type { ReconciliationResult } from '../../types/nits.js';
 import type { ResolvedQualityRules } from '../../config/rules.types.js';
 import type { Violation, RelativeBoundaryViolation, StandardViolation } from './violations.js';
-import { ViolationType, isHardViolation } from './violations.js';
+import { ViolationType, isHardViolation, violationToDiagnostic } from './violations.js';
 import { type ModuleNode as ModuleGraphNode, type DomainNode, type SubModuleNode } from './graph-builder.js';
 import { buildModuleKey } from '../../core/registry.js';
-import { formatDiagnosticLocation } from '../../core/diagnostic-formatter.js';
+import { formatDiagnostic } from '../../core/diagnostic-formatter.js';
 
 /** Returns true when violation v belongs to the graph node (matches both name and domain). */
 function belongsTo(v: Violation, node: { name: string; domain?: string }): boolean {
@@ -364,47 +364,24 @@ export function printViolationDetails(violations: Violation[], data: CheckReport
     );
 
     for (const v of moduleViolations) {
-      if (v.type === ViolationType.RELATIVE_BOUNDARY_VIOLATION) {
-        const icon = isHardViolation(v) ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
-        const loc = formatDiagnosticLocation(v.file, v.line, v.column) ?? v.file;
-        console.log(`    ${icon}  ${AYU.fg}RELATIVE_BOUNDARY_VIOLATION${R}`);
-        console.log(
-          `       ${AYU.dim}${loc}  →  import from '${v.import}'${R}`,
-        );
-        console.log(`       ${AYU.dim}${v.hint}${R}`);
-        continue;
-      }
+      const formattedDiagnostic = formatDiagnostic(violationToDiagnostic(v), { codeFrame: true });
+      console.log(formattedDiagnostic.split('\n').map((line) => `    ${line}`).join('\n'));
 
       if (v.type === ViolationType.FAN_OUT_HIGH && data.coupling) {
         const imports = data.modules.find(m => belongsTo(v, m))?.declaredImports ?? [];
-        console.log(`    ${AYU.orange}⚠${R}  ${AYU.fg}${v.message}${R}`);
         console.log(`       ${AYU.dim}Imported modules: ${imports.join(', ')}${R}`);
-        console.log(`       ${AYU.dim}Suggestion: ${v.suggestion}${R}`);
         continue;
       }
 
       if (v.type === ViolationType.FAN_IN_HIGH && data.coupling) {
         const vKey = buildModuleKey(v.module, (v as any).domain as string | undefined);
         const consumers = data.coupling.fanInMap.get(vKey) ?? [];
-        console.log(`    ${AYU.orange}⚠${R}  ${AYU.fg}${v.message}${R}`);
         console.log(`       ${AYU.dim}Consumed by: ${consumers.join(', ')}${R}`);
-        console.log(`       ${AYU.dim}Suggestion: ${v.suggestion}${R}`);
         continue;
       }
 
-      const isError = isHardViolation(v);
-      const icon = isError ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
-      
-      console.log(`    ${icon}  ${AYU.fg}${v.message}${R}`);
-      
       if (v.type === ViolationType.CIRCULAR_DEPENDENCY && v.cycle) {
         console.log(`       ${AYU.dim}${v.cycle.join(' → ')}${R}`);
-        console.log(`       ${AYU.dim}${v.suggestion}${R}`);
-      } else if (v.location) {
-        const loc = formatDiagnosticLocation(v.location.file, v.location.line, v.location.column) ?? v.location.file;
-        console.log(`       ${AYU.dim}${loc}  →  ${v.suggestion}${R}`);
-      } else {
-        console.log(`       ${AYU.dim}${v.suggestion}${R}`);
       }
     }
     blank();

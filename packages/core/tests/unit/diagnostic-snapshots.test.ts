@@ -4,10 +4,11 @@ import { RULE_METADATA } from '../../src/core/rule-metadata.js';
 import { createDiagnostic } from '../../src/core/diagnostic.js';
 import { formatDiagnostic } from '../../src/core/diagnostic-formatter.js';
 
-describe('Phase B — rendered diagnostic contract for every severity code', () => {
+describe('Phase B — rendered diagnostic snapshots for every severity code', () => {
   const allCodes = (Object.keys(SEVERITY_TABLE) as SeverityCode[]).sort();
 
-  it('renders a canonical diagnostic string for every code in SEVERITY_TABLE', () => {
+  it('snapshots the canonical diagnostic output for every code in SEVERITY_TABLE', () => {
+    const renderedByCode: Record<string, string> = {};
     for (const code of allCodes) {
       const meta = RULE_METADATA[code];
       const diag = createDiagnostic({
@@ -21,6 +22,9 @@ describe('Phase B — rendered diagnostic contract for every severity code', () 
       expect(rendered, `${code} docsUrl`).toContain(`#${code.toLowerCase()}`);
       expect(rendered, `${code} hint`).toContain('hint:');
       expect(rendered).toMatch(/^(ERROR|WARN|OFF) \[/);
+      renderedByCode[code] = rendered;
     }
+
+    expect(renderedByCode).toMatchSnapshot();
   });
 });

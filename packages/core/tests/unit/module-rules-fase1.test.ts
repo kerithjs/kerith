@@ -64,6 +64,38 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     expect(warnSpy.mock.calls[0][1]).toContain('unknownFlag');
   });
 
+  it('collects all runtime validation errors before aborting bootstrap', async () => {
+    const root = makeTmpDir();
+    const moduleDir = path.join(root, 'orders');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    const registry = createRegistry();
+    registry.registerModule(
+      'orders',
+      { imports: ['missing-users', 'missing-billing'] },
+      moduleDir,
+      path.join(moduleDir, 'index.ts'),
+      'id_orders',
+    );
+
+    const ctx = {
+      cwd: root,
+      config: { strict: false, origin: 'src', resolvedAliases: new Map() },
+      registry,
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      allModules: registry.getAllModules(),
+      allProjectFiles: [],
+    } as any;
+    const error = await runValidations(ctx).catch((err: unknown) => err);
+    expect(error).toMatchObject({
+      code: 'MISSING_IMPORT',
+      message: expect.stringContaining('Found 2 validation errors.'),
+      details: expect.stringContaining('missing-users'),
+    });
+    expect(error).toMatchObject({
+      details: expect.stringContaining('missing-billing'),
+    });
+  });
+
   it('R051 & AIE-074: throws DUPLICATE_MODULE_IMPORT when imports[] has duplicate entries', async () => {
     await expect(
       runModuleIndex('users', "Module('users', { imports: ['auth', 'auth'] });"),

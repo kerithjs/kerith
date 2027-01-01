@@ -52,7 +52,9 @@ export class DiagnosticCollector {
 
     throw new KerithError(
       first.code as KerithErrorCode,
-      errs.length === 1 ? first.message : `Found ${errs.length} validation errors.`,
+      errs.length === 1
+        ? first.message
+        : `Found ${errs.length} validation errors. ${first.message}`,
       summary,
       { diagnostic: first },
     );

@@ -18,8 +18,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import fg from "fast-glob";
-import { KerithError, type KerithErrorCode } from "../../core/errors.js";
+import type { KerithErrorCode } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
+import { createDiagnostic } from "../../core/diagnostic.js";
+import { DiagnosticCollector } from "../../core/diagnostic-collector.js";
 import {
   extractModuleImportsAsync,
   extractRelativeCrossModuleImports,
@@ -65,6 +67,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   );
 
   const isStrict = Boolean(config.strict);
+  const diagnostics = new DiagnosticCollector();
   const reportBySeverity = (
     code: KerithErrorCode,
     message: string,
@@ -72,7 +75,12 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   ): void => {
     const sev = getRuntimeSeverity(code, isStrict);
     if (sev === 'error') {
-      throw new KerithError(code, message, details);
+      diagnostics.add(createDiagnostic({
+        code,
+        context: isStrict ? 'strict' : 'normal',
+        message,
+        hint: details,
+      }));
     } else if (sev === 'warn') {
       log.warn(message, { _module: "bootstrap", code, details });
     }
@@ -746,6 +754,7 @@ export async function runValidations(ctx: BootstrapContext): Promise<void> {
   }
 
   // Mutate context
+  diagnostics.throwIfErrors({ cwd: ctx.cwd });
   ctx.modulePathMap = modulePathMap;
   ctx.sortedModulePaths = sortedModulePaths;
 }
