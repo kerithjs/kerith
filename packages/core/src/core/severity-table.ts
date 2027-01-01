@@ -167,12 +167,12 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   ALIAS_CONFLICT:                 { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
   CONFLICTING_ALIAS_NAME:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   UNDECLARED_EXPORT:              { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn'  },
-  MODULE_NON_LITERAL_OPTIONS:     { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'off' },
-  EXPORT_DEFAULT_FORBIDDEN:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'off' },
-  INDEX_BUSINESS_LOGIC:           { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'off' },
+  MODULE_NON_LITERAL_OPTIONS:     { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  EXPORT_DEFAULT_FORBIDDEN:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  INDEX_BUSINESS_LOGIC:           { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
   CROSS_MODULE_REEXPORT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   GLOBAL_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  EXPORT_STAR_FORBIDDEN:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'off' },
+  EXPORT_STAR_FORBIDDEN:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   DOMAIN_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
@@ -210,6 +210,7 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'module-space-conflict': 'MODULE_SPACE_CONFLICT',
   'module-in-shared': 'MODULE_IN_SHARED',
   'shared-in-imports': 'SHARED_IN_IMPORTS',
+  'shared-contains-identifier': 'SHARED_CONTAINS_IDENTIFIER',
   'undeclared-shared': 'UNDECLARED_SHARED',
   'unused-shared': 'UNUSED_SHARED',
   'shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
@@ -254,6 +255,10 @@ export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-shared-imports-business': 'SHARED_IMPORTS_BUSINESS',
   'kerith/no-deep-imports': 'DEEP_IMPORT',
   'kerith/no-index-hygiene': 'INDEX_HYGIENE',
+  'kerith/no-module-non-literal-options': 'MODULE_NON_LITERAL_OPTIONS',
+  'kerith/no-export-default': 'EXPORT_DEFAULT_FORBIDDEN',
+  'kerith/no-export-star': 'EXPORT_STAR_FORBIDDEN',
+  'kerith/no-index-business-logic': 'INDEX_BUSINESS_LOGIC',
 };
 
 /** Returns the tier (`'invariant' | 'policy'`) for a severity code. */

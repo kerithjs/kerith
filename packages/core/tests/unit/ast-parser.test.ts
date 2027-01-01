@@ -111,7 +111,7 @@ describe('ast-parser tests', () => {
       Module('payments');
     `, async (filePath) => {
       const res = await extractTopLevelIdentifier(filePath);
-      expect(res).toEqual({ type: 'Domain', name: 'billing', options: {} });
+      expect(res).toEqual({ type: 'Domain', name: 'billing', options: {}, line: 3, column: 7 });
     });
   });
 

@@ -90,10 +90,10 @@ describe('T0.3 — severity-table', () => {
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
     expect(getLintSeverity('kerith/no-deep-imports')).toBe('warn');
     expect(getLintSeverity('kerith/unknown-rule')).toBe('off');
-    expect(getLintSeverity('MODULE_NON_LITERAL_OPTIONS')).toBe('off');
-    expect(getLintSeverity('EXPORT_DEFAULT_FORBIDDEN')).toBe('off');
-    expect(getLintSeverity('EXPORT_STAR_FORBIDDEN')).toBe('off');
-    expect(getLintSeverity('INDEX_BUSINESS_LOGIC')).toBe('off');
+    expect(getLintSeverity('MODULE_NON_LITERAL_OPTIONS')).toBe('warn');
+    expect(getLintSeverity('EXPORT_DEFAULT_FORBIDDEN')).toBe('error');
+    expect(getLintSeverity('EXPORT_STAR_FORBIDDEN')).toBe('error');
+    expect(getLintSeverity('INDEX_BUSINESS_LOGIC')).toBe('warn');
 
     for (const ruleName of Object.keys(ESLINT_RULE_TO_SEVERITY_CODE)) {
       expect(getLintSeverity(ruleName)).not.toBe('off');

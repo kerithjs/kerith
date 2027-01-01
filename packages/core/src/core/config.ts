@@ -44,9 +44,9 @@ export function normalizePrefix(prefix?: string): string {
 }
 
 export const loadConfig = async (
-  options: { logger?: LogHandler } = {}
+  options: { logger?: LogHandler; cwd?: string } = {}
 ): Promise<BootConfig> => {
-  const cwd = process.cwd();
+  const cwd = options.cwd ?? process.cwd();
   
   const fileConfig = await loadKerithConfig(cwd, options.logger ?? defaultLogHandler);
 

@@ -95,10 +95,12 @@ export const RULE_METADATA: Record<SeverityCode, RuleMetadata> = {
   SHARED_CONTAINS_IDENTIFIER: {
     family: 'shared',
     ruleId: 'SHG-039 / DOM-066',
-    emittedIn: 'runtime',
+    emittedIn: 'both',
     message: '<scopeDescription> cannot contain Kerith identifier <type>("<name>").',
     cause: 'A global shared directory or a domain `_shared` directory contains a Kerith identifier such as `Module()`, `Domain()`, or `SubModule()`.',
     fix: 'Remove the identifier call from the shared directory or move the file outside shared.',
+    badExample: `// src/shared/orders.ts\nModule('orders');`,
+    goodExample: `// src/modules/orders/index.ts\nModule('orders');`,
     verified: false,
   },
   SHARED_MISSING_INDEX: {

@@ -142,9 +142,6 @@ export const noIndexHygiene: Rule.RuleModule = {
       recommended: true,
     },
     messages: {
-      nonLiteralOptions: 'Module() option "{{key}}" must be a literal array of text values.',
-      defaultForbidden: 'export default is forbidden in a module index.',
-      starForbidden: 'export * is forbidden in a module index.',
       crossModuleReexport: 'A module index cannot reexport symbols from another module via "{{specifier}}".',
       globalSharedReexport: 'A module index cannot reexport global shared symbols via "{{specifier}}".',
       domainSharedReexport: 'A module index cannot reexport domain shared symbols via "{{specifier}}".',
@@ -160,12 +157,6 @@ export const noIndexHygiene: Rule.RuleModule = {
     let isDomainDeclaration = false;
     let hasInvalidExports = false;
     let contractLine = 1;
-
-    function getName(node: any): string | null {
-      if (typeof node?.name === 'string') return node.name;
-      if (typeof node?.value === 'string') return node.value;
-      return null;
-    }
 
     function addBindingNames(node: any): void {
       if (node?.type === 'Identifier' && typeof node.name === 'string') {
@@ -204,6 +195,12 @@ export const noIndexHygiene: Rule.RuleModule = {
       return {};
     }
 
+    function getName(node: any): string | null {
+      if (typeof node?.name === 'string') return node.name;
+      if (typeof node?.value === 'string') return node.value;
+      return null;
+    }
+
     return {
       Program(node: any) {
         isDomainDeclaration = (node.body ?? []).some((stmt: any) =>
@@ -237,7 +234,6 @@ export const noIndexHygiene: Rule.RuleModule = {
           if (!key || !allowedKeys.includes(key)) continue;
 
           if (prop.value?.type !== 'ArrayExpression') {
-            context.report({ node: prop, messageId: 'nonLiteralOptions', data: { key } });
             if (key === 'exports') hasInvalidExports = true;
             continue;
           }
@@ -246,7 +242,6 @@ export const noIndexHygiene: Rule.RuleModule = {
             !element || element.type !== 'Literal' || typeof element.value !== 'string'
           );
           if (invalidElements) {
-            context.report({ node: prop, messageId: 'nonLiteralOptions', data: { key } });
             if (key === 'exports') hasInvalidExports = true;
           }
           if (key === 'exports' && !invalidElements) {
@@ -254,25 +249,11 @@ export const noIndexHygiene: Rule.RuleModule = {
           }
         }
       },
-      ExportDefaultDeclaration(node: any) {
-        actualExports.add('default');
-        context.report({ node, messageId: 'defaultForbidden' });
-      },
-      ExportAllDeclaration(node: any) {
-        const exported = getName(node.exported);
-        if (exported) actualExports.add(exported);
-        context.report({ node, messageId: 'starForbidden' });
-      },
       ExportNamedDeclaration(node: any) {
         addDeclarationNames(node);
         for (const specifier of node.specifiers ?? []) {
           const exported = getName(specifier.exported);
-          if (exported) actualExports.add(exported);
-        }
-        if (node.specifiers?.some((specifier: any) =>
-          specifier.exported?.name === 'default'
-        )) {
-          context.report({ node, messageId: 'defaultForbidden' });
+          if (exported && exported !== 'default') actualExports.add(exported);
         }
         if (!node.source) return;
         const specifier = String(node.source.value ?? '');

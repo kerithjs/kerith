@@ -31,6 +31,7 @@ export const ViolationType = {
   MODULE_SPACE_CONFLICT: 'module-space-conflict',
   MODULE_IN_SHARED: 'module-in-shared',
   SHARED_IN_IMPORTS: 'shared-in-imports',
+  SHARED_CONTAINS_IDENTIFIER: 'shared-contains-identifier',
   UNDECLARED_SHARED: 'undeclared-shared',
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',

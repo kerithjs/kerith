@@ -11,7 +11,7 @@ import {
   type ImportFound,
 } from './import-scanner.js';
 import type { KerithConfig } from '../../config/kerith-config.types.js';
-import { scanFromConfig } from '../../bootstrap/scanner.js';
+import { scanFromConfig, type ScanResult } from '../../bootstrap/scanner.js';
 
 export interface BaseNode {
   name: string;
@@ -52,8 +52,12 @@ export interface ModuleGraph {
   submodules: SubModuleNode[];
 }
 
-export async function buildModuleGraph(config: KerithConfig, cwd: string): Promise<ModuleGraph> {
-  const scanResult = await scanFromConfig(config, cwd);
+export async function buildModuleGraph(
+  config: KerithConfig,
+  cwd: string,
+  existingScanResult?: ScanResult,
+): Promise<ModuleGraph> {
+  const scanResult = existingScanResult ?? await scanFromConfig(config, cwd);
   const moduleNames = scanResult.modules.map(m => m.name);
   const domainNames = scanResult.domains.map(d => d.name);
   const activeAliases = buildActiveAliasesFromConfig(config, moduleNames, domainNames);

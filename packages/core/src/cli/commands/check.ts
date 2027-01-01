@@ -158,7 +158,15 @@ export function checkCommand(): Command {
             }
         }
         
-        const graph = await buildModuleGraph(config, cwd);
+        const scanResult = await scanFromConfig(
+          { ...config, strict: false },
+          cwd,
+          undefined,
+          undefined,
+          config.severityOverrides,
+          { collectSharedIdentifierFindings: true },
+        );
+        const graph = await buildModuleGraph(config, cwd, scanResult);
         
         // Load domain IDs from their registries
         for (const domain of graph.domains) {
@@ -273,18 +281,25 @@ export function checkCommand(): Command {
 
         // Build registry for shared checking
         const registry = createRegistry();
-        const scanResult = await scanFromConfig(
-          { ...config, strict: false },
-          cwd,
-          undefined,
-          undefined,
-          config.severityOverrides,
-        );
         registryContext.run(registry, () => {
           registerEntitiesFromScan(registry, scanResult);
         });
 
         let systemViolations = detectViolations(graph, cwd, config.aliases);
+        for (const finding of scanResult.sharedIdentifierFindings ?? []) {
+          systemViolations.push({
+            type: ViolationType.SHARED_CONTAINS_IDENTIFIER,
+            severity: getCheckSeverity(ViolationType.SHARED_CONTAINS_IDENTIFIER),
+            module: finding.scope,
+            message: `${finding.scope} cannot contain Kerith identifier ${finding.type}("${finding.name}").`,
+            suggestion: `Remove ${finding.type}() from the shared directory or move the file outside shared.`,
+            location: {
+              file: path.relative(cwd, finding.file).replace(/\\/g, '/'),
+              line: finding.line ?? 1,
+              column: finding.column,
+            },
+          });
+        }
 
         const globalSharedDirHint = config.origin
           ? path.resolve(cwd, config.origin, 'shared')

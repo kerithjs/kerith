@@ -40,6 +40,8 @@ export interface TopLevelIdentifier {
   type: KerithTopLevelIdentifierType;
   name: string;
   options: Record<string, unknown>;
+  line?: number;
+  column?: number;
 }
 
 export interface SourceLocationEntry {
@@ -623,6 +625,8 @@ export async function extractTopLevelIdentifier(
           type: calleeName as KerithTopLevelIdentifierType,
           name: nameArg.value,
           options,
+          line: node.loc?.start.line,
+          column: node.loc?.start.column === undefined ? undefined : node.loc.start.column + 1,
         };
       },
     });
@@ -643,6 +647,7 @@ export async function extractTopLevelIdentifier(
             type: first.type as KerithTopLevelIdentifierType,
             name: first.name,
             options: first.options,
+            line: first.line,
           };
           if (process.env.DEBUG || process.argv.includes('--verbose')) {
             console.log(`[kerith check] INFO: Used TypeScript parser fallback for ${filePath}`);

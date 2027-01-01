@@ -25,7 +25,7 @@ Policy overrides are configured as `rules.<CODE>: "off" | "warn" | "error"` in `
 | `DOMAIN_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | none |
 | `GLOBAL_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | none |
 | `MODULE_IN_SHARED` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | none |
-| `SHARED_CONTAINS_IDENTIFIER` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | runtime | SHG-039 / DOM-066 |
+| `SHARED_CONTAINS_IDENTIFIER` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | both | SHG-039 / DOM-066 |
 | `SHARED_IMPORTS_BUSINESS` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | R285 / R305 |
 | `SHARED_IN_IMPORTS` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | none |
 | `SHARED_MISSING_INDEX` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | SHG-018b / DOM-074 |
@@ -72,11 +72,25 @@ Module('orders', { imports: ['users'] });
 
 ### `SHARED_CONTAINS_IDENTIFIER`
 
-- **Emitted in:** runtime
+- **Emitted in:** both
 - **Rule ID:** SHG-039 / DOM-066
 - **Message:** <scopeDescription> cannot contain Kerith identifier <type>("<name>").
 - **Cause:** A global shared directory or a domain `_shared` directory contains a Kerith identifier such as `Module()`, `Domain()`, or `SubModule()`.
 - **Fix:** Remove the identifier call from the shared directory or move the file outside shared.
+
+**Invalid:**
+
+```ts
+// src/shared/orders.ts
+Module('orders');
+```
+
+**Valid:**
+
+```ts
+// src/modules/orders/index.ts
+Module('orders');
+```
 
 ### `SHARED_IMPORTS_BUSINESS`
 
@@ -197,9 +211,9 @@ Module('orders', { shared: [] });
 | `DOMAIN_BOUNDARY_VIOLATION` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `DOMAIN_IN_IMPORTS` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `DOMAIN_MISSING_FACADE` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
-| `EXPORT_DEFAULT_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
+| `EXPORT_DEFAULT_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `EXPORT_MISMATCH` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
-| `EXPORT_STAR_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
+| `EXPORT_STAR_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `FACADE_EXPORT_MISMATCH` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `MISSING_IMPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `MODULE_SPACE_CONFLICT` | `policy` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
@@ -231,7 +245,7 @@ Module('orders', { shared: [] });
 | `INVALID_MODULE_IMPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `INVALID_MODULE_NAME` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `INVALID_SUBMODULE_DECLARATION` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
-| `MODULE_NON_LITERAL_OPTIONS` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `off` | — | — |
+| `MODULE_NON_LITERAL_OPTIONS` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `warn` | — | — |
 | `MODULE_NOT_FOUND` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `MODULE_SHARED_FOLDER` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `PARENT_MODULE_NOT_FOUND` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
@@ -311,7 +325,7 @@ Module('orders', { shared: [] });
 | `EMPTY_MODULE` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
 | `FAN_IN_HIGH` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
 | `FAN_OUT_HIGH` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
-| `INDEX_BUSINESS_LOGIC` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `off` | — | — |
+| `INDEX_BUSINESS_LOGIC` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `warn` | — | — |
 | `INDEX_HYGIENE` | `policy` | `off` | `off` | `error` | `error` | `off` | `error` | — | — |
 | `MODULE_DEPTH_EXCEEDED` | `policy` | `off` | `off` | `warn` | `error` | `off` | `warn` | — | — |
 | `MODULE_TOO_LARGE` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
