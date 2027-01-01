@@ -74,6 +74,7 @@ export type CheckOnlySeverityCode =
   | 'SHARED_NON_LITERAL_DYNAMIC_IMPORT';
 
 export type SeverityCode = KerithErrorCode | CheckOnlySeverityCode;
+export type SeverityOverrides = Partial<Record<SeverityCode, SeverityLevel>>;
 
 /**
  * Single source of truth for rule/error severities across:
@@ -166,12 +167,12 @@ export const SEVERITY_TABLE: Record<SeverityCode, SeverityRule> = {
   ALIAS_CONFLICT:                 { tier: 'policy',    normal: 'warn',  strict: 'error', check: 'error' },
   CONFLICTING_ALIAS_NAME:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error' },
   UNDECLARED_EXPORT:              { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn'  },
-  MODULE_NON_LITERAL_OPTIONS:     { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
-  EXPORT_DEFAULT_FORBIDDEN:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  INDEX_BUSINESS_LOGIC:           { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'warn' },
+  MODULE_NON_LITERAL_OPTIONS:     { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'off' },
+  EXPORT_DEFAULT_FORBIDDEN:       { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'off' },
+  INDEX_BUSINESS_LOGIC:           { tier: 'policy',    normal: 'off',   strict: 'warn',  check: 'warn',  lint: 'off' },
   CROSS_MODULE_REEXPORT:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
   GLOBAL_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
-  EXPORT_STAR_FORBIDDEN:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
+  EXPORT_STAR_FORBIDDEN:          { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'off' },
   DOMAIN_SHARED_REEXPORT:         { tier: 'invariant', normal: 'error', strict: 'error', check: 'error', lint: 'error' },
 
   // ─── Check / Lint rules ────────────────────────────────────────────────────
@@ -207,6 +208,8 @@ export const VIOLATION_TO_SEVERITY_CODE: Record<ViolationType, SeverityCode> = {
   'submodule-direct-sibling': 'SUBMODULE_DIRECT_SIBLING',
   'submodule-domain-bypass': 'SUBMODULE_DOMAIN_BYPASS',
   'module-space-conflict': 'MODULE_SPACE_CONFLICT',
+  'module-in-shared': 'MODULE_IN_SHARED',
+  'shared-in-imports': 'SHARED_IN_IMPORTS',
   'undeclared-shared': 'UNDECLARED_SHARED',
   'unused-shared': 'UNUSED_SHARED',
   'shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
@@ -250,10 +253,6 @@ export const ESLINT_RULE_TO_SEVERITY_CODE: Record<string, SeverityCode> = {
   'kerith/no-shared-scope-violation': 'SHARED_SCOPE_VIOLATION',
   'kerith/no-shared-imports-business': 'SHARED_IMPORTS_BUSINESS',
   'kerith/no-deep-imports': 'DEEP_IMPORT',
-  'kerith/no-module-non-literal-options': 'MODULE_NON_LITERAL_OPTIONS',
-  'kerith/no-export-default': 'EXPORT_DEFAULT_FORBIDDEN',
-  'kerith/no-export-star': 'EXPORT_STAR_FORBIDDEN',
-  'kerith/no-index-business-logic': 'INDEX_BUSINESS_LOGIC',
   'kerith/no-index-hygiene': 'INDEX_HYGIENE',
 };
 
@@ -268,25 +267,19 @@ export function isInvariant(code: SeverityCode): boolean {
 }
 
 /**
- * Resolves the effective severity for a rule, optionally applying a user config override.
- * Invariant rules ignore any override that would disable (`'off'`) or downgrade them.
+ * Resolves the effective severity for a rule, applying overrides only to policy rules.
  */
 export function resolveRuleSeverity(
   code: SeverityCode,
   context: SeverityContext,
   override?: SeverityLevel,
 ): SeverityLevel {
-  const base = getSeverity(code, context);
-  if (override === undefined) return base;
-  if (isInvariant(code)) {
-    const rank: Record<SeverityLevel, number> = { off: 0, warn: 1, error: 2 };
-    return rank[override] > rank[base] ? override : base;
-  }
+  const base = getContextSeverity(code, context);
+  if (override === undefined || getTier(code) !== 'policy') return base;
   return override;
 }
 
-/** Returns the configured severity level for a code in the given context. */
-export function getSeverity(code: SeverityCode, context: SeverityContext): SeverityLevel {
+function getContextSeverity(code: SeverityCode, context: SeverityContext): SeverityLevel {
   const rule = SEVERITY_TABLE[code];
   if (context === 'lint') {
     return rule.lint ?? 'off';
@@ -300,32 +293,50 @@ export function getSeverity(code: SeverityCode, context: SeverityContext): Sever
   return rule[context];
 }
 
+/** Returns the configured severity level for a code in the given context. */
+export function getSeverity(
+  code: SeverityCode,
+  context: SeverityContext,
+  overrides?: SeverityOverrides,
+): SeverityLevel {
+  return resolveRuleSeverity(code, context, overrides?.[code]);
+}
+
 /** Returns the runtime severity (`'error' | 'warn' | 'off'`) for a code given `strict` mode. */
 export function getRuntimeSeverity(
   code: KerithErrorCode | 'UNDECLARED_EXPORT' | 'SUBMODULE_DIRECT_SIBLING',
   strict: boolean,
+  overrides?: SeverityOverrides,
 ): SeverityLevel {
-  return getSeverity(code, strict ? 'strict' : 'normal');
+  return getSeverity(code, strict ? 'strict' : 'normal', overrides);
 }
 
 /** Returns the build-time severity (`'error' | 'warn' | 'off'`) for a code. */
-export function getBuildSeverity(code: SeverityCode): SeverityLevel {
-  return getSeverity(code, 'build');
+export function getBuildSeverity(code: SeverityCode, overrides?: SeverityOverrides): SeverityLevel {
+  return getSeverity(code, 'build', overrides);
 }
 
 /** Returns `true` when the violation type is enabled in `kerith check`. */
-export function isCheckEnabled(violationType: ViolationType, strict = false): boolean {
+export function isCheckEnabled(
+  violationType: ViolationType,
+  strict = false,
+  overrides?: SeverityOverrides,
+): boolean {
   const code = VIOLATION_TO_SEVERITY_CODE[violationType];
-  return getSeverity(code, strict ? 'checkStrict' : 'check') !== 'off';
+  return getSeverity(code, strict ? 'checkStrict' : 'check', overrides) !== 'off';
 }
 
 /**
  * Returns the `kerith check` violation severity (`'error' | 'warn'`) for a `ViolationType`.
  * Throws if the rule is `'off'` in the check context instead of silently coercing it to `'warn'`.
  */
-export function getCheckSeverity(violationType: ViolationType, strict = false): 'error' | 'warn' {
+export function getCheckSeverity(
+  violationType: ViolationType,
+  strict = false,
+  overrides?: SeverityOverrides,
+): 'error' | 'warn' {
   const code = VIOLATION_TO_SEVERITY_CODE[violationType];
-  const level = getSeverity(code, strict ? 'checkStrict' : 'check');
+  const level = getSeverity(code, strict ? 'checkStrict' : 'check', overrides);
   if (level === 'off') {
     throw new Error(
       `[kerith] Cannot emit check violation "${violationType}" (${code}) because its severity is "off". ` +
@@ -336,10 +347,10 @@ export function getCheckSeverity(violationType: ViolationType, strict = false): 
 }
 
 /** Returns the `@kerith/eslint-plugin` severity for an ESLint rule name or `SeverityCode`. */
-export function getLintSeverity(ruleNameOrCode: string): SeverityLevel {
+export function getLintSeverity(ruleNameOrCode: string, overrides?: SeverityOverrides): SeverityLevel {
   const code =
     ESLINT_RULE_TO_SEVERITY_CODE[ruleNameOrCode] ??
     (ruleNameOrCode as SeverityCode);
-  const rule = SEVERITY_TABLE[code];
-  return rule?.lint ?? 'off';
+  if (!SEVERITY_TABLE[code]) return 'off';
+  return getSeverity(code, 'lint', overrides);
 }

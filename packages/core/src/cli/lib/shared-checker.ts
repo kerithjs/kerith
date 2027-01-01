@@ -154,7 +154,16 @@ export async function checkSharedAccess(
     // R267 / R269 / R270: Validate shared[] declarations (only exact '@shared', once)
     let seenGlobalShared = false;
     for (const sharedDecl of moduleShared) {
-      if (sharedDecl !== '@shared') {
+      if (registry.hasModule(sharedDecl, mod.domain)) {
+        violations.push({
+          type: ViolationType.MODULE_IN_SHARED,
+          severity: getCheckSeverity(ViolationType.MODULE_IN_SHARED),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares "${sharedDecl}" in shared[] but it is a Kerith module alias.`,
+          suggestion: `Move "${sharedDecl}" from shared[] to imports[] in Module("${mod.name}").`,
+        });
+      } else if (sharedDecl !== '@shared') {
         violations.push({
           type: ViolationType.UNDECLARED_SHARED,
           severity: getCheckSeverity(ViolationType.UNDECLARED_SHARED),
@@ -178,6 +187,25 @@ export async function checkSharedAccess(
     }
 
     const _declaredShared = mod.declaredImports.filter(imp => imp.startsWith('@shared'));
+
+    for (const importEntry of rawModule?.imports ?? []) {
+      if (
+        importEntry === '_shared' ||
+        importEntry === '@shared' ||
+        importEntry.startsWith('@shared/') ||
+        /^@[a-z0-9-]+\/shared(?:\/.*)?$/.test(importEntry)
+      ) {
+        violations.push({
+          type: ViolationType.SHARED_IN_IMPORTS,
+          severity: getCheckSeverity(ViolationType.SHARED_IN_IMPORTS),
+          module: mod.name,
+          domain: mod.domain,
+          message: `Module "${mod.name}" declares "${importEntry}" in imports[] but it is a shared alias.`,
+          suggestion: `Move "${importEntry}" from imports[] to shared[] in Module("${mod.name}").`,
+        });
+      }
+    }
+
     const files = getModuleFiles(mod.dirPath);
 
     for (const file of files) {

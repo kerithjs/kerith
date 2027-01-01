@@ -5,8 +5,10 @@
 ## Severity scale
 
 - **`error`** — Blocking failure: aborts bootstrap or exits `kerith check` with code `1`.
-- **`warn`** — Non-blocking diagnostic: logged/reported; blocks `kerith check` only under `--strict`.
+- **`warn`** — Non-blocking diagnostic: logged/reported; blocks `kerith check` when warnings exceed `--max-warnings` (default: unlimited). `--strict` is a deprecated alias for `--max-warnings 0`.
 - **`off`** — Disabled in that context. Never allowed for `tier: invariant` rules.
+
+Policy overrides are configured as `rules.<CODE>: "off" | "warn" | "error"` in `kerith.config`; invariant and operational codes ignore overrides.
 
 > **What `lint: off` means:** Either no ESLint rule exists for that code in `@kerith/eslint-plugin` yet, or the rule is not enabled in the recommended ESLint config.
 
@@ -20,12 +22,12 @@
 
 | Code | Tier | normal | strict | check | checkStrict | build | lint | Emitted in | Rule ID |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `DOMAIN_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | check | none |
-| `GLOBAL_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | check | none |
-| `MODULE_IN_SHARED` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | runtime | none |
+| `DOMAIN_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | none |
+| `GLOBAL_SHARED_REEXPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | none |
+| `MODULE_IN_SHARED` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | none |
 | `SHARED_CONTAINS_IDENTIFIER` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | runtime | SHG-039 / DOM-066 |
 | `SHARED_IMPORTS_BUSINESS` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | R285 / R305 |
-| `SHARED_IN_IMPORTS` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | runtime | none |
+| `SHARED_IN_IMPORTS` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | none |
 | `SHARED_MISSING_INDEX` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | both | SHG-018b / DOM-074 |
 | `SHARED_NON_LITERAL_DYNAMIC_IMPORT` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | check | SHG-047 |
 | `SHARED_SCOPE_VIOLATION` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | both | SHD-023 / SHD-049 |
@@ -34,7 +36,7 @@
 
 ### `DOMAIN_SHARED_REEXPORT`
 
-- **Emitted in:** check
+- **Emitted in:** both
 - **Rule ID:** none
 - **Message:** The index of module "<name>" reexports shared symbols from its domain facade "<specifier>".
 - **Cause:** A module or submodule `index` file re-exports symbols from a domain shared alias (`@<domain>/shared`).
@@ -42,7 +44,7 @@
 
 ### `GLOBAL_SHARED_REEXPORT`
 
-- **Emitted in:** check
+- **Emitted in:** both
 - **Rule ID:** none
 - **Message:** The index of module "<name>" reexports global shared symbols from "<specifier>".
 - **Cause:** A module or submodule `index` file re-exports symbols from `@shared` (or `@shared/*`).
@@ -50,7 +52,7 @@
 
 ### `MODULE_IN_SHARED`
 
-- **Emitted in:** runtime
+- **Emitted in:** both
 - **Rule ID:** none
 - **Message:** Module "<name>" declares "<sharedAlias>" in shared[] but it is a Kerith module alias.
 - **Cause:** A Kerith module name or alias was placed in `shared[]` instead of `imports[]` in `Module()`.
@@ -86,7 +88,7 @@ Module('orders', { imports: ['users'] });
 
 ### `SHARED_IN_IMPORTS`
 
-- **Emitted in:** runtime
+- **Emitted in:** both
 - **Rule ID:** none
 - **Message:** Module "<name>" declares "<importEntry>" in imports[] but it is a shared alias.
 - **Cause:** A shared alias was placed in `imports[]` instead of `shared[]` in `Module()`.
@@ -195,9 +197,9 @@ Module('orders', { shared: [] });
 | `DOMAIN_BOUNDARY_VIOLATION` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `DOMAIN_IN_IMPORTS` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `DOMAIN_MISSING_FACADE` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
-| `EXPORT_DEFAULT_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
+| `EXPORT_DEFAULT_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `EXPORT_MISMATCH` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
-| `EXPORT_STAR_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
+| `EXPORT_STAR_FORBIDDEN` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `FACADE_EXPORT_MISMATCH` | `invariant` | `error` | `error` | `error` | `error` | `error` | `error` | — | — |
 | `MISSING_IMPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `MODULE_SPACE_CONFLICT` | `policy` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
@@ -229,7 +231,7 @@ Module('orders', { shared: [] });
 | `INVALID_MODULE_IMPORT` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `INVALID_MODULE_NAME` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `INVALID_SUBMODULE_DECLARATION` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
-| `MODULE_NON_LITERAL_OPTIONS` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `warn` | — | — |
+| `MODULE_NON_LITERAL_OPTIONS` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `off` | — | — |
 | `MODULE_NOT_FOUND` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `MODULE_SHARED_FOLDER` | `policy` | `warn` | `error` | `error` | `error` | `error` | `off` | — | — |
 | `PARENT_MODULE_NOT_FOUND` | `invariant` | `error` | `error` | `error` | `error` | `error` | `off` | — | — |
@@ -309,7 +311,7 @@ Module('orders', { shared: [] });
 | `EMPTY_MODULE` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
 | `FAN_IN_HIGH` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
 | `FAN_OUT_HIGH` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |
-| `INDEX_BUSINESS_LOGIC` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `warn` | — | — |
+| `INDEX_BUSINESS_LOGIC` | `policy` | `off` | `warn` | `warn` | `error` | `warn` | `off` | — | — |
 | `INDEX_HYGIENE` | `policy` | `off` | `off` | `error` | `error` | `off` | `error` | — | — |
 | `MODULE_DEPTH_EXCEEDED` | `policy` | `off` | `off` | `warn` | `error` | `off` | `warn` | — | — |
 | `MODULE_TOO_LARGE` | `policy` | `off` | `off` | `warn` | `error` | `off` | `off` | — | — |

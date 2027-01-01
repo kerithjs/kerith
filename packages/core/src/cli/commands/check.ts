@@ -11,7 +11,11 @@ import {
   ViolationType,
   type StandardViolation,
 } from '../lib/violations.js';
-import { getCheckSeverity } from '../../core/severity-table.js';
+import {
+  getCheckSeverity,
+  getSeverity,
+  VIOLATION_TO_SEVERITY_CODE,
+} from '../../core/severity-table.js';
 import { runQualityRules } from '../lib/rules-engine.js';
 import { printCheckReport, summarize, AYU, type CheckReportData } from '../lib/check-reporter.js';
 import { loadNitsRegistry, saveNitsRegistry, initNitsRegistry, inferProjectName, scanShadowFiles } from '../../nits/nits-store.js';
@@ -84,7 +88,8 @@ export function checkCommand(): Command {
 
   check
     .description('Analyzes the project structural integrity to detect architectural violations')
-    .option('--strict', 'Exit with code 1 if any violation is found', false)
+    .option('--strict', 'Deprecated alias for --max-warnings 0', false)
+    .option('--max-warnings <number>', 'Exit with code 1 when warnings exceed this number', (value) => Number(value))
     .option('--module <moduleName>', 'Filter analysis by a specific module')
     .option('--level <level>', 'Filter output section: domain | module | submodule | flat')
     .option('--format <format>', 'Output format: text or json', 'text')
@@ -107,8 +112,21 @@ export function checkCommand(): Command {
             `Invalid --format "${options.format}". Expected one of: text, json.`,
           );
         }
+        if (
+          options.maxWarnings !== undefined &&
+          (!Number.isInteger(options.maxWarnings) || options.maxWarnings < 0)
+        ) {
+          throw new KerithError('CLI_ERROR', `Invalid --max-warnings "${options.maxWarnings}". Expected a non-negative integer.`);
+        }
+        if (options.strict && options.maxWarnings !== undefined) {
+          throw new KerithError('CLI_ERROR', 'Use either --strict or --max-warnings, not both.');
+        }
 
         const isJson = options.format === 'json';
+        const maxWarnings = options.maxWarnings ?? (options.strict ? 0 : Number.POSITIVE_INFINITY);
+        if (options.strict) {
+          process.stderr.write('[DEPRECATED_CLI_OPTION] --strict is deprecated; use --max-warnings 0.\n');
+        }
         const logHandler = isJson
           ? (_level: string, message: string) => { process.stderr.write(`${message}\n`); }
           : defaultLogHandler;
@@ -255,7 +273,13 @@ export function checkCommand(): Command {
 
         // Build registry for shared checking
         const registry = createRegistry();
-        const scanResult = await scanFromConfig({ ...config, strict: false }, cwd);
+        const scanResult = await scanFromConfig(
+          { ...config, strict: false },
+          cwd,
+          undefined,
+          undefined,
+          config.severityOverrides,
+        );
         registryContext.run(registry, () => {
           registerEntitiesFromScan(registry, scanResult);
         });
@@ -342,17 +366,25 @@ export function checkCommand(): Command {
           }
         }
 
-        if (options.strict) {
-          for (const v of systemViolations) {
-            if (v.type === ViolationType.UNUSED_IMPORT) {
-              v.severity = getCheckSeverity(v.type, true);
-            }
-          }
-        }
+        const applyCheckSeverities = (violations: typeof systemViolations): typeof systemViolations =>
+          violations.filter((violation) => {
+            const code = VIOLATION_TO_SEVERITY_CODE[violation.type];
+            const severity = getSeverity(
+              code,
+              maxWarnings === 0 ? 'checkStrict' : 'check',
+              config.severityOverrides,
+            );
+            if (severity === 'off') return false;
+            violation.severity = severity;
+            return true;
+          });
+        systemViolations = applyCheckSeverities(systemViolations);
+        const resolvedQualityWarnings = applyCheckSeverities(qualityWarnings);
 
         const { blocked: hasBlockingViolations } = summarize(
-          [...systemViolations, ...qualityWarnings],
-          !!options.strict,
+          [...systemViolations, ...resolvedQualityWarnings],
+          maxWarnings === 0,
+          maxWarnings,
         );
 
         if (options.format === 'json') {
@@ -368,8 +400,9 @@ export function checkCommand(): Command {
             domains: graph.domains, 
             modules: nodes, 
             violations: systemViolations,
-            qualityWarnings,
+            qualityWarnings: resolvedQualityWarnings,
             rules: config.resolvedRules,
+            severityOverrides: config.severityOverrides,
             coupling: couplingJson
           }, null, 2));
           if (hasBlockingViolations) {
@@ -385,14 +418,14 @@ export function checkCommand(): Command {
           modules:     nodes,
           submodules:  graph.submodules || [],
           violations:  systemViolations,
-          qualityWarnings,
+          qualityWarnings: resolvedQualityWarnings,
           resolvedRules: config.resolvedRules,
           nitsResult,
           sharedInfo,
           coupling: { fanInMap, fanOutMap },
           options: {
             verbose:      options.verbose ?? false,
-            strict:       options.strict  ?? false,
+            strict:       maxWarnings === 0,
             moduleFilter: options.module,
             levelFilter:  options.level,
           },

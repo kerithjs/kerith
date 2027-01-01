@@ -107,6 +107,7 @@ export async function runCacheAndScan(ctx: BootstrapContext): Promise<void> {
                   log[level](message, meta);
                 },
                 Boolean(config.strict),
+                config.severityOverrides,
               )
             : null;
           const nonGlobalShared = rawCache.data!.shared.filter((s) => s.type !== "global");
@@ -127,6 +128,7 @@ export async function runCacheAndScan(ctx: BootstrapContext): Promise<void> {
               log[level](message, meta);
             },
             toRescan,
+            config.severityOverrides,
           );
 
           for (const d of toRescan) rescannedDomains.add(d);
@@ -186,6 +188,8 @@ export async function runCacheAndScan(ctx: BootstrapContext): Promise<void> {
       (level, message, meta) => {
         log[level](message, meta);
       },
+      undefined,
+      config.severityOverrides,
     );
   }
 

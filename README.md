@@ -101,6 +101,7 @@ import { defineConfig } from "@kerith/core";
 
 export default defineConfig({
   origin: "src",
+  profile: "ai", // opt in to strict runtime architecture checks
   prefix: "/api/v1",
   rules: {
     fanOutThreshold: 8, // large monolith: higher threshold
@@ -182,7 +183,7 @@ Domains are optional: modules can also live in a flat layout. See [Concepts](./d
 
 ```bash
 kerith check            # static analysis, without starting the server
-kerith check --strict   # also fail on warnings
+kerith check --max-warnings 0 # fail on any warning
 ```
 
 `kerith check` detects boundary violations, undeclared imports, shared scope violations, circular dependencies, and design quality signals. Boundary rules are also validated when the application boots.

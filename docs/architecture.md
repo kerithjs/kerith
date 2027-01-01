@@ -61,7 +61,7 @@ No package "below" ever knows about the ones above it: **`@kerith/core` never de
 | 04   | NITS identity reconciliation                                     |
 | 05   | Runtime alias activation (domains, modules, shared)              |
 | 06   | Dynamic imports                                                  |
-| 07   | Dependency validation (strict mode only)                         |
+| 07   | Dependency validation (`profile: 'ai'` runtime checks)           |
 | 08   | Controller discovery and route mounting (Express only)           |
 | 09   | Bootstrap cache write                                            |
 

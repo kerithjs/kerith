@@ -1,5 +1,6 @@
 import type { LogLevel, LogFormat, NitsConfig } from '../types/index.js';
 import type { QualityRulesConfig } from './rules.types.js';
+import type { SeverityOverrides } from '../core/severity-table.js';
 
 export interface AliasMap {
   [alias: string]: string;
@@ -14,9 +15,10 @@ export interface KerithConfig {
   origin?: string;
   /** Global route prefix. Example: '/api/v1'. Default: ''. */
   prefix?: string;
+  /** Opt-in runtime profile that upgrades policy checks to strict severities. */
+  profile?: 'ai';
   /**
-   * Enables circular dependency detection and undeclared import errors.
-   * Default: true in development, false in production.
+   * @deprecated Use `profile: 'ai'` instead. Strict runtime checks are opt-in.
    */
   strict?: boolean;
   /**
@@ -45,7 +47,7 @@ export interface KerithConfig {
    */
   requirePreloader?: boolean;
   /** Architectural and quality rules. */
-  rules?: QualityRulesConfig;
+  rules?: QualityRulesConfig & SeverityOverrides;
   /**
    * Global timeout in milliseconds for graceful shutdown (covering HTTP server
    * close, `on-shutdown` schedules, `onShutdown` hook, and alias disposal).

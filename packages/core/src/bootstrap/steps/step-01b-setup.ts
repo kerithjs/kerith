@@ -79,6 +79,7 @@ export async function runSetupPhase(ctx: BootstrapContext): Promise<void> {
     origin: config.origin ?? "(none)",
     modules: config.modules,
     prefix: config.prefix || "(none)",
+    profile: config.profile ?? "default",
     strict: config.strict,
     nodeVersion: process.version,
   });

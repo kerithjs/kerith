@@ -45,7 +45,7 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
 
   // 6a — Domains in parallel (DOM-061: validate every registered domain has an index facade)
   const DOMAIN_INDEX_CANDIDATES = ["index.ts", "index.js", "index.mts", "index.mjs"] as const;
-  if (getRuntimeSeverity("DOMAIN_MISSING_FACADE", Boolean(config.strict)) !== 'off') {
+  if (getRuntimeSeverity("DOMAIN_MISSING_FACADE", Boolean(config.strict), config.severityOverrides) !== 'off') {
     for (const registeredDomain of registry.getAllDomains()) {
       const hasFacadeIndex = DOMAIN_INDEX_CANDIDATES.some((file) =>
         fs.existsSync(path.join(registeredDomain.path, file)),
@@ -61,7 +61,7 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
   }
 
   const domainLogGate = new BootLogGate(config.logLevel);
-  const facadeExportSev = getRuntimeSeverity("FACADE_EXPORT_MISMATCH", Boolean(config.strict));
+  const facadeExportSev = getRuntimeSeverity("FACADE_EXPORT_MISMATCH", Boolean(config.strict), config.severityOverrides);
   await Promise.all(
     scanResult.domains.map(async (domain) => {
       const importedDomain = await importIndexEntry(domain.indexPath, config.rules.moduleLoadTimeout);
@@ -174,7 +174,7 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
     const actualAndTypeExports = new Set([...actualExports, ...staticTypeExports]);
     const declaredExports = registeredMod.exports || [];
 
-    const exportMismatchSev = getRuntimeSeverity("EXPORT_MISMATCH", Boolean(config.strict));
+    const exportMismatchSev = getRuntimeSeverity("EXPORT_MISMATCH", Boolean(config.strict), config.severityOverrides);
     for (const declared of declaredExports) {
       if (!actualAndTypeExports.has(declared)) {
         if (exportMismatchSev === 'error') {
@@ -192,7 +192,7 @@ export async function runDynamicImports(ctx: BootstrapContext): Promise<void> {
       }
     }
 
-    const undeclaredExportSev = getRuntimeSeverity("UNDECLARED_EXPORT", Boolean(config.strict));
+    const undeclaredExportSev = getRuntimeSeverity("UNDECLARED_EXPORT", Boolean(config.strict), config.severityOverrides);
     if (undeclaredExportSev !== 'off') {
       for (const actual of actualExports) {
         if (!declaredExports.includes(actual)) {

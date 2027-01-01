@@ -5,7 +5,8 @@ import {
   printViolationDetails,
   printIdentitySection,
   printSummary,
-  printCheckReport
+  printCheckReport,
+  summarize,
 } from '../../src/cli/lib/check-reporter.js';
 import type { ModuleNode } from '../../src/cli/lib/graph-builder.js';
 import type { Violation } from '../../src/cli/lib/violations.js';
@@ -63,6 +64,19 @@ describe('check-reporter', () => {
       ...overrides,
     };
   }
+
+  it('summarize blocks only when warning count exceeds maxWarnings', () => {
+    const warning: Violation = {
+      type: 'private-import',
+      severity: 'warn',
+      module: 'orders',
+      message: 'Private import.',
+      suggestion: 'Use the public entrypoint.',
+    };
+    expect(summarize([warning], false, 1).blocked).toBe(false);
+    expect(summarize([warning], false, 0).blocked).toBe(true);
+    expect(summarize([warning], true).blocked).toBe(true);
+  });
 
   describe('printHeader()', () => {
     it('Output contains the version passed as argument and project name', () => {

@@ -38,13 +38,17 @@ export interface CheckSummary {
   blocked: boolean;
 }
 
-export function summarize(all: Violation[], strict: boolean): CheckSummary {
+export function summarize(
+  all: Violation[],
+  strict: boolean,
+  maxWarnings = strict ? 0 : Number.POSITIVE_INFINITY,
+): CheckSummary {
   const errors = all.filter(isHardViolation).length;
   const warnings = all.length - errors;
   return {
     errors,
     warnings,
-    blocked: errors > 0 || (strict && warnings > 0),
+    blocked: errors > 0 || warnings > maxWarnings,
   };
 }
 

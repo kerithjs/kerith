@@ -8,6 +8,7 @@ import { normalizePath } from '../core/utils/paths.js';
 import { KerithError } from '../core/errors.js';
 import { assertValidModuleName, assertNotReservedName } from '../core/identifiers/validation.js';
 import { getRuntimeSeverity } from '../core/severity-table.js';
+import type { SeverityOverrides } from '../core/severity-table.js';
 import {
   inferDomain as _inferDomain,
   inferParentModule as _inferParentModule,
@@ -58,6 +59,7 @@ export interface ScanOptions {
   log?: LogHandler;
   domainsToScan?: string[];
   strict?: boolean;
+  severityOverrides?: SeverityOverrides;
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
@@ -155,6 +157,7 @@ export async function detectGlobalSharedEntry(
   scanRoot: string,
   log?: LogHandler,
   isStrict = false,
+  severityOverrides?: SeverityOverrides,
 ): Promise<SharedEntry | null> {
   const globalSharedPath = path.join(scanRoot, 'shared');
   try {
@@ -165,7 +168,7 @@ export async function detectGlobalSharedEntry(
       // SHG-018b: Global shared must have an index file (index.ts, index.js, index.mts, or index.mjs).
       const globalSharedIndex = resolveIndexFile(globalSharedPath);
       if (!globalSharedIndex) {
-        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict, severityOverrides);
         if (sev === 'error') {
           throw new KerithError(
             'SHARED_MISSING_INDEX',
@@ -204,10 +207,11 @@ async function detectSharedEntries(
   domains: DomainScanEntry[],
   log?: LogHandler,
   isStrict = false,
+  severityOverrides?: SeverityOverrides,
 ): Promise<SharedEntry[]> {
   const shared: SharedEntry[] = [];
 
-  const globalEntry = await detectGlobalSharedEntry(scanRoot, log, isStrict);
+  const globalEntry = await detectGlobalSharedEntry(scanRoot, log, isStrict, severityOverrides);
   if (globalEntry) {
     shared.push(globalEntry);
   }
@@ -221,7 +225,7 @@ async function detectSharedEntries(
       // DOM-074: Domain _shared must have an index file (index.ts, index.js, index.mts, index.mjs).
       const sharedIndex = resolveIndexFile(sharedPath);
       if (!sharedIndex) {
-        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict);
+        const sev = getRuntimeSeverity('SHARED_MISSING_INDEX', isStrict, severityOverrides);
         if (sev === 'error') {
           throw new KerithError(
             'SHARED_MISSING_INDEX',
@@ -462,7 +466,13 @@ export async function scanOrigin(
     resolvedSubmodules.push(sub);
   }
 
-  const shared = await detectSharedEntries(absoluteOrigin, domains, log, Boolean(options.strict));
+  const shared = await detectSharedEntries(
+    absoluteOrigin,
+    domains,
+    log,
+    Boolean(options.strict),
+    options.severityOverrides,
+  );
 
   return {
     domains,
@@ -530,7 +540,13 @@ export async function scanModulesLegacy(
 
   const modulesBase = globPattern.split('*')[0].replace(/\/$/, '');
   const scanRoot = path.resolve(cwd, path.dirname(modulesBase) || modulesBase);
-  const shared = await detectSharedEntries(scanRoot, [], options.log, Boolean(options.strict));
+  const shared = await detectSharedEntries(
+    scanRoot,
+    [],
+    options.log,
+    Boolean(options.strict),
+    options.severityOverrides,
+  );
 
   return {
     domains: [],
@@ -550,9 +566,16 @@ export async function scanFromConfig(
   config: KerithConfig,
   cwd: string,
   log?: LogHandler,
-  domainsToScan?: string[]
+  domainsToScan?: string[],
+  severityOverrides?: SeverityOverrides,
 ): Promise<ScanResult> {
-  const options: ScanOptions = { cwd, log, domainsToScan, strict: Boolean(config.strict) };
+  const options: ScanOptions = {
+    cwd,
+    log,
+    domainsToScan,
+    strict: Boolean(config.strict),
+    severityOverrides,
+  };
 
   if (config.origin) {
     const originPath = path.resolve(cwd, config.origin);

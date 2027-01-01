@@ -90,6 +90,10 @@ describe('T0.3 — severity-table', () => {
     expect(getLintSeverity('kerith/no-undeclared-shared')).toBe('warn');
     expect(getLintSeverity('kerith/no-deep-imports')).toBe('warn');
     expect(getLintSeverity('kerith/unknown-rule')).toBe('off');
+    expect(getLintSeverity('MODULE_NON_LITERAL_OPTIONS')).toBe('off');
+    expect(getLintSeverity('EXPORT_DEFAULT_FORBIDDEN')).toBe('off');
+    expect(getLintSeverity('EXPORT_STAR_FORBIDDEN')).toBe('off');
+    expect(getLintSeverity('INDEX_BUSINESS_LOGIC')).toBe('off');
 
     for (const ruleName of Object.keys(ESLINT_RULE_TO_SEVERITY_CODE)) {
       expect(getLintSeverity(ruleName)).not.toBe('off');
@@ -103,11 +107,20 @@ describe('T0.3 — severity-table', () => {
         expect(rule.normal, `${code}.normal must not be off`).not.toBe('off');
         expect(rule.strict, `${code}.strict must not be off`).not.toBe('off');
         expect(rule.check, `${code}.check must not be off`).not.toBe('off');
-        if (rule.lint !== undefined) {
+        if (
+          rule.lint !== undefined &&
+          Object.values(ESLINT_RULE_TO_SEVERITY_CODE).includes(code as keyof typeof SEVERITY_TABLE)
+        ) {
           expect(rule.lint, `${code}.lint must not be off`).not.toBe('off');
         }
         expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'normal', 'off')).toBe(rule.normal);
         expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'check', 'warn')).toBe(rule.check);
+        expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'checkStrict', 'off')).toBe(
+          getSeverity(code as keyof typeof SEVERITY_TABLE, 'checkStrict'),
+        );
+        expect(resolveRuleSeverity(code as keyof typeof SEVERITY_TABLE, 'build', 'off')).toBe(
+          getSeverity(code as keyof typeof SEVERITY_TABLE, 'build'),
+        );
       }
     }
 
@@ -119,6 +132,19 @@ describe('T0.3 — severity-table', () => {
     expect(getTier('CIRCULAR_DEPENDENCY')).toBe('policy');
     expect(getSeverity('CIRCULAR_DEPENDENCY', 'normal')).toBe('error');
     expect(resolveRuleSeverity('CIRCULAR_DEPENDENCY', 'check', 'warn')).toBe('warn');
+    expect(resolveRuleSeverity('DOMAIN_BOUNDARY_VIOLATION', 'check', 'warn')).toBe('error');
+    expect(resolveRuleSeverity('CLI_ERROR', 'check', 'off')).toBe('error');
+  });
+
+  it('A.1: applies configured overrides only to policy rules in every context', () => {
+    const overrides = { CIRCULAR_DEPENDENCY: 'warn' as const };
+    expect(getSeverity('CIRCULAR_DEPENDENCY', 'normal', overrides)).toBe('warn');
+    expect(getSeverity('CIRCULAR_DEPENDENCY', 'build', overrides)).toBe('warn');
+    expect(getSeverity('CIRCULAR_DEPENDENCY', 'lint', overrides)).toBe('warn');
+    expect(getCheckSeverity(ViolationType.CIRCULAR_DEPENDENCY, false, overrides)).toBe('warn');
+    expect(getRuntimeSeverity('CIRCULAR_DEPENDENCY', false, { CIRCULAR_DEPENDENCY: 'off' })).toBe('off');
+    expect(getSeverity('DOMAIN_BOUNDARY_VIOLATION', 'normal', { DOMAIN_BOUNDARY_VIOLATION: 'warn' })).toBe('error');
+    expect(getSeverity('CLI_ERROR', 'normal', { CLI_ERROR: 'off' })).toBe('error');
   });
 
   it('A.2: supports checkStrict and build contexts and does not coerce off to warn in getCheckSeverity', () => {

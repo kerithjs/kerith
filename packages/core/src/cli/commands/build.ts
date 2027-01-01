@@ -46,7 +46,7 @@ export function buildCommand(): Command {
       try {
         await runSyncPreload(logger, options.silent);
       } catch (err: any) {
-        const preloadSeverity = getBuildSeverity('PRELOADER_REQUIRED');
+        const preloadSeverity = getBuildSeverity('PRELOADER_REQUIRED', config.severityOverrides);
         if (preloadSeverity === 'error') {
           logger.error(`Pre-loader generation failed: ${err.message}`, { _module: 'alias' });
           throw err;

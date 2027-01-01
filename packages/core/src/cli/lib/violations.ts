@@ -29,6 +29,8 @@ export const ViolationType = {
   SUBMODULE_DIRECT_SIBLING: 'submodule-direct-sibling',
   SUBMODULE_DOMAIN_BYPASS: 'submodule-domain-bypass',
   MODULE_SPACE_CONFLICT: 'module-space-conflict',
+  MODULE_IN_SHARED: 'module-in-shared',
+  SHARED_IN_IMPORTS: 'shared-in-imports',
   UNDECLARED_SHARED: 'undeclared-shared',
   UNUSED_SHARED: 'unused-shared',
   SHARED_SCOPE_VIOLATION: 'shared-scope-violation',

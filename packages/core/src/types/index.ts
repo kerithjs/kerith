@@ -294,6 +294,7 @@ export interface ResolvedConfig {
   modules?: string;
   origin?: string;
   prefix: string;
+  profile?: 'ai';
   strict: boolean;
   resolveAliases: boolean;
   aliases: Record<string, string>;

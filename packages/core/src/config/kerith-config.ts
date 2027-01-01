@@ -12,6 +12,7 @@ import {
 import { resolveQualityRules, type ResolvedQualityRules } from './rules.types.js';
 import { KerithError } from '../core/errors.js';
 import { formatDidYouMean } from '../core/diagnostic.js';
+import { SEVERITY_TABLE } from '../core/severity-table.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -127,7 +128,7 @@ const NITS_SCHEMA = objectSchema({
   similarityThreshold: noopValidator, // range checked with warn+fallback below
 });
 
-const RULES_SCHEMA = objectSchema({
+const RULES_SCHEMA_FIELDS: Record<string, ConfigValidator> = {
   maxModuleDepth: noopValidator,
   fanOutThreshold: noopValidator,
   fanInThreshold: noopValidator,
@@ -139,12 +140,53 @@ const RULES_SCHEMA = objectSchema({
   circularDependency: noopValidator,
   stalePurgeCycles: noopValidator,
   moduleLoadTimeout: noopValidator,
-});
+};
+
+for (const [code, rule] of Object.entries(SEVERITY_TABLE)) {
+  RULES_SCHEMA_FIELDS[code] = (value, keyPath, _logger, configPath) => {
+    if (rule.tier !== 'policy' || code === 'NITS_DELETE_CONFIRMED') {
+      throwInvalidConfig(keyPath, value, 'a configurable policy rule code', configPath);
+    }
+    if (value !== 'off' && value !== 'warn' && value !== 'error') {
+      throwInvalidConfig(keyPath, value, '"off", "warn", or "error"', configPath);
+    }
+  };
+}
+
+const RULES_SCHEMA: ConfigValidator = (value, keyPath, logger, configPath) => {
+  if (value === undefined) return;
+  if (!isPlainObject(value)) {
+    throwInvalidConfig(keyPath, value, 'a plain object', configPath);
+  }
+  for (const [subKey, subValue] of Object.entries(value)) {
+    const validator = RULES_SCHEMA_FIELDS[subKey];
+    if (!validator) {
+      if (/^[A-Z][A-Z0-9_]*$/.test(subKey)) {
+        throwInvalidConfig(`${keyPath}.${subKey}`, subValue, 'a known policy rule code', configPath);
+      }
+      const suggestion = formatDidYouMean(subKey, Object.keys(RULES_SCHEMA_FIELDS));
+      logger(
+        'warn',
+        `[UNKNOWN_CONFIG_OPTION] Unknown option "${keyPath}.${subKey}" in kerith.config.${suggestion}`,
+        { _module: 'config', option: `${keyPath}.${subKey}` },
+      );
+      continue;
+    }
+    validator(subValue, `${keyPath}.${subKey}`, logger, configPath);
+  }
+};
+
+const optionalProfile: ConfigValidator = (value, keyPath, _logger, configPath) => {
+  if (value !== undefined && value !== 'ai') {
+    throwInvalidConfig(keyPath, value, '"ai"', configPath);
+  }
+};
 
 const CONFIG_SCHEMA = {
   modules: optionalString,
   origin: optionalString,
   prefix: optionalString,
+  profile: optionalProfile,
   strict: optionalBoolean,
   resolveAliases: optionalBoolean,
   logLevel: noopValidator, // validated with warn+fallback below for compatibility
@@ -352,6 +394,14 @@ export async function loadKerithConfig(
       }
       validator(value, key, logger, configPath);
     }
+  }
+
+  if (fileConfig.strict !== undefined) {
+    logger(
+      'warn',
+      '[DEPRECATED_CONFIG_OPTION] "strict" is deprecated; use profile: "ai" to opt in to strict runtime checks.',
+      { _module: 'config', option: 'strict' },
+    );
   }
 
   if (fileConfig.rules?.moduleLoadTimeout !== undefined && fileConfig.rules.moduleLoadTimeout !== false) {

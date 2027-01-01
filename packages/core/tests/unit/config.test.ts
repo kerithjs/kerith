@@ -38,6 +38,68 @@ describe('loadConfig', () => {
     });
   });
 
+  it('defaults to opt-in strict checks regardless of NODE_ENV', async () => {
+    const originalEnv = process.env.NODE_ENV;
+    try {
+      for (const nodeEnv of [undefined, 'development', 'test', 'production']) {
+        if (nodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = nodeEnv;
+        await runInTmpDir({}, async () => {
+          expect((await loadConfig()).strict).toBe(false);
+        });
+      }
+    } finally {
+      if (originalEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('uses profile ai and accepts rules policy severity overrides', async () => {
+    await runInTmpDir({
+      'kerith.config.js': 'export default { profile: "ai", rules: { CIRCULAR_DEPENDENCY: "warn" } };',
+    }, async () => {
+      const config = await loadConfig();
+      expect(config.profile).toBe('ai');
+      expect(config.strict).toBe(true);
+      expect(config.severityOverrides).toEqual({ CIRCULAR_DEPENDENCY: 'warn' });
+    });
+  });
+
+  it('keeps strict as a deprecated alias and gives explicit profile precedence', async () => {
+    const logger = vi.fn();
+    await runInTmpDir({
+      'kerith.config.js': 'export default { strict: true };',
+    }, async () => {
+      expect((await loadConfig({ logger })).strict).toBe(true);
+      expect(logger).toHaveBeenCalledWith(
+        'warn',
+        expect.stringContaining('"strict" is deprecated'),
+        expect.any(Object),
+      );
+    });
+
+    await runInTmpDir({
+      'kerith.config.js': 'export default { profile: "ai", strict: false };',
+    }, async () => {
+      const config = await loadConfig();
+      expect(config.strict).toBe(true);
+    });
+  });
+
+  it('rejects severity overrides for invariant rules and invalid levels', async () => {
+    await runInTmpDir({
+      'kerith.config.js': 'export default { rules: { DOMAIN_BOUNDARY_VIOLATION: "off" } };',
+    }, async () => {
+      await expect(loadConfig()).rejects.toMatchObject({ code: 'INVALID_CONFIG_VALUE' });
+    });
+
+    await runInTmpDir({
+      'kerith.config.js': 'export default { rules: { CIRCULAR_DEPENDENCY: "info" } };',
+    }, async () => {
+      await expect(loadConfig()).rejects.toMatchObject({ code: 'INVALID_CONFIG_VALUE' });
+    });
+  });
+
   it('should overwrite defaults dynamically with the config file values', async () => {
     // Generate JS file because running TS dynamically requires tsx / special loaders in pure Kerith run environment
     await runInTmpDir({

@@ -45,6 +45,7 @@ export type {
   SeverityRule,
   CheckOnlySeverityCode,
   SeverityCode,
+  SeverityOverrides,
 } from '../core/severity-table.js';
 
 // Config internals

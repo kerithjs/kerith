@@ -113,7 +113,7 @@ export const RULE_METADATA: Record<SeverityCode, RuleMetadata> = {
   SHARED_IN_IMPORTS: {
     family: 'shared',
     ruleId: 'none',
-    emittedIn: 'runtime',
+    emittedIn: 'both',
     message: 'Module "<name>" declares "<importEntry>" in imports[] but it is a shared alias.',
     cause: 'A shared alias was placed in `imports[]` instead of `shared[]` in `Module()`.',
     fix: 'Move the shared alias from `imports[]` to `shared[]` in `Module()`.',
@@ -124,7 +124,7 @@ export const RULE_METADATA: Record<SeverityCode, RuleMetadata> = {
   MODULE_IN_SHARED: {
     family: 'shared',
     ruleId: 'none',
-    emittedIn: 'runtime',
+    emittedIn: 'both',
     message: 'Module "<name>" declares "<sharedAlias>" in shared[] but it is a Kerith module alias.',
     cause: 'A Kerith module name or alias was placed in `shared[]` instead of `imports[]` in `Module()`.',
     fix: 'Move the module alias from `shared[]` to `imports[]` in `Module()`.',
@@ -153,7 +153,7 @@ export const RULE_METADATA: Record<SeverityCode, RuleMetadata> = {
   GLOBAL_SHARED_REEXPORT: {
     family: 'shared',
     ruleId: 'none',
-    emittedIn: 'check',
+    emittedIn: 'both',
     message: 'The index of module "<name>" reexports global shared symbols from "<specifier>".',
     cause: 'A module or submodule `index` file re-exports symbols from `@shared` (or `@shared/*`).',
     fix: 'Do not expose global shared symbols as part of this module contract.',
@@ -162,7 +162,7 @@ export const RULE_METADATA: Record<SeverityCode, RuleMetadata> = {
   DOMAIN_SHARED_REEXPORT: {
     family: 'shared',
     ruleId: 'none',
-    emittedIn: 'check',
+    emittedIn: 'both',
     message: 'The index of module "<name>" reexports shared symbols from its domain facade "<specifier>".',
     cause: 'A module or submodule `index` file re-exports symbols from a domain shared alias (`@<domain>/shared`).',
     fix: 'Remove the domain shared symbols from the module contract.',

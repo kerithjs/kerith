@@ -2440,6 +2440,47 @@ describe('Fase 1 — Module declaration & R010 / R049 / R051-R054', () => {
     }
   });
 
+  it.each([
+    ['@shared', 'GLOBAL_SHARED_REEXPORT'],
+    ['@billing/shared', 'DOMAIN_SHARED_REEXPORT'],
+  ] as const)('validates shared re-exports during bootstrap: %s', async (specifier, expectedCode) => {
+    const { createRegistry } = await import('../../src/core/registry.js');
+    const { runValidations } = await import('../../src/bootstrap/steps/step-07-validations.js');
+    const { createLogger } = await import('../../src/core/logger.js');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-shared-reexport-'));
+    const moduleDir = path.join(root, 'src', 'billing', 'orders');
+    const indexFile = path.join(moduleDir, 'index.ts');
+    fs.mkdirSync(moduleDir, { recursive: true });
+    fs.writeFileSync(indexFile, `export { value } from '${specifier}';\n`);
+
+    try {
+      const registry = createRegistry();
+      registry.registerDomain({ name: 'billing', path: path.join(root, 'src', 'billing'), exports: [] });
+      registry.registerModule(
+        'orders',
+        { exports: [], imports: [] },
+        moduleDir,
+        indexFile,
+        'nits-orders',
+        'billing',
+      );
+
+      await expect(
+        runValidations({
+          cwd: root,
+          strict: false,
+          log: createLogger(() => {}, 'error'),
+          registry,
+          config: { strict: false, resolvedAliases: new Map(), nits: { mode: 'off' } } as any,
+          allModules: registry.getAllModules(),
+          allProjectFiles: [indexFile],
+        } as any),
+      ).rejects.toMatchObject({ code: expectedCode });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('AIE-083: check detects PRIVATE_IMPORT via physical path resolution for domain internals and configured aliases', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kerith-aie083-'));
     try {
