@@ -2,18 +2,18 @@ import { Command } from 'commander';
 import path from 'node:path';
 import fs from 'node:fs';
 import pc from 'picocolors';
+import { KerithError } from '../../core/errors.js';
 import { loadConfig } from '../../core/config.js';
 import { buildModuleGraph } from '../lib/graph-builder.js';
 import {
   detectViolations,
   detectAliasViolations,
   ViolationType,
-  isHardViolation,
   type StandardViolation,
 } from '../lib/violations.js';
 import { getCheckSeverity } from '../../core/severity-table.js';
 import { runQualityRules } from '../lib/rules-engine.js';
-import { printCheckReport, AYU, type CheckReportData } from '../lib/check-reporter.js';
+import { printCheckReport, summarize, AYU, type CheckReportData } from '../lib/check-reporter.js';
 import { loadNitsRegistry, saveNitsRegistry, initNitsRegistry, inferProjectName, scanShadowFiles } from '../../nits/nits-store.js';
 import { createLogger, defaultLogHandler } from '../../core/logger.js';
 import { reconcile, buildUpdatedNitsRegistry, buildNitsIdMap } from '../../nits/nits-reconciler.js';
@@ -89,17 +89,40 @@ export function checkCommand(): Command {
     .option('--level <level>', 'Filter output section: domain | module | submodule | flat')
     .option('--format <format>', 'Output format: text or json', 'text')
     .option('--no-circular', 'Skip circular dependency detection')
+    .option('--write', 'Persist NITS identity registry and shadow files (check is read-only by default)', false)
     .option('--verbose', 'Show verbose output including internal NITS IDs')
     .action(async (options) => {
-        const cwd = process.cwd();
-        const config = await loadConfig();
+        const VALID_LEVELS = new Set(['domain', 'module', 'submodule', 'flat']);
+        const VALID_FORMATS = new Set(['text', 'json']);
 
-        const logger = createLogger(defaultLogHandler, 'info', 'check');
+        if (options.level !== undefined && !VALID_LEVELS.has(options.level)) {
+          throw new KerithError(
+            'CLI_ERROR',
+            `Invalid --level "${options.level}". Expected one of: domain, module, submodule, flat.`,
+          );
+        }
+        if (!VALID_FORMATS.has(options.format)) {
+          throw new KerithError(
+            'CLI_ERROR',
+            `Invalid --format "${options.format}". Expected one of: text, json.`,
+          );
+        }
+
+        const isJson = options.format === 'json';
+        const logHandler = isJson
+          ? (_level: string, message: string) => { process.stderr.write(`${message}\n`); }
+          : defaultLogHandler;
+        const warnOutput = (msg: string) => (isJson ? console.error(msg) : console.log(msg));
+
+        const cwd = process.cwd();
+        const config = await loadConfig({ logger: logHandler });
+
+        const logger = createLogger(logHandler, 'info', 'check');
 
         // Pre-loader verification
         const preloadPath = path.join(cwd, '.kerith', 'preload.js');
         if (!fs.existsSync(preloadPath)) {
-            console.log(`\n  ${AYU.orange}⚠  Pre-loader not detected. Run "npx kerith sync-preload" to optimize alias resolution.\x1b[0m\n`);
+            warnOutput(`\n  ${AYU.orange}⚠  Pre-loader not detected. Run "npx kerith sync-preload" to optimize alias resolution.\x1b[0m\n`);
         } else {
             try {
                 const content = fs.readFileSync(preloadPath, 'utf8');
@@ -109,11 +132,11 @@ export function checkCommand(): Command {
                     const currentVersion = resolveCorePkgVersion();
                     
                     if (currentVersion && preloadVersion !== currentVersion) {
-                        console.log(`\n  ${AYU.orange}⚠  Pre-loader version mismatch (found v${preloadVersion}, core is v${currentVersion}). Run "npx kerith sync-preload" to update.\x1b[0m\n`);
+                        warnOutput(`\n  ${AYU.orange}⚠  Pre-loader version mismatch (found v${preloadVersion}, core is v${currentVersion}). Run "npx kerith sync-preload" to update.\x1b[0m\n`);
                     }
                 }
             } catch (err: any) {
-                console.log(`\n  ${AYU.orange}⚠  Failed to read pre-loader: ${err.message}\x1b[0m\n`);
+                warnOutput(`\n  ${AYU.orange}⚠  Failed to read pre-loader: ${err.message}\x1b[0m\n`);
             }
         }
         
@@ -166,23 +189,28 @@ export function checkCommand(): Command {
               modulesRoots = rawGlobs.map(g => path.resolve(cwd, g.split('*')[0]).replace(/\\/g, '/'));
             }
             
-            for (const [id, mod] of Object.entries(oldRegistry.modules)) {
-              const absPath = path.resolve(cwd, mod.path).replace(/\\/g, '/');
-              const isWithinRoots = modulesRoots.some(root => absPath.startsWith(root));
-              if (!isWithinRoots) {
-                logger.warn(`[NITS] Purging artifact from registry: ${mod.path}`);
-                delete oldRegistry.modules[id];
+            const persist = !!options.write;
+            if (persist) {
+              for (const [id, mod] of Object.entries(oldRegistry.modules)) {
+                const absPath = path.resolve(cwd, mod.path).replace(/\\/g, '/');
+                const isWithinRoots = modulesRoots.some(root => absPath.startsWith(root));
+                if (!isWithinRoots) {
+                  logger.warn(`[NITS] Purging artifact from registry: ${mod.path}`);
+                  delete oldRegistry.modules[id];
+                }
               }
             }
 
             const result = reconcile(discovered, oldRegistry, cwd, {
               similarityThreshold: config.nits.similarityThreshold,
-              stalePurgeCycles: config.resolvedRules.stalePurgeCycles
+              stalePurgeCycles: config.resolvedRules.stalePurgeCycles,
+              persist,
             });
             nitsResult = result;
-            const updatedRegistry = buildUpdatedNitsRegistry(result, oldRegistry.project);
-            
-            await saveNitsRegistry(updatedRegistry, cwd);
+            if (persist) {
+              const updatedRegistry = buildUpdatedNitsRegistry(result, oldRegistry.project);
+              await saveNitsRegistry(updatedRegistry, cwd);
+            }
             
             const idMap = buildNitsIdMap(result, cwd);
 
@@ -322,13 +350,10 @@ export function checkCommand(): Command {
           }
         }
 
-        // System violations → always exit 1.
-        // Quality errors    → always exit 1 (e.g. CIRCULAR_DEPENDENCY).
-        // Quality warnings  → exit 0 normally, exit 1 with --strict.
-        const hasSystemErrors = systemViolations.some(v => isHardViolation(v));
-        const hasQualityErrors = qualityWarnings.some(v => isHardViolation(v));
-        const hasQualityIssues = qualityWarnings.length > 0;
-        const hasBlockingViolations = hasSystemErrors || hasQualityErrors || (options.strict && hasQualityIssues);
+        const { blocked: hasBlockingViolations } = summarize(
+          [...systemViolations, ...qualityWarnings],
+          !!options.strict,
+        );
 
         if (options.format === 'json') {
           const couplingJson: Record<string, { fanOut: number; fanIn: number }> = {};
@@ -374,14 +399,6 @@ export function checkCommand(): Command {
         };
 
         printCheckReport(reportData);
-
-        if (nitsResult) {
-          const staleCount = nitsResult.stale?.length || 0;
-          const deletedCount = nitsResult.deleted?.length || 0;
-          if (staleCount > 0 || deletedCount > 0) {
-            process.exitCode = 1;
-          }
-        }
 
         if (hasBlockingViolations) {
           throw new Error('Structural integrity violations found.');

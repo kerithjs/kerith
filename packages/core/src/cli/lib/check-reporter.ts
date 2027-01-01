@@ -31,6 +31,22 @@ export const AYU = {
   lime:   fg(228, 242,  34),
 } as const;
 
+export interface CheckSummary {
+  errors: number;
+  warnings: number;
+  blocked: boolean;
+}
+
+export function summarize(all: Violation[], strict: boolean): CheckSummary {
+  const errors = all.filter(isHardViolation).length;
+  const warnings = all.length - errors;
+  return {
+    errors,
+    warnings,
+    blocked: errors > 0 || (strict && warnings > 0),
+  };
+}
+
 export function divider(): void {
   console.log(`  ${AYU.dim}${'─'.repeat(48)}${R}`);
 }
@@ -173,18 +189,22 @@ function printNodeGroup(nodes: (ModuleGraphNode | DomainNode | SubModuleNode)[],
     const hasBoundary = boundaryViolations.length > 0;
     const isNew = data.nitsResult?.newModules?.some(n => n.name === mod.name) || false;
     
+    const hasError = modViolations.some(v => isHardViolation(v));
     let icon: string;
     let status: string;
     
     if (hasCircular) {
-      icon = `${AYU.red}✗${R}`;
-      status = `${AYU.red}circular dep${R}`;
+      const color = hasError ? AYU.red : AYU.orange;
+      icon = hasError ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
+      status = `${color}circular dep${R}`;
     } else if (hasBoundary) {
-      icon = `${AYU.red}✗${R}`;
-      status = `${AYU.red}RELATIVE_BOUNDARY_VIOLATION${R}`;
+      const color = hasError ? AYU.red : AYU.orange;
+      icon = hasError ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
+      status = `${color}RELATIVE_BOUNDARY_VIOLATION${R}`;
     } else if (modViolations.length > 0) {
-      icon = `${AYU.orange}⚠${R}`;
-      status = `${AYU.orange}${modViolations.length} violation${modViolations.length === 1 ? '' : 's'}${R}`;
+      const color = hasError ? AYU.red : AYU.orange;
+      icon = hasError ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
+      status = `${color}${modViolations.length} violation${modViolations.length === 1 ? '' : 's'}${R}`;
     } else if (isNew) {
       icon = `${AYU.cyan}◈${R}`;
       status = `${AYU.cyan}new${R}`;
@@ -199,34 +219,15 @@ function printNodeGroup(nodes: (ModuleGraphNode | DomainNode | SubModuleNode)[],
     // For domains, we don't usually have violations logged against the domain name itself, but if we do, show them.
     // If it's a domain and has no violations, just print OK.
     if ('modules' in mod && modViolations.length > 0) {
-       icon = `${AYU.red}✗${R}`;
-       status = `${AYU.red}${modViolations.length} violation(s)${R}`;
+       const color = hasError ? AYU.red : AYU.orange;
+       icon = hasError ? `${AYU.red}✗${R}` : `${AYU.orange}⚠${R}`;
+       status = `${color}${modViolations.length} violation(s)${R}`;
     } else if ('modules' in mod) {
        icon = `${AYU.green}✔${R}`;
        status = `${AYU.green}OK${R}`;
     }
 
     console.log(`  ${icon}  ${AYU.fg}${paddedName}${R} ${status}`);
-
-    // Print all violations for this node
-    for (const v of modViolations) {
-      if (v.type === ViolationType.RELATIVE_BOUNDARY_VIOLATION) {
-        const bv = v as RelativeBoundaryViolation;
-        const lineSuffix = bv.line !== undefined ? `:${bv.line}` : '';
-        const fileBase = bv.file.split(/[/\\]/).pop() || bv.file;
-        console.log(
-          `       ${AYU.red}✗${R} ${AYU.dim}${fileBase}${lineSuffix}  →  import from '${bv.import}'${R}`,
-        );
-        console.log(`         ${AYU.dim}Suggestion: ${bv.hint}${R}`);
-      } else {
-        console.log(
-          `       ${AYU.red}✗${R} ${AYU.red}${v.type}:${R} ${AYU.dim}${v.message}${R}`,
-        );
-        if (v.suggestion) {
-          console.log(`         ${AYU.dim}Suggestion: ${v.suggestion}${R}`);
-        }
-      }
-    }
   }
 }
 
@@ -643,11 +644,11 @@ export function printSummary(data: CheckReportData): void {
   
   console.log(`    ${AYU.dim}${'modules'.padEnd(12, ' ')}${R} ${AYU.fg}${totalNodes.toString().padEnd(3, ' ')}${R} ${AYU.dim}(${modDetail})${R}`);
 
-  const viosCount = data.violations.length;
-  const vioDetail = viosCount === 1 ? '1 error' : `${viosCount} errors`;
-  console.log(`    ${AYU.dim}${'violations'.padEnd(12, ' ')}${R} ${AYU.fg}${viosCount.toString().padEnd(3, ' ')}${R} ${AYU.dim}(${vioDetail})${R}`);
+  const allViolations = [...data.violations, ...(data.qualityWarnings ?? [])];
+  const { errors: errCount, warnings: warnCount } = summarize(allViolations, data.options?.strict ?? false);
+  const vioDetail = errCount === 1 ? '1 error' : `${errCount} errors`;
+  console.log(`    ${AYU.dim}${'violations'.padEnd(12, ' ')}${R} ${AYU.fg}${errCount.toString().padEnd(3, ' ')}${R} ${AYU.dim}(${vioDetail})${R}`);
 
-  const warnCount = data.qualityWarnings?.length || 0;
   if (warnCount > 0) {
     const typeMapping: Record<string, string> = {
       'module-depth-exceeded': 'depth',
@@ -661,7 +662,8 @@ export function printSummary(data: CheckReportData): void {
     };
     
     const warnTypes = new Map<string, number>();
-    for (const w of data.qualityWarnings!) {
+    for (const w of allViolations) {
+      if (isHardViolation(w)) continue;
       const shortName = typeMapping[w.type] || w.type;
       warnTypes.set(shortName, (warnTypes.get(shortName) || 0) + 1);
     }
@@ -699,17 +701,12 @@ export function printNextStep(data: CheckReportData): void {
     console.log(`  ${AYU.dim}run${R} ${AYU.lime}kerith check --verbose${R} ${AYU.dim}to view IDs and resolution method${R}`);
   }
   
-  const hardViolations = data.violations.filter(v => v.severity === 'error');
-  const warnViolations = data.violations.filter(v => v.severity === 'warn');
-  const qualityWarnings = data.qualityWarnings ?? [];
-  const willBlock = data.options.strict
-    ? (hardViolations.length > 0 || warnViolations.length > 0 || qualityWarnings.length > 0)
-    : hardViolations.length > 0;
+  const allViolations = [...data.violations, ...(data.qualityWarnings ?? [])];
+  const { warnings: totalWarn, blocked: willBlock } = summarize(allViolations, data.options.strict);
 
   if (willBlock) {
     console.log(`  ${AYU.dim}exit 1 — violations found${R}`);
-  } else if (warnViolations.length > 0 || qualityWarnings.length > 0) {
-    const totalWarn = warnViolations.length + qualityWarnings.length;
+  } else if (totalWarn > 0) {
     console.log(`  ${AYU.dim}exit 0 — ${totalWarn} warning${totalWarn === 1 ? '' : 's'} (use --strict to block)${R}`);
   } else {
     console.log(`  ${AYU.dim}exit 0 — no violations found${R}`);

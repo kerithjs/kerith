@@ -248,4 +248,48 @@ describe('loadKerithConfig', () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.any(Object), expect.stringContaining('[NON_STATIC_CONFIG]'));
     expect(warnSpy).toHaveBeenCalledWith(expect.any(Object), expect.stringContaining('[UNKNOWN_CONFIG_OPTION]'));
   });
+
+  it('B-04: shutdownTimeoutMs accepts 0 and integers in [1, 2147483647], rejects invalid values with INVALID_CONFIG_VALUE', async () => {
+    writeConfig(tmpDir, 'kerith.config.mjs', 'export default { shutdownTimeoutMs: 0 };\n');
+    const zeroCfg = await loadKerithConfig(tmpDir);
+    expect(zeroCfg.shutdownTimeoutMs).toBe(0);
+
+    const okDir = fs.mkdtempSync(path.join(tmpDir, 'ok-timeout-'));
+    writeConfig(okDir, 'kerith.config.mjs', 'export default { shutdownTimeoutMs: 5000 };\n');
+    const okCfg = await loadKerithConfig(okDir);
+    expect(okCfg.shutdownTimeoutMs).toBe(5000);
+
+    const invalidCases = [
+      '-1',
+      'NaN',
+      '"5000"',
+      '10.5',
+      'Infinity',
+      '2147483648',
+    ];
+    for (const [idx, expr] of invalidCases.entries()) {
+      const subDir = fs.mkdtempSync(path.join(tmpDir, `invalid-timeout-${idx}-`));
+      writeConfig(subDir, 'kerith.config.mjs', `export default { shutdownTimeoutMs: ${expr} };\n`);
+      await expect(loadKerithConfig(subDir)).rejects.toMatchObject({
+        code: 'INVALID_CONFIG_VALUE',
+      });
+    }
+  });
+
+  it('B-05: warns with full dotted path for unknown nested keys like nits.enabledd and rejects wrong primitive types', async () => {
+    const log = vi.fn();
+    writeConfig(tmpDir, 'kerith.config.mjs', 'export default { nits: { enabledd: false } };\n');
+    await loadKerithConfig(tmpDir, log);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('nits.enabledd'),
+      expect.objectContaining({ option: 'nits.enabledd' }),
+    );
+
+    const badTypeDir = fs.mkdtempSync(path.join(tmpDir, 'bad-type-'));
+    writeConfig(badTypeDir, 'kerith.config.mjs', 'export default { strict: "yes" };\n');
+    await expect(loadKerithConfig(badTypeDir)).rejects.toMatchObject({
+      code: 'INVALID_CONFIG_VALUE',
+    });
+  });
 });

@@ -201,9 +201,12 @@ export function initCommand() {
 export function validateDirectoryGuard(cwd: string, isYes: boolean): void {
   // Mode A guard: Check if package.json exists
   if (fs.existsSync(path.join(cwd, 'package.json'))) {
-    console.log(pc.yellow(`\nWARN  A package.json already exists in this directory.`));
-    console.log(pc.gray(`   Use kerith init on an existing project (Mode B) — coming soon.\n`));
-    process.exit(0);
+    console.error(pc.yellow(`\nWARN  A package.json already exists in this directory.`));
+    console.error(pc.gray(`   Use kerith init on an existing project (Mode B) — coming soon.\n`));
+    throw new KerithError(
+      'CLI_ERROR',
+      'Cannot run "kerith init" in a directory that already contains a package.json.',
+    );
   }
 
   // Check if directory is empty

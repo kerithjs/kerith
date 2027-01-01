@@ -29,6 +29,14 @@ export async function generatePreloadFile(
     ? path.resolve(cwd, config.origin)
     : path.resolve(cwd, 'src');
 
+  const warnCollision = (msg: string): void => {
+    if (options?.warn) {
+      options.warn(msg);
+    } else {
+      console.warn(msg);
+    }
+  };
+
   let tableFile: AliasTableFile;
   try {
     tableFile =
@@ -37,7 +45,11 @@ export async function generatePreloadFile(
     if (options?.writeTable !== false) {
       writeAliasTableFile(cwd, tableFile);
     }
-  } catch {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    warnCollision(
+      `[Kerith] Failed to generate alias table: ${message}. Writing empty alias table to preload.js.`,
+    );
     tableFile = { version, entries: {} };
   }
 
@@ -73,14 +85,6 @@ export async function generatePreloadFile(
   };
   const seenAliasPaths = new Map<string, string>();
   const collidedModuleAliases = new Set<string>();
-
-  const warnCollision = (msg: string): void => {
-    if (options?.warn) {
-      options.warn(msg);
-    } else {
-      console.warn(msg);
-    }
-  };
 
   const setPreloadAlias = (key: string, expr: string, displayPath: string): void => {
     if (collidedModuleAliases.has(key)) {

@@ -101,14 +101,14 @@ describe('check-reporter', () => {
       expect(getOutput()).toContain('2 violations');
     });
 
-    it('Module with circular dep → ✗ and circular dep', () => {
+    it('Module with circular dep (warn) → ⚠ and circular dep (B-03)', () => {
       const v: Violation = { type: 'circular-dependency', severity: 'warn', module: 'auth', message: '', suggestion: '' };
       printArchitectureSection({ modules: [createMockModule('auth')], violations: [v] } as any);
-      expect(getOutput()).toContain('✗');
+      expect(getOutput()).toContain('⚠');
       expect(getOutput()).toContain('circular dep');
     });
 
-    it('Module with RELATIVE_BOUNDARY_VIOLATION → ✗ and import detail', () => {
+    it('Module with RELATIVE_BOUNDARY_VIOLATION → ✗ and RELATIVE_BOUNDARY_VIOLATION (details shown in printViolationDetails, not duplicated)', () => {
       const v: Violation = {
         type: 'relative-boundary-violation',
         severity: 'error',
@@ -122,8 +122,7 @@ describe('check-reporter', () => {
       const out = getOutput();
       expect(out).toContain('✗');
       expect(out).toContain('RELATIVE_BOUNDARY_VIOLATION');
-      expect(out).toContain("import from '../payments/payments.service'");
-      expect(out).toContain('@modules/payments');
+      expect(out).not.toContain("import from '../payments/payments.service'");
     });
 
     it('New module (in newModules) → ◈ and new', () => {
@@ -337,9 +336,19 @@ describe('check-reporter', () => {
       expect(getOutput()).toContain('0');
     });
 
-    it('violations: N → valor en rojo', () => {
-      printSummary({ modules: [], violations: [{} as any], nitsResult: null } as any);
-      expect(getOutput()).toContain('1');
+    it('violations: N → valor en rojo (counted by severity, B-03)', () => {
+      printSummary({ modules: [], violations: [{ type: 'private-import', severity: 'error', module: 'a', message: '', suggestion: '' } as any], nitsResult: null } as any);
+      const out = getOutput();
+      expect(out).toContain('1 error');
+      expect(out).toContain('warnings');
+    });
+
+    it('counts warn-severity violations as warnings, not errors (B-03)', () => {
+      const warnV: Violation = { type: 'unused-import', severity: 'warn', module: 'auth', message: 'unused', suggestion: 'rm' };
+      printSummary({ modules: [createMockModule('auth')], violations: [warnV], qualityWarnings: [], nitsResult: null, options: { verbose: false, strict: false } } as any);
+      const out = getOutput();
+      expect(out).toContain('0 errors');
+      expect(out).toContain('(1 unused-import)');
     });
 
     it('Todos shadow-file → ✔ all modules tracked en verde', () => {

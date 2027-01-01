@@ -209,5 +209,21 @@ describe('Preload Generator (preload-generator.ts)', () => {
       // The generic '@modules' wildcard fallback must always be emitted
       expect(output).toContain("'@modules':");
     });
+
+    it('warns instead of silently swallowing alias table generation errors (B-08)', async () => {
+      const aliasTableModule = await import('../../src/bootstrap/alias-table.js');
+      const spy = vi.spyOn(aliasTableModule, 'generateAliasTable').mockRejectedValueOnce(new Error('boom'));
+      const warn = vi.fn();
+
+      try {
+        const output = await generatePreloadFile({ ...mockConfig, origin: 'src' }, version, fakeCwd, { warn });
+        expect(output).toContain("'@modules':");
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Failed to generate alias table: boom'),
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

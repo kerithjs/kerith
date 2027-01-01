@@ -311,7 +311,7 @@ export const UserService = {
 | `Repository` | `source`     | `'database' \| 'api' \| 'cache' \| 'file' \| string` | Data source type.        |
 | `Schema`     | `library`    | `'zod' \| 'joi' \| 'yup' \| 'ajv' \| string`         | Validation library used. |
 
-All three also accept `module?: string` (inferred from the parent folder name if omitted) and `description?: string`. These are surfaced via `getRegistry().getAllServices() / getAllRepositories() / getAllSchemas()`.
+All three also accept `module?: string` (inferred from the parent folder name if omitted) and `description?: string`. These are surfaced via the internal registry (`getRegistry()` from `@kerith/core/internal`, `@unstable`).
 
 ---
 
@@ -558,7 +558,6 @@ Config candidates are searched **in this order** from `cwd`, first match wins: `
 | `nits.enabled`             | `boolean`                                | `true`                                                                       | Enables NITS identity tracking.                                                                                                                                   |
 | `nits.similarityThreshold` | `number`                                 | `0.9`                                                                        | Jaccard similarity threshold used by NITS Step 2 (hash-based match).                                                                                              |
 | `aliases`                  | `Record<string, string>`                 | `{}`                                                                         | User alias map — see [Import aliases](#import-aliases).                                                                                                           |
-| `logging.maxRouteLines`    | `number`                                 | `5`                                                                          | Max number of mounted routes logged per module during bootstrap.                                                                                                  |
 | `rules`                    | `QualityRulesConfig`                     | see below                                                                    | Architectural quality rules — see next section.                                                                                                                   |
 
 ### Quality rules
@@ -688,22 +687,20 @@ interface MountedRoute {
 }
 ```
 
-### Registry — `getRegistry()`
+### Registry — `kerith.registry` (and internal `getRegistry()`)
 
-Returns the read-only, `@unstable`-extended registry bound to the current async execution context. Only callable within a `createApp()` scope (or synchronously during its execution — the context is `AsyncLocalStorage`-scoped and ends once `createApp()` resolves).
+The stable `KerithRegistry` is exposed directly on the object returned by `createApp()` as `kerith.registry`.
 
 ```ts
-import { getRegistry } from "@kerith/core";
-
-const registry = getRegistry();
-registry.hasModule("users");
-registry.getModule("payments", "billing"); // domain-aware lookup
-registry.getAllModules();
-registry.hasDomain("billing");
-registry.getAllDomains();
-registry.resolveAlias("@modules/users");
-registry.getAllAliases();
-registry.getRegisteredAliases(); // bare alias keys, no /* wildcards
+const kerith = await createApp(app);
+kerith.registry.hasModule("users");
+kerith.registry.getModule("payments", "billing"); // domain-aware lookup
+kerith.registry.getAllModules();
+kerith.registry.hasDomain("billing");
+kerith.registry.getAllDomains();
+kerith.registry.resolveAlias("@modules/users");
+kerith.registry.getAllAliases();
+kerith.registry.getRegisteredAliases(); // bare alias keys, no /* wildcards
 ```
 
 `KerithRegistry` (stable):
@@ -722,7 +719,7 @@ interface KerithRegistry {
 }
 ```
 
-`KerithRegistryAdvanced` (returned by `getRegistry()`, `@unstable` — may change between minor versions):
+For ecosystem packages and internal tooling, `getRegistry()` is available from the `@unstable` subpath `@kerith/core/internal` (not exported from the root `@kerith/core` entrypoint). It is only callable within a `createApp()` async execution scope and returns `KerithRegistryAdvanced`:
 
 ```ts
 interface KerithRegistryAdvanced extends KerithRegistry {
@@ -730,8 +727,6 @@ interface KerithRegistryAdvanced extends KerithRegistry {
   findCircularDependencies(): string[][];
 }
 ```
-
-Instead accessible directly off the result of `createApp()` is `kerith.registry`, typed as the stable `KerithRegistry`.
 
 ### Logging — `useLogger()` / `createLogger()`
 

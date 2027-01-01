@@ -67,6 +67,7 @@ export function reconcile(
   const nitsInfo = (msg: string) =>
     options.log ? options.log.info(msg, { _module: 'nits' }) : defaultLogHandler('info', msg, { _module: 'nits' });
 
+  const persist = options.persist !== false;
   const result: ReconciliationResult = {
     confirmed: [],
     moved: [],
@@ -164,13 +165,15 @@ export function reconcile(
           nitsWarn(
             `[NITS] Duplicate module identity detected. "${disc.dirPath}" was assigned a new ID (${newId}). Was it copied from "${originalPath}"?`
           );
-          deleteShadowFile(disc.dirPath);  // remove the cloned ID
-          writeShadowFile(disc.dirPath, {  // write the corrected ID
-            version: SHADOW_FILE_VERSION,
-            id: newId,
-            name: disc.name,
-            createdAt: new Date().toISOString(),
-          });
+          if (persist) {
+            deleteShadowFile(disc.dirPath);  // remove the cloned ID
+            writeShadowFile(disc.dirPath, {  // write the corrected ID
+              version: SHADOW_FILE_VERSION,
+              id: newId,
+              name: disc.name,
+              createdAt: new Date().toISOString(),
+            });
+          }
           const record = createRecord(newId, disc, 'active', 'shadow-file');
           usedIds.add(newId);
           result.newModules.push(record);
