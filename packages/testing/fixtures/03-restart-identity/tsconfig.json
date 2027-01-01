@@ -17,32 +17,14 @@
       "@commerce": [
         "./src/modules/commerce/index.ts"
       ],
-      "@commerce/*": [
-        "./src/modules/commerce/*"
-      ],
       "@modules/catalog": [
         "./src/modules/commerce/catalog/index.ts"
-      ],
-      "@modules/catalog/*": [
-        "./src/modules/commerce/catalog/*"
-      ],
-      "@modules/commerce": [
-        "./src/modules/commerce/index.ts"
-      ],
-      "@modules/commerce/*": [
-        "./src/modules/commerce/*"
       ],
       "@modules/health": [
         "./src/modules/health/index.ts"
       ],
-      "@modules/health/*": [
-        "./src/modules/health/*"
-      ],
       "@modules/store": [
         "./src/modules/commerce/store/index.ts"
-      ],
-      "@modules/store/*": [
-        "./src/modules/commerce/store/*"
       ]
     }
   },

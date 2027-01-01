@@ -328,7 +328,7 @@ Client('db', () => ({ connected: true }));
         path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js'),
       ).href;
       const runtimeUrl = pathToFileURL(
-        path.resolve(import.meta.dirname, '../../dist/index.js'),
+        path.resolve(import.meta.dirname, '../../dist/internal/index.js'),
       ).href;
       const script = `
 import { registerHooks } from 'node:module';
@@ -427,7 +427,7 @@ console.log(JSON.stringify(imported.default));
     });
 
     it('executes a real native Node.js top-level ESM import via --import ./.kerith/preload.mjs', () => {
-      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/index.js');
+      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/internal/index.js');
       const preloadHookDist = path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js');
 
       // Create declaring file that declares config/app on evaluation
@@ -495,7 +495,7 @@ initPreloadVirtualAliases(KERITH_PRELOAD_CONFIG.aliasTable, ${JSON.stringify(tmp
     });
 
     it('loads a client alias before its declaration evaluates and resolves its top-level config import', () => {
-      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/index.js');
+      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/internal/index.js');
       const preloadHookDist = path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js');
       const configFilePath = path.join(tmpDir, 'src', 'config', 'database.config.mjs');
       const clientFilePath = path.join(tmpDir, 'src', 'client', 'db.client.mjs');
@@ -554,7 +554,7 @@ initPreloadVirtualAliases(${JSON.stringify(aliasTable)}, ${JSON.stringify(tmpDir
     });
 
     it('resolves aliases from dist/server.js using the generated alias table after src is absent', () => {
-      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/index.js');
+      const coreDistIndex = path.resolve(import.meta.dirname, '../../dist/internal/index.js');
       const preloadHookDist = path.resolve(import.meta.dirname, '../../dist/preload/preload-hook.js');
       const sourceConfigPath = path.join(tmpDir, 'src', 'config', 'database.config.js');
       const sourceClientPath = path.join(tmpDir, 'src', 'client', 'db.client.js');

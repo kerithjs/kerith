@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRegistry, registryContext } from '../../src/core/registry.js';
 import { KerithError } from '../../src/core/errors.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const moduleUrl = pathToFileURL(path.resolve(__dirname, '../../src/index.ts')).href;
@@ -156,17 +157,18 @@ describe('Domain()', () => {
     }
   });
 
-  it('DOM-018: warns on deprecated (modules, subModules) and unknown options', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('DOM-018: warns on removed (modules, subModules) deprecation notice and unknown options at runtime', async () => {
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
     await runInDomain('billing', `
       import { Domain } from '{{SOURCE}}';
       Domain('billing', { modules: ['users'], subModules: ['sub'], extraFlag: true });
     `, async (r) => {
       expect(r.hasDomain('billing')).toBe(true);
       expect(warnSpy).toHaveBeenCalledTimes(3);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "modules"'));
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Deprecated option "subModules"'));
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown option "extraFlag"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'domain' }), expect.stringContaining('Deprecated option "modules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'domain' }), expect.stringContaining('Deprecated option "subModules"'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'domain' }), expect.stringContaining('Unknown option "extraFlag"'));
     });
   });
 

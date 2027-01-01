@@ -83,7 +83,8 @@ Client('second-eager', () => {
       fs.writeFileSync(
         runnerScript,
         `import assert from 'node:assert/strict';
-import { createApp, getAliasRuntime } from ${JSON.stringify(KERITH_APP_URL)};
+import { createApp } from ${JSON.stringify(KERITH_APP_URL)};
+import { getAliasRuntime } from '@kerith/core/internal';
 import { Client } from '@kerith/identifiers';
 
 // ── Criterio 1: required: true + factory que lanza -> ALIAS_FACTORY_FAILED ──

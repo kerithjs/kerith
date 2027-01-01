@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { getModuleCallerInfo, getFileCallerInfo } from '../../src/core/caller.js';
-// Import via the public entrypoint — this is what @kerith/identifiers will use
-import { getFileCallerInfo as getFileCallerInfoPublic } from '../../src/index.js';
+// Import via the internal entrypoint — this is what @kerith/identifiers will use
+import { getFileCallerInfo as getFileCallerInfoPublic } from '../../src/internal/index.js';
 
 describe('Caller Context Resolution', () => {
   it('should resolve caller file correctly using getFileCallerInfo', () => {

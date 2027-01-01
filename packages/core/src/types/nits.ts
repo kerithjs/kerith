@@ -58,6 +58,8 @@ export interface ReconcileOptions {
   isCi?: boolean;
   similarityThreshold?: number;
   stalePurgeCycles?: number;
+  /** When `false`, skip filesystem writes (shadow file rewrite on clone detection). Default: `true`. */
+  persist?: boolean;
   /** Structured logger. When provided, NITS diagnostic messages are routed
    * through the framework logger instead of raw `console.*` calls. */
   log?: import("./index.js").Logger;

@@ -5,6 +5,8 @@ import ts from 'typescript';
 import { fileURLToPath } from 'node:url';
 import type { KerithConfig } from '../../config/kerith-config.types.js';
 import { scanAliasDeclarations } from '../../bootstrap/alias-scan.js';
+import { scanFromConfig } from '../../bootstrap/scanner.js';
+import { readIndexExports } from '../lib/index-exports-reader.js';
 import { loadConfig } from '../../core/config.js';
 import { createLogger, defaultLogHandler } from '../../core/logger.js';
 
@@ -316,27 +318,28 @@ function inferFactoryReturnTypes(
   return { inferred, hasKerithApp };
 }
 
-function ensureSourceReference(sourceDir: string, aliasesFile: string): void {
+function ensureSourceReference(sourceDir: string, generatedFiles: string[]): void {
   const referenceFile = path.join(sourceDir, 'kerith-env.d.ts');
-  const relativeAliasesFile = path.relative(sourceDir, aliasesFile).replace(/\\/g, '/');
-  const referenceLine = `/// <reference path="${relativeAliasesFile}" />`;
+  const referenceBlock = [
+    ...generatedFiles.map(
+      (file) => `/// <reference path="${path.relative(sourceDir, file).replace(/\\/g, '/')}" />`,
+    ),
+    GENERATED_REFERENCE_MARKER,
+  ].join('\n');
 
   fs.mkdirSync(sourceDir, { recursive: true });
   if (!fs.existsSync(referenceFile)) {
-    writeIfChanged(
-      referenceFile,
-      `${referenceLine}\n${GENERATED_REFERENCE_MARKER}\n`,
-    );
+    writeIfChanged(referenceFile, `${referenceBlock}\n`);
     return;
   }
 
   const existing = fs.readFileSync(referenceFile, 'utf8');
-  if (existing.includes(referenceLine)) return;
+  if (existing.includes(referenceBlock)) return;
 
   if (existing.includes(GENERATED_REFERENCE_MARKER)) {
     const updated = existing.replace(
-      /^\/\/\/ <reference path="[^"]+" \/>\n\/\/ Kerith sync-types reference$/m,
-      `${referenceLine}\n${GENERATED_REFERENCE_MARKER}`,
+      /^(?:\/\/\/ <reference path="[^"]+" \/>\n)+\/\/ Kerith sync-types reference$/m,
+      referenceBlock,
     );
     if (updated === existing) {
       throw new Error(
@@ -350,8 +353,49 @@ function ensureSourceReference(sourceDir: string, aliasesFile: string): void {
   const separator = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
   writeIfChanged(
     referenceFile,
-    `${existing}${separator}\n${referenceLine}\n${GENERATED_REFERENCE_MARKER}\n`,
+    `${existing}${separator}\n${referenceBlock}\n`,
   );
+}
+
+function checkTsconfigIncludesReference(
+  cwd: string,
+  referenceFile: string,
+  warn?: (message: string) => void,
+): void {
+  const tsconfigPath = path.join(cwd, 'tsconfig.json');
+  if (!fs.existsSync(tsconfigPath)) return;
+
+  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+  if (configFile.error) return;
+
+  const parsed = ts.parseJsonConfigFileContent(
+    configFile.config,
+    ts.sys,
+    path.dirname(tsconfigPath),
+  );
+  if (parsed.errors.length > 0) return;
+
+  const normalizedRef = path.resolve(referenceFile);
+  const isIncluded = parsed.fileNames.some((file) => path.resolve(file) === normalizedRef);
+  if (!isIncluded) {
+    const relRef = path.relative(cwd, normalizedRef).replace(/\\/g, '/');
+    warn?.(
+      `tsconfig.json does not include "${relRef}". Add it to "include" or "files" so generated Kerith types take effect.`,
+    );
+  }
+}
+
+function collectGeneratedReferenceFiles(cwd: string, currentFile: string): string[] {
+  const aliasesFile = path.join(cwd, '.kerith', 'types', 'aliases.d.ts');
+  const modulesFile = path.join(cwd, '.kerith', 'types', 'modules.d.ts');
+  const files: string[] = [];
+  if (currentFile === aliasesFile || fs.existsSync(aliasesFile)) {
+    files.push(aliasesFile);
+  }
+  if (currentFile === modulesFile || fs.existsSync(modulesFile)) {
+    files.push(modulesFile);
+  }
+  return files;
 }
 
 export async function generateAliasTypes(
@@ -390,8 +434,98 @@ export async function generateAliasTypes(
   ].join('\n');
 
   writeIfChanged(aliasesFile, content);
-  ensureSourceReference(sourceDir, aliasesFile);
+  ensureSourceReference(sourceDir, collectGeneratedReferenceFiles(cwd, aliasesFile));
+  checkTsconfigIncludesReference(cwd, path.join(sourceDir, 'kerith-env.d.ts'), options?.warn);
   return aliases.length;
+}
+
+function formatExportsUnion(exportsSet: Set<string>): string {
+  if (exportsSet.size === 0) return 'never';
+  return [...exportsSet]
+    .sort((a, b) => a.localeCompare(b))
+    .map((symbol) => JSON.stringify(symbol))
+    .join(' | ');
+}
+
+export async function generateModuleTypes(
+  config: KerithConfig,
+  cwd: string,
+  options?: { warn?: (message: string) => void },
+): Promise<{ modules: number; domains: number }> {
+  const sourceDir = path.resolve(cwd, config.origin ?? 'src');
+  const effectiveConfig: KerithConfig =
+    config.origin || config.modules ? config : { ...config, origin: 'src' };
+  const scan = await scanFromConfig(effectiveConfig, cwd);
+
+  const moduleExports = new Map<string, Set<string>>();
+  const domainExports = new Map<string, Set<string>>();
+
+  for (const domain of scan.domains) {
+    if (!domainExports.has(domain.name)) {
+      domainExports.set(domain.name, new Set<string>());
+    }
+  }
+
+  for (const mod of scan.modules) {
+    const { namedExports } = fs.existsSync(mod.indexPath)
+      ? readIndexExports(mod.indexPath)
+      : { namedExports: [] };
+
+    let modSet = moduleExports.get(mod.name);
+    if (!modSet) {
+      modSet = new Set<string>();
+      moduleExports.set(mod.name, modSet);
+    }
+    for (const sym of namedExports) {
+      modSet.add(sym);
+    }
+
+    if (mod.domain) {
+      let domSet = domainExports.get(mod.domain);
+      if (!domSet) {
+        domSet = new Set<string>();
+        domainExports.set(mod.domain, domSet);
+      }
+      for (const sym of namedExports) {
+        domSet.add(sym);
+      }
+    }
+  }
+
+  const sortedModuleNames = [...moduleExports.keys()].sort((a, b) => a.localeCompare(b));
+  const sortedDomainNames = [...domainExports.keys()].sort((a, b) => a.localeCompare(b));
+
+  const moduleLines = sortedModuleNames.map(
+    (name) => `    ${JSON.stringify(name)}: ${formatExportsUnion(moduleExports.get(name)!)};`,
+  );
+  const domainLines = sortedDomainNames.map(
+    (name) => `    ${JSON.stringify(name)}: ${formatExportsUnion(domainExports.get(name)!)};`,
+  );
+
+  const modulesFile = path.join(cwd, '.kerith', 'types', 'modules.d.ts');
+  const content = [
+    '// Generated by kerith sync-types. Do not edit.',
+    `import '@kerith/core';`,
+    '',
+    `declare module '@kerith/core' {`,
+    '  interface KerithModules {',
+    ...moduleLines,
+    '  }',
+    '  interface KerithDomains {',
+    ...domainLines,
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+
+  writeIfChanged(modulesFile, content);
+  ensureSourceReference(sourceDir, collectGeneratedReferenceFiles(cwd, modulesFile));
+  checkTsconfigIncludesReference(cwd, path.join(sourceDir, 'kerith-env.d.ts'), options?.warn);
+
+  return {
+    modules: sortedModuleNames.length,
+    domains: sortedDomainNames.length,
+  };
 }
 
 export async function runSyncTypes(
@@ -401,12 +535,12 @@ export async function runSyncTypes(
   config?: KerithConfig,
 ): Promise<void> {
   const resolvedConfig = config ?? (await loadConfig());
-  const count = await generateAliasTypes(resolvedConfig, cwd, {
-    warn: (message) => logger.warn(message, { _module: 'alias' }),
-  });
+  const warn = (message: string) => logger.warn(message, { _module: 'alias' });
+  const aliasCount = await generateAliasTypes(resolvedConfig, cwd, { warn });
+  const moduleCounts = await generateModuleTypes(resolvedConfig, cwd, { warn });
   if (!silent) {
     logger.info(
-      `✔ TypeScript alias declarations updated — ${count} alias(es)`,
+      `✔ TypeScript declarations updated — ${aliasCount} alias(es), ${moduleCounts.modules} module(s), ${moduleCounts.domains} domain(s)`,
       { _module: 'alias' },
     );
   }

@@ -18,20 +18,11 @@
       "@modules/health": [
         "./src/modules/health/index.ts"
       ],
-      "@modules/health/*": [
-        "./src/modules/health/*"
-      ],
       "@modules/home": [
         "./src/modules/home/index.ts"
       ],
-      "@modules/home/*": [
-        "./src/modules/home/*"
-      ],
       "@modules/legacy": [
         "./src/modules/legacy/index.ts"
-      ],
-      "@modules/legacy/*": [
-        "./src/modules/legacy/*"
       ]
     }
   },

@@ -1,4 +1,4 @@
-import { registerBindingProvider } from '@kerith/core'
+import { registerBindingProvider } from '@kerith/core/extension'
 
 registerBindingProvider({
   name: 'failing-binding',

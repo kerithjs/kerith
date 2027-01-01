@@ -1,5 +1,6 @@
 // src/http/filter.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
+import type { ErrorMiddlewareHandler } from '../channels/types.js';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 /**
@@ -41,7 +42,7 @@ export function Filter<E extends Error>(
     filePath,
     phase: 'error' as const,
     priority: 1,
-    getHandlers(_controller: unknown): unknown[] {
+    getHandlers(_controller: unknown): ErrorMiddlewareHandler[] {
       return [
         // Exactly 4 parameters — Express error middleware arity requirement.
         (err: unknown, _req: unknown, res: unknown, next: (e?: unknown) => void) => {

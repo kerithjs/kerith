@@ -2,6 +2,7 @@ import { getActiveRegistry } from '../registry.js';
 import { getModuleCallerInfo } from '../caller.js';
 import { normalizePath } from '../utils/paths.js';
 import { KerithError } from '../errors.js';
+import { defaultLogHandler } from '../logger.js';
 import type { DomainOptions } from '../types/hierarchy.js';
 import { assertCalledFromIndex, assertNameMatchesFolder, assertValidDomainName } from './validation.js';
 
@@ -9,7 +10,7 @@ const ALLOWED_DOMAIN_OPTIONS = new Set(['exports', 'description']);
 const FORBIDDEN_DOMAIN_OPTIONS = new Set(['imports', 'shared', 'domain']);
 const DEPRECATED_DOMAIN_OPTIONS = new Set(['modules', 'subModules']);
 
-function validateDomainOptions(name: string, options: DomainOptions): void {
+function validateDomainOptions<D extends string>(name: D, options: DomainOptions<D>): void {
   if (!options || typeof options !== 'object') return;
   for (const key of Object.keys(options)) {
     if (ALLOWED_DOMAIN_OPTIONS.has(key)) continue;
@@ -23,14 +24,18 @@ function validateDomainOptions(name: string, options: DomainOptions): void {
     }
 
     if (DEPRECATED_DOMAIN_OPTIONS.has(key)) {
-      console.warn(
+      defaultLogHandler(
+        'warn',
         `[UNKNOWN_OPTION] Deprecated option "${key}" in Domain("${name}") has no runtime effect and will be removed.`,
+        { _module: 'domain', domain: name, option: key },
       );
       continue;
     }
 
-    console.warn(
+    defaultLogHandler(
+      'warn',
       `[UNKNOWN_OPTION] Unknown option "${key}" in Domain("${name}"). Allowed options: exports, description.`,
+      { _module: 'domain', domain: name, option: key },
     );
   }
 }
@@ -39,7 +44,7 @@ function validateDomainOptions(name: string, options: DomainOptions): void {
  * Declares a Kerith domain (semantic marker). Hierarchy is inferred from the filesystem.
  * Must be called from the domain's index file.
  */
-export function Domain(name: string, options: DomainOptions = {}): void {
+export function Domain<D extends string = string>(name: D, options: DomainOptions<D> = {}): void {
   if (typeof name !== 'string') {
     throw new TypeError(`Domain name must be a string, received ${typeof name}`);
   }
@@ -53,7 +58,7 @@ export function Domain(name: string, options: DomainOptions = {}): void {
   assertCalledFromIndex(indexPath, 'INVALID_DOMAIN_DECLARATION', 'Domain');
 
   const domainExports = Array.isArray(options.exports)
-    ? options.exports.filter((entry): entry is string => typeof entry === 'string')
+    ? (options.exports as unknown[]).filter((entry): entry is string => typeof entry === 'string')
     : undefined;
 
   const normalizedDir = normalizePath(dirPath);

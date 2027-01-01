@@ -7,6 +7,7 @@ import {
   isShadowFileRecord,
   type ShadowFileRecord,
 } from './shadow-file.types.js';
+import { defaultLogHandler } from '../core/logger.js';
 
 // ─── ID Generation ────────────────────────────────────────────────────────────
 
@@ -49,7 +50,7 @@ export function readShadowFile(moduleDirPath: string): ShadowFileRecord | null {
     raw = fs.readFileSync(filePath, 'utf-8');
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`[NITS] Shadow file read error at "${filePath}": ${msg}`);
+    defaultLogHandler('warn', `[NITS] Shadow file read error at "${filePath}": ${msg}`, { _module: 'nits' });
     return null;
   }
 
@@ -57,15 +58,19 @@ export function readShadowFile(moduleDirPath: string): ShadowFileRecord | null {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    console.warn(
-      `[NITS] Shadow file corrupted at "${filePath}", will regenerate.`
+    defaultLogHandler(
+      'warn',
+      `[NITS] Shadow file corrupted at "${filePath}", will regenerate.`,
+      { _module: 'nits' },
     );
     return null;
   }
 
   if (!isShadowFileRecord(parsed)) {
-    console.warn(
-      `[NITS] Shadow file at "${filePath}" has an invalid structure (id/name/createdAt). Will regenerate.`
+    defaultLogHandler(
+      'warn',
+      `[NITS] Shadow file at "${filePath}" has an invalid structure (id/name/createdAt). Will regenerate.`,
+      { _module: 'nits' },
     );
     return null;
   }
@@ -113,8 +118,10 @@ export function writeShadowFile(moduleDirPath: string, record: ShadowFileRecord)
     fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf-8');
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.warn(
-      `[NITS] Could not write shadow file at "${filePath}": ${msg}. Module will use a temporary identity this run.`
+    defaultLogHandler(
+      'warn',
+      `[NITS] Could not write shadow file at "${filePath}": ${msg}. Module will use a temporary identity this run.`,
+      { _module: 'nits' },
     );
   }
 }
@@ -148,7 +155,11 @@ export function ensureShadowFile(
     });
     
     if (!isWithinRoots) {
-      console.warn(`[NITS] Shadow file creation blocked outside modules roots: ${moduleDirPath}`);
+      defaultLogHandler(
+        'warn',
+        `[NITS] Shadow file creation blocked outside modules roots: ${moduleDirPath}`,
+        { _module: 'nits' },
+      );
       return null;
     }
   }
@@ -187,6 +198,6 @@ export function deleteShadowFile(moduleDirPath: string): void {
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`[NITS] Could not delete shadow file at "${filePath}": ${msg}`);
+    defaultLogHandler('warn', `[NITS] Could not delete shadow file at "${filePath}": ${msg}`, { _module: 'nits' });
   }
 }

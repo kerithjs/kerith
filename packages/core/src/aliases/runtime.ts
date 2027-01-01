@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { KerithError } from '../core/errors.js';
+import { defaultLogHandler } from '../core/logger.js';
 import { assertValidIdentifierName } from '../extension/index.js';
 import type { Logger } from '../types/index.js';
 
@@ -333,7 +334,7 @@ class DefaultAliasRuntime implements AliasRuntime {
           if (this.logger?.warn) {
             this.logger.warn(message, { _module: 'alias' });
           } else {
-            console.warn(`[Kerith] ${message}`);
+            defaultLogHandler('warn', message, { _module: 'alias' });
           }
         }
         this.instances.set(key, undefined);
@@ -391,7 +392,7 @@ class DefaultAliasRuntime implements AliasRuntime {
             if (this.logger?.error) {
               this.logger.error(`Error disposing alias "@${key}": ${message}`, { _module: 'shutdown' });
             } else {
-              console.error(`[Kerith] Error disposing alias "@${key}": ${message}`);
+              defaultLogHandler('error', `Error disposing alias "@${key}": ${message}`, { _module: 'shutdown' });
             }
           }
         }

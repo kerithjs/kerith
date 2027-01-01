@@ -46,7 +46,7 @@ export async function runSetupPhase(ctx: BootstrapContext): Promise<void> {
   // ── 2. Pre-loader Warnings ────────────────────────────────────────────────
   if (!preloaderActive && config.resolveAliases !== false) {
     log.warn(
-      "Pre-loader not detected. Alias resolution might fail for top-level imports. Running in legacy mode (v1.4.0).",
+      "Pre-loader not detected. Alias resolution might fail for top-level imports.",
       {
         suggestion:
           'Run "npx kerith sync-preload" and use "node --import ./.kerith/preload.js"',

@@ -3,7 +3,7 @@ import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { _resetExtensionStore } from '@kerith/core'
+import { _resetExtensionStore } from '@kerith/core/extension'
 import { _resetAllChannels } from '@kerith/identifiers'
 
 // Mock infrastructure dependencies so the test runs fully in-memory

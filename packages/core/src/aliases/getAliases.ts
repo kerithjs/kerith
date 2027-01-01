@@ -2,6 +2,7 @@ import path from 'node:path';
 import { getAliasCache } from './cache.js';
 import { registryContext } from '../core/registry.js';
 import type { GetAliasesOptions } from '../types/index.js';
+import { defaultLogHandler } from '../core/logger.js';
 
 let hasWarnedVirtualAlias = false;
 
@@ -34,8 +35,10 @@ export async function getAliases(options: GetAliasesOptions = {}): Promise<Recor
   for (const [alias, target] of Object.entries(allAliases)) {
     if (target.startsWith('kerith-alias:')) {
       if (!hasWarnedVirtualAlias) {
-        console.warn(
-          `[kerith] Virtual alias "${alias}" (${target}) excluded from getAliases(). Virtual aliases resolve to runtime instances and cannot be bundled as static file paths.`
+        defaultLogHandler(
+          'warn',
+          `[kerith] Virtual alias "${alias}" (${target}) excluded from getAliases(). Virtual aliases resolve to runtime instances and cannot be bundled as static file paths.`,
+          { _module: 'alias', alias },
         );
         hasWarnedVirtualAlias = true;
       }

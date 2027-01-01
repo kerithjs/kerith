@@ -1,4 +1,4 @@
-import { registerScheduleProvider } from '@kerith/core'
+import { registerScheduleProvider } from '@kerith/core/extension'
 
 /**
  * Intentionally broken provider — its execute() throws immediately.

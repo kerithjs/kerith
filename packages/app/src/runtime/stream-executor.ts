@@ -1,4 +1,4 @@
-import { registerBindingProvider } from '@kerith/core'
+import { registerBindingProvider } from '@kerith/core/extension'
 import { getBindingPlugins } from '@kerith/identifiers'
 import { loadStreamTransport } from '../adapters/stream.js'
 

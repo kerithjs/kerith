@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { _resetExtensionStore } from '@kerith/core'
+import { _resetExtensionStore } from '@kerith/core/extension'
 import { _resetAllChannels } from '@kerith/identifiers'
 
 describe('Gateway Channel Executor', () => {
@@ -27,7 +27,7 @@ describe('Gateway Channel Executor', () => {
     // Import executor and Gateway after mock is set up (same module instance)
     const { executeGatewayChannel } = await import('../../src/runtime/gateway-executor.js')
     const { Gateway } = await import('@kerith/identifiers')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
     const handler2 = (_socket: unknown) => {}
     Gateway('chat-gateway-test-1', handler2, { namespace: '/chat' })
 
@@ -53,7 +53,7 @@ describe('Gateway Channel Executor', () => {
 
     // Import executor and identifiers fresh after reset (same module instance)
     const { executeGatewayChannel } = await import('../../src/runtime/gateway-executor.js')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
 
     // Import and declare a non-gateway binding (e.g., Worker)
     const { Worker } = await import('@kerith/identifiers')

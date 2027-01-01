@@ -13,18 +13,12 @@ const movedStoreDir = resolve(fixtureDir, 'src/modules/commerce/store-moved');
 // Original commerce index contents
 const originalCommerceIndex = `import { Domain } from '@kerith/core';
 
-Domain('commerce', {
-  subModules: ['catalog'],
-  modules: ['store']
-});
+Domain('commerce');
 `;
 
 const movedCommerceIndex = `import { Domain } from '@kerith/core';
 
-Domain('commerce', {
-  subModules: ['catalog'],
-  modules: ['store-moved']
-});
+Domain('commerce');
 `;
 
 function getCache(dir: string): any {

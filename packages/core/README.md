@@ -311,7 +311,7 @@ export const UserService = {
 | `Repository` | `source`     | `'database' \| 'api' \| 'cache' \| 'file' \| string` | Data source type.        |
 | `Schema`     | `library`    | `'zod' \| 'joi' \| 'yup' \| 'ajv' \| string`         | Validation library used. |
 
-All three also accept `module?: string` (inferred from the parent folder name if omitted) and `description?: string`. These are surfaced via `getRegistry().getAllServices() / getAllRepositories() / getAllSchemas()`.
+All three also accept `module?: string` (inferred from the parent folder name if omitted) and `description?: string`. These are surfaced via the internal registry (`getRegistry()` from `@kerith/core/internal`, `@unstable`).
 
 ---
 
@@ -558,7 +558,6 @@ Config candidates are searched **in this order** from `cwd`, first match wins: `
 | `nits.enabled`             | `boolean`                                | `true`                                                                       | Enables NITS identity tracking.                                                                                                                                   |
 | `nits.similarityThreshold` | `number`                                 | `0.9`                                                                        | Jaccard similarity threshold used by NITS Step 2 (hash-based match).                                                                                              |
 | `aliases`                  | `Record<string, string>`                 | `{}`                                                                         | User alias map — see [Import aliases](#import-aliases).                                                                                                           |
-| `logging.maxRouteLines`    | `number`                                 | `5`                                                                          | Max number of mounted routes logged per module during bootstrap.                                                                                                  |
 | `rules`                    | `QualityRulesConfig`                     | see below                                                                    | Architectural quality rules — see next section.                                                                                                                   |
 
 ### Quality rules
@@ -688,22 +687,20 @@ interface MountedRoute {
 }
 ```
 
-### Registry — `getRegistry()`
+### Registry — `kerith.registry` (and internal `getRegistry()`)
 
-Returns the read-only, `@unstable`-extended registry bound to the current async execution context. Only callable within a `createApp()` scope (or synchronously during its execution — the context is `AsyncLocalStorage`-scoped and ends once `createApp()` resolves).
+The stable `KerithRegistry` is exposed directly on the object returned by `createApp()` as `kerith.registry`.
 
 ```ts
-import { getRegistry } from "@kerith/core";
-
-const registry = getRegistry();
-registry.hasModule("users");
-registry.getModule("payments", "billing"); // domain-aware lookup
-registry.getAllModules();
-registry.hasDomain("billing");
-registry.getAllDomains();
-registry.resolveAlias("@modules/users");
-registry.getAllAliases();
-registry.getRegisteredAliases(); // bare alias keys, no /* wildcards
+const kerith = await createApp(app);
+kerith.registry.hasModule("users");
+kerith.registry.getModule("payments", "billing"); // domain-aware lookup
+kerith.registry.getAllModules();
+kerith.registry.hasDomain("billing");
+kerith.registry.getAllDomains();
+kerith.registry.resolveAlias("@modules/users");
+kerith.registry.getAllAliases();
+kerith.registry.getRegisteredAliases(); // bare alias keys, no /* wildcards
 ```
 
 `KerithRegistry` (stable):
@@ -722,7 +719,7 @@ interface KerithRegistry {
 }
 ```
 
-`KerithRegistryAdvanced` (returned by `getRegistry()`, `@unstable` — may change between minor versions):
+For ecosystem packages and internal tooling, `getRegistry()` is available from the `@unstable` subpath `@kerith/core/internal` (not exported from the root `@kerith/core` entrypoint). It is only callable within a `createApp()` async execution scope and returns `KerithRegistryAdvanced`:
 
 ```ts
 interface KerithRegistryAdvanced extends KerithRegistry {
@@ -730,8 +727,6 @@ interface KerithRegistryAdvanced extends KerithRegistry {
   findCircularDependencies(): string[][];
 }
 ```
-
-Instead accessible directly off the result of `createApp()` is `kerith.registry`, typed as the stable `KerithRegistry`.
 
 ### Logging — `useLogger()` / `createLogger()`
 
@@ -997,11 +992,19 @@ npx kerith sync-tsconfig
 
 ### `kerith sync-types`
 
-Generates `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable. It also creates or updates `<origin>/kerith-env.d.ts` with a reference to the generated declarations. `sync-tsconfig` runs this command's generation as part of its setup.
+Generates:
+- `.kerith/types/aliases.d.ts` with one module declaration per discovered alias-channel specifier (for example, `@config/app`). The default export uses a matching `KerithAliasTypes` entry when declared; otherwise, the command infers the factory's return type with the TypeScript checker and falls back to `unknown` when inference is unavailable.
+- `.kerith/types/modules.d.ts` with `KerithModules` and `KerithDomains` declaration merging for `@kerith/core`, enabling autocomplete and type checking for `Module()`, `Domain()`, `Service()`, `Repository()`, and `Schema()` without executing user code.
+
+It also creates or updates `<origin>/kerith-env.d.ts` with references to the generated declaration files. `sync-tsconfig` and `kerith dev` run this generation automatically during setup and restarts.
 
 ```bash
 npx kerith sync-types
 ```
+
+> **CI & build order:** Always run `kerith sync-types` **before** `tsc` (for example, `"build": "kerith sync-types && tsc"`) so TypeScript does not validate against stale generated declarations.
+
+> **Without generated types:** Before `kerith sync-types` runs (or when `.kerith/types/modules.d.ts` does not exist), `KerithModules` and `KerithDomains` are empty interfaces and all module/domain names and exports fall back to `string`, so existing projects continue to compile without errors. Brand-new modules or domains not yet present in `modules.d.ts` are also accepted by `Module()` and `Domain()`.
 
 Add project-specific types by augmenting the interface exported from `@kerith/app`:
 

@@ -13,7 +13,16 @@ const KERITH_PRELOAD_CONFIG = {
   modulesDir: resolve(__dirname, '../src'),
   aliases: {
     '@modules': resolve(__dirname, '../src'),
-    '@modules/module-a': resolve(__dirname, '../src/modules/nested/module-a'),
+  },
+  contextual: {
+    manualAliases: [],
+    domains: [
+
+    ],
+    modules: [
+      { name: 'module-a', indexPath: resolve(__dirname, '../src/modules/module-a/index.ts'), dirPath: resolve(__dirname, '../src/modules/module-a') },
+      { name: 'module-a', indexPath: resolve(__dirname, '../src/modules/nested/module-a/index.ts'), dirPath: resolve(__dirname, '../src/modules/nested/module-a') },
+    ],
   },
   aliasTable: {},
   preloaded: true,
@@ -23,7 +32,7 @@ const KERITH_PRELOAD_CONFIG = {
 globalThis.__KERITH_PRELOAD_CONFIG__ = KERITH_PRELOAD_CONFIG;
 
 // Create resolve hook with precomputed alias structures at top-level
-const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases);
+const resolveHook = createResolveHook(KERITH_PRELOAD_CONFIG.aliases, KERITH_PRELOAD_CONFIG.contextual);
 
 // Register the hook directly with registerHooks()
 registerHooks({

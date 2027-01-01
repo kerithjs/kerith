@@ -10,6 +10,7 @@ vi.mock("fast-glob", () => ({ default: vi.fn() }));
 vi.mock("../../src/core/config.js", () => ({ loadConfig: vi.fn() }));
 vi.mock("../../src/cli/commands/sync-types.js", () => ({
   generateAliasTypes: vi.fn().mockResolvedValue(0),
+  generateModuleTypes: vi.fn().mockResolvedValue({ modules: 0, domains: 0 }),
 }));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

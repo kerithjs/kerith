@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NITS_REGISTRY_VERSION, KERITH_DIR } from './constants.js';
 import { isValidModuleId } from './nits-id.js';
+import { defaultLogHandler } from '../core/logger.js';
 import { ensureShadowFile, readShadowFile } from './shadow-file.js';
 import { atomicWriteJson } from './atomic-write.js';
 
@@ -55,25 +56,25 @@ export async function loadNitsRegistry(cwd: string): Promise<NitsRegistry | null
     
     // Schema Validation
     if (!isValidRegistry(data)) {
-      console.warn(`[System] Warning: NITS registry at "${fullPath}" has an invalid structure. Ignoring.`);
+      defaultLogHandler('warn', `[System] Warning: NITS registry at "${fullPath}" has an invalid structure. Ignoring.`, { _module: 'nits' });
       return null;
     }
 
     if (data.version !== NITS_REGISTRY_VERSION) {
-      console.warn(`[System] Warning: NITS registry version mismatch (found ${data.version}, expected ${NITS_REGISTRY_VERSION}).`);
+      defaultLogHandler('warn', `[System] Warning: NITS registry version mismatch (found ${data.version}, expected ${NITS_REGISTRY_VERSION}).`, { _module: 'nits' });
     }
 
     // Deep validation of module IDs
     for (const id of Object.keys(data.modules)) {
       if (!isValidModuleId(id)) {
-        console.warn(`[System] Warning: Corrupt NITS ID found in registry: ${id}. Registry considered invalid.`);
+        defaultLogHandler('warn', `[System] Warning: Corrupt NITS ID found in registry: ${id}. Registry considered invalid.`, { _module: 'nits' });
         return null;
       }
     }
     
     return data as NitsRegistry;
   } catch (err: any) {
-    console.warn(`[System] Warning: Failed to load NITS registry at "${fullPath}": ${err.message}`);
+    defaultLogHandler('warn', `[System] Warning: Failed to load NITS registry at "${fullPath}": ${err.message}`, { _module: 'nits' });
     return null;
   }
 }
@@ -113,24 +114,30 @@ function isValidRegistry(data: any): data is NitsRegistry {
       .filter(f => m[f] === undefined || m[f] === null);
 
     if (missing.length > 0) {
-      console.warn(
-        `[System] Warning: Module record "${id}" is missing required fields: ${missing.join(', ')}. Registry considered invalid.`
+      defaultLogHandler(
+        'warn',
+        `[System] Warning: Module record "${id}" is missing required fields: ${missing.join(', ')}. Registry considered invalid.`,
+        { _module: 'nits' },
       );
       return false;
     }
 
     // Validate status is a known enum value (guards against corrupted/future registries).
     if (!VALID_NITS_STATUSES.has(m.status)) {
-      console.warn(
-        `[System] Warning: Module record "${id}" has an unrecognised status "${m.status}". Expected one of: ${[...VALID_NITS_STATUSES].join(', ')}. Registry considered invalid.`
+      defaultLogHandler(
+        'warn',
+        `[System] Warning: Module record "${id}" has an unrecognised status "${m.status}". Expected one of: ${[...VALID_NITS_STATUSES].join(', ')}. Registry considered invalid.`,
+        { _module: 'nits' },
       );
       return false;
     }
 
     // Validate identifiers is an actual array (not just non-null).
     if (!Array.isArray(m.identifiers)) {
-      console.warn(
-        `[System] Warning: Module record "${id}" has invalid identifiers field (expected Array, got ${typeof m.identifiers}). Registry considered invalid.`
+      defaultLogHandler(
+        'warn',
+        `[System] Warning: Module record "${id}" has invalid identifiers field (expected Array, got ${typeof m.identifiers}). Registry considered invalid.`,
+        { _module: 'nits' },
       );
       return false;
     }
@@ -208,8 +215,10 @@ export function scanShadowFiles(
       // (FS race condition). Exclude this module — it will surface as `stale`
       // in the reconciler and eventually as `deleted` if its shadow ID is gone.
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `[NITS] Shadow file scan skipped for "${dirPath}": ${msg}. Module will be treated as legacy this cycle.`
+      defaultLogHandler(
+        'warn',
+        `[NITS] Shadow file scan skipped for "${dirPath}": ${msg}. Module will be treated as legacy this cycle.`,
+        { _module: 'nits' },
       );
     }
   }

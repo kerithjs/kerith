@@ -49,6 +49,9 @@ export interface KerithConfig {
   /**
    * Global timeout in milliseconds for graceful shutdown (covering HTTP server
    * close, `on-shutdown` schedules, `onShutdown` hook, and alias disposal).
+   * - Omitted: defaults to `10000`.
+   * - `0`: disables the timeout (wait indefinitely).
+   * - Integer between `1` and `2147483647`: enforced timeout in ms.
    * When exceeded, open connections are forcefully closed and the process exits with code 1.
    * @default 10000
    */

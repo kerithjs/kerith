@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { _resetExtensionStore } from '@kerith/core'
+import { _resetExtensionStore } from '@kerith/core/extension'
 import { _resetAllChannels } from '@kerith/identifiers'
 
 describe('Stream Channel Executor', () => {
@@ -27,7 +27,7 @@ describe('Stream Channel Executor', () => {
     // Import executor and Stream after mock is set up (same module instance)
     const { executeStreamChannel } = await import('../../src/runtime/stream-executor.js')
     const { Stream } = await import('@kerith/identifiers')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
     const handler = async (_chunk: unknown) => {}
     Stream('audio-chunks-stream-test-1', handler, { backpressure: true })
 
@@ -53,7 +53,7 @@ describe('Stream Channel Executor', () => {
 
     // Import executor fresh after reset (same module instance)
     const { executeStreamChannel } = await import('../../src/runtime/stream-executor.js')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
 
     // Import and declare a non-stream binding (e.g., Worker)
     const { Worker } = await import('@kerith/identifiers')

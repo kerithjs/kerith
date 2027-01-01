@@ -38,22 +38,128 @@ const CONFIG_CANDIDATES = [
   'kerith.config.mjs',
 ] as const;
 
-const KNOWN_CONFIG_KEYS = new Set([
-  'modules',
-  'origin',
-  'prefix',
-  'strict',
-  'resolveAliases',
-  'logLevel',
-  'logFormat',
-  'nits',
-  'requirePreloader',
-  'rules',
-  'aliases',
-  'moduleLoadTimeoutMs',
-  'shutdownTimeoutMs',
-  'handleProcessErrors',
-]);
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type ConfigValidator = (
+  value: unknown,
+  keyPath: string,
+  logger: LogHandler,
+  configPath: string | null,
+) => void;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function throwInvalidConfig(
+  keyPath: string,
+  received: unknown,
+  expected: string,
+  configPath: string | null,
+): never {
+  const fileLabel = configPath ? ` in "${path.basename(configPath)}"` : '';
+  throw new KerithError(
+    'INVALID_CONFIG_VALUE',
+    `[INVALID_CONFIG_VALUE] Invalid "${keyPath}"${fileLabel}: received ${String(received)}, expected ${expected}.`,
+    keyPath,
+  );
+}
+
+const optionalString: ConfigValidator = (value, keyPath, _logger, configPath) => {
+  if (value !== undefined && typeof value !== 'string') {
+    throwInvalidConfig(keyPath, value, 'a string', configPath);
+  }
+};
+
+const optionalBoolean: ConfigValidator = (value, keyPath, _logger, configPath) => {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throwInvalidConfig(keyPath, value, 'a boolean', configPath);
+  }
+};
+
+const optionalTimeoutMs: ConfigValidator = (value, keyPath, _logger, configPath) => {
+  if (value === undefined) return;
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_TIMEOUT_MS
+  ) {
+    throwInvalidConfig(
+      keyPath,
+      value,
+      `an integer between 0 and ${MAX_TIMEOUT_MS} (0 disables the timeout)`,
+      configPath,
+    );
+  }
+};
+
+function objectSchema(
+  fields: Record<string, ConfigValidator>,
+): ConfigValidator {
+  return (value, keyPath, logger, configPath) => {
+    if (value === undefined) return;
+    if (!isPlainObject(value)) {
+      throwInvalidConfig(keyPath, value, 'a plain object', configPath);
+    }
+    for (const [subKey, subVal] of Object.entries(value)) {
+      const subPath = keyPath ? `${keyPath}.${subKey}` : subKey;
+      const validator = fields[subKey];
+      if (!validator) {
+        logger(
+          'warn',
+          `[UNKNOWN_CONFIG_OPTION] Unknown option "${subPath}" in kerith.config.`,
+          { _module: 'config', option: subPath },
+        );
+        continue;
+      }
+      validator(subVal, subPath, logger, configPath);
+    }
+  };
+}
+
+const noopValidator: ConfigValidator = () => {};
+
+const NITS_SCHEMA = objectSchema({
+  enabled: optionalBoolean,
+  similarityThreshold: noopValidator, // range checked with warn+fallback below
+});
+
+const RULES_SCHEMA = objectSchema({
+  maxModuleDepth: noopValidator,
+  fanOutThreshold: noopValidator,
+  fanInThreshold: noopValidator,
+  maxModuleFiles: noopValidator,
+  maxSubModulesPerModule: noopValidator,
+  maxModuleExports: noopValidator,
+  unusedExports: noopValidator,
+  emptyModule: noopValidator,
+  circularDependency: noopValidator,
+  stalePurgeCycles: noopValidator,
+  moduleLoadTimeout: noopValidator,
+});
+
+const CONFIG_SCHEMA = {
+  modules: optionalString,
+  origin: optionalString,
+  prefix: optionalString,
+  strict: optionalBoolean,
+  resolveAliases: optionalBoolean,
+  logLevel: noopValidator, // validated with warn+fallback below for compatibility
+  logFormat: noopValidator, // validated with warn+fallback below for compatibility
+  nits: NITS_SCHEMA,
+  requirePreloader: optionalBoolean,
+  rules: RULES_SCHEMA,
+  shutdownTimeoutMs: optionalTimeoutMs,
+  handleProcessErrors: optionalBoolean,
+  aliases: (value, keyPath, _logger, configPath) => {
+    if (value !== undefined && !isPlainObject(value)) {
+      throwInvalidConfig(keyPath, value, 'a plain object mapping alias keys to paths', configPath);
+    }
+  },
+} satisfies Record<keyof Required<KerithConfig>, ConfigValidator>;
+
+const LEGACY_CONFIG_KEYS = new Set(['moduleLoadTimeoutMs']);
 
 const NON_STATIC_GLOBAL_CALLS = new Set([
   'fetch',
@@ -228,14 +334,20 @@ export async function loadKerithConfig(
 
   // ── 2.5 Validations ────────────────────────────────────────────────────────
   if (fileConfig && typeof fileConfig === 'object') {
-    for (const key of Object.keys(fileConfig)) {
-      if (!KNOWN_CONFIG_KEYS.has(key)) {
+    for (const [key, value] of Object.entries(fileConfig)) {
+      if (LEGACY_CONFIG_KEYS.has(key)) {
+        continue;
+      }
+      const validator = (CONFIG_SCHEMA as Record<string, ConfigValidator>)[key];
+      if (!validator) {
         logger(
           'warn',
           `[UNKNOWN_CONFIG_OPTION] Unknown root option "${key}" in kerith.config.`,
           { _module: 'config', option: key },
         );
+        continue;
       }
+      validator(value, key, logger, configPath);
     }
   }
 

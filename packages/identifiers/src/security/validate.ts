@@ -1,5 +1,6 @@
 // src/security/validate.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
+import type { MiddlewareHandler } from '../channels/types.js';
 import { registerMiddlewarePlugin } from '../channels/index.js';
 
 export interface ValidatableSchema {
@@ -56,10 +57,10 @@ export function Validate(
     filePath,
     phase: 'pre' as const,
     priority: 0.5,
-    getHandlers(controller: unknown): unknown[] {
+    getHandlers(controller: unknown): MiddlewareHandler[] {
       // Requires controller.metadata?.validate (ControllerEntry extension — §0.3 resolved in Core).
       const entry = controller as { metadata?: { validate?: string } } | null | undefined;
-      console.log('Validate getHandlers for', name, 'on', entry?.metadata); if (entry?.metadata?.validate !== name) return []; console.log('Validate matches!');
+      if (entry?.metadata?.validate !== name) return [];
 
       return [
         async (req: unknown, res: unknown, next: unknown) => {

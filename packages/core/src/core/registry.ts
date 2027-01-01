@@ -38,18 +38,18 @@ export type {
 
 export type FeatureRegistration = FileEntry;
 
-const toRegisteredModule = (entry: ModuleEntry): RegisteredModule => ({
+const toModuleRegistration = (entry: ModuleEntry): ModuleRegistration => ({
   id: entry.nitsId,
   name: entry.name,
   domain: entry.domain,
   path: entry.path,
-  imports: entry.imports,
-  exports: entry.exports,
+  imports: [...entry.imports],
+  exports: [...entry.exports],
   controllers: entry.controllers.map((c) => c.name),
 });
 
-const toModuleRegistration = (entry: ModuleEntry): ModuleRegistration =>
-  toRegisteredModule(entry);
+const toRegisteredModule = (entry: ModuleEntry): RegisteredModule =>
+  toModuleRegistration(entry);
 
 /**
  * Extended interface for internal use (includes mutators)

@@ -4,6 +4,7 @@ import { NITS_REGISTRY_VERSION } from "../../src/nits/constants.js";
 import type { NitsRegistry, DiscoveredModule } from "../../src/types/nits.js";
 import * as shadowFileAPI from "../../src/nits/shadow-file.js";
 import * as nitsHash from "../../src/nits/nits-hash.js";
+import * as pinoModule from "../../src/core/pino-instance.js";
 
 vi.mock("../../src/nits/nits-hash.js", async () => {
   const actual = await vi.importActual("../../src/nits/nits-hash.js");
@@ -159,7 +160,8 @@ describe("NITS Reconciler - Step 0 (Shadow File Identity)", () => {
       },
     ];
 
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy, info: vi.fn() } as any);
 
     const result = reconcile(discovered, previous, cwd);
 
@@ -180,7 +182,10 @@ describe("NITS Reconciler - Step 0 (Shadow File Identity)", () => {
       name: "users-copy"
     }));
 
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Duplicate module identity detected"));
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ module: "nits" }),
+      expect.stringContaining("Duplicate module identity detected"),
+    );
     warnSpy.mockRestore();
   });
 

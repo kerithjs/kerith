@@ -148,10 +148,16 @@ export interface HttpLogger {
 
 export type {
   HierarchyLevel,
+  KerithModules,
+  KerithDomains,
+  ModuleName,
+  DomainName,
   DomainOptions,
   SubModuleOptions,
   ModuleOptions,
 } from '../core/types/hierarchy.js';
+
+import type { ModuleName, DomainName } from '../core/types/hierarchy.js';
 
 export interface ControllerOptions {
   /** Direct middleware handlers applied to all routes. Mounted before the router. Default: []. */
@@ -163,22 +169,22 @@ export interface ControllerOptions {
 
 export interface ServiceOptions {
   /** The module this service belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
 }
 
 export interface RepositoryOptions {
   /** The module this repository belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Data source type this repository talks to. */
-  source?: 'database' | 'api' | 'cache' | 'file' | string;
+  source?: 'database' | 'api' | 'cache' | 'file' | (string & {});
 }
 
 /** Internal registry entry for a registered service. */
@@ -204,13 +210,13 @@ export interface RepositoryEntry {
 
 export interface SchemaOptions {
   /** The module this schema belongs to. If omitted, inferred from the owning module in the registry or parent folder name. */
-  module?: string;
+  module?: ModuleName;
   /** Optional domain override. If omitted, inferred from the owning module/domain in the registry. */
-  domain?: string;
+  domain?: DomainName;
   /** Description — for documentation and future tooling. */
   description?: string;
   /** Validation library used to define this schema. */
-  library?: 'zod' | 'joi' | 'yup' | 'ajv' | string;
+  library?: 'zod' | 'joi' | 'yup' | 'ajv' | (string & {});
 }
 
 /** Internal registry entry for a registered schema. */
@@ -314,9 +320,9 @@ export interface RegisteredModule {
   name: string;
   domain?: string;
   path: string;         // absolute path to the module directory
-  imports: string[];    // names of modules this module depends on
-  exports: string[];    // declared and validated export names
-  controllers: string[]; // names of mounted controllers
+  readonly imports: readonly string[];    // names of modules this module depends on
+  readonly exports: readonly string[];    // declared and validated export names
+  readonly controllers: readonly string[]; // names of mounted controllers
 }
 
 export interface MountedRoute {
@@ -370,8 +376,8 @@ export type KerithAppState = 'booting' | 'booted' | 'stopping' | 'failed';
 
 export interface KerithApp {
   readonly state: KerithAppState;
-  modules: RegisteredModule[];
-  routes: MountedRoute[];
+  readonly modules: readonly RegisteredModule[];
+  readonly routes: readonly MountedRoute[];
   registry: KerithRegistry;
   /**
    * Runtime metadata about the Kerith pre-loader.

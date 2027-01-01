@@ -1,7 +1,7 @@
 // src/structural/_structural-factory.ts
 
 import path from 'node:path';
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
 import type { IdentifierCategory } from '../catalog/metadata.js';
 import type { BaseStructuralOptions } from './types.js';
 import { registerStructuralEntry } from './store.js';

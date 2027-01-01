@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Linter } from 'eslint';
-import { getLintSeverity } from '@kerith/core';
+import { getLintSeverity } from '@kerith/core/internal';
 import noUndeclaredImports from './rules/no-undeclared-imports.js';
 import noOwnDomainFacadeImports from './rules/no-own-domain-facade-imports.js';
 import noUndeclaredShared from './rules/no-undeclared-shared.js';

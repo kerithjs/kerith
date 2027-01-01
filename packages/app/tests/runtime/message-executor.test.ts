@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { _resetExtensionStore } from '@kerith/core'
+import { _resetExtensionStore } from '@kerith/core/extension'
 import { _resetAllChannels } from '@kerith/identifiers'
 
 describe('Message Channel Executor', () => {
@@ -27,7 +27,7 @@ describe('Message Channel Executor', () => {
     // Import executor and Message after mock is set up (same module instance)
     const { executeMessageChannel } = await import('../../src/runtime/message-executor.js')
     const { Message } = await import('@kerith/identifiers')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
     const handler = async (_msg: unknown) => {}
     Message('user-created-message-test-1', handler, { group: 'email-service' })
 
@@ -53,7 +53,7 @@ describe('Message Channel Executor', () => {
 
     // Import executor fresh after reset (same module instance)
     const { executeMessageChannel } = await import('../../src/runtime/message-executor.js')
-    const { getRegisteredBindingProviders } = await import('@kerith/core')
+    const { getRegisteredBindingProviders } = await import('@kerith/core/extension')
 
     // Import and declare a non-message binding (e.g., Worker)
     const { Worker } = await import('@kerith/identifiers')

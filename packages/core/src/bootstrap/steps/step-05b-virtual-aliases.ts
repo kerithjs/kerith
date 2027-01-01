@@ -32,6 +32,7 @@ import {
 } from "../alias-table.js";
 import { CacheManager } from "../../cache/bootstrap-cache.js";
 import { KERITH_VERSION } from "../version.js";
+import { defaultLogHandler } from "../../core/logger.js";
 import type { BootstrapContext } from "../context.js";
 import { KerithError } from "../../core/errors.js";
 import { getRuntimeSeverity } from "../../core/severity-table.js";
@@ -107,7 +108,7 @@ function warnOrThrowAliasConflicts(
       if (ctx.log) {
         ctx.log.warn(message, { _module: "alias", alias, specifier, destination });
       } else {
-        console.warn(`[Kerith] ${message}`);
+        defaultLogHandler('warn', message, { _module: "alias", alias, specifier, destination });
       }
     }
   }
@@ -174,7 +175,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
         const tsOptions = resolveTsConfigOptions(ctx.cwd);
         const warnCallback = ctx.log
           ? (msg: string) => ctx.log!.warn(msg, { _module: 'alias' })
-          : (msg: string) => console.warn(`[Kerith] ${msg}`);
+          : (msg: string) => defaultLogHandler('warn', msg, { _module: 'alias' });
 
         if (process.env.NODE_ENV === 'production') {
           // Rule in architecture.md §5: production always does a full scan when there is no alias-table.json
@@ -183,7 +184,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
           if (ctx.log) {
             ctx.log.warn(warnMsg, { _module: 'alias' });
           } else {
-            console.warn(warnMsg);
+            defaultLogHandler('warn', warnMsg, { _module: 'alias' });
           }
 
           const scan = await scanAliasDeclarations({
@@ -261,7 +262,7 @@ export async function runVirtualAliases(ctx: BootstrapContext): Promise<void> {
       if (ctx.log) {
         ctx.log.warn(`[alias-scan] Static alias scan failed: ${msg}`, { _module: 'alias' });
       } else {
-        console.warn(`[alias-scan] Static alias scan failed: ${msg}`);
+        defaultLogHandler('warn', `[alias-scan] Static alias scan failed: ${msg}`, { _module: 'alias' });
       }
     }
   }

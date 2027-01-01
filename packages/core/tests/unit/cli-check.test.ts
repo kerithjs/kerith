@@ -479,10 +479,38 @@ describe('kerith check', () => {
         });
 
         const cmd = checkCommand();
-        await cmd.parseAsync(['node', 'test', '--module', 'orders']);
+        await cmd.parseAsync(['node', 'test', '--module', 'orders', '--write']);
         
-        // Ensure the artifact was purged.
+        // Ensure the artifact was purged when --write is passed.
         expect(mockRegistry.modules['mod_artifact']).toBeUndefined();
+      });
+
+      it('does not purge or save NITS registry by default without --write (B-12)', async () => {
+        const mockRegistry = {
+          project: 'test',
+          version: NITS_REGISTRY_VERSION,
+          lastCheck: '',
+          modules: {
+            'mod_artifact': { id: 'mod_artifact', name: 'dist_mod', path: 'dist/modules/old', status: 'active', identifiers: [] }
+          }
+        };
+        vi.spyOn(nitsStore, 'loadNitsRegistry').mockResolvedValue(mockRegistry as any);
+        const saveSpy = vi.spyOn(nitsStore, 'saveNitsRegistry').mockResolvedValue();
+        const recSpy = vi.spyOn(nitsReconciler, 'reconcile').mockReturnValue({
+          confirmed: [], moved: [], candidates: [], stale: [], deleted: [], newModules: []
+        });
+
+        const cmd = checkCommand();
+        await cmd.parseAsync(['node', 'test', '--module', 'orders']);
+
+        expect(mockRegistry.modules['mod_artifact']).toBeDefined();
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(recSpy).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+          expect.objectContaining({ persist: false }),
+        );
       });
 
       it('maps NITS ID and resolvedBy for moved and candidate records', async () => {
@@ -498,7 +526,7 @@ describe('kerith check', () => {
         // If it runs without throwing, we've successfully mapped the nodes.
       });
 
-      it('sets process.exitCode to 1 if there are stale or deleted modules', async () => {
+      it('does not set process.exitCode to 1 when there are only stale or deleted modules (B-12)', async () => {
         vi.spyOn(nitsReconciler, 'reconcile').mockReturnValue({
           confirmed: [], moved: [], candidates: [], 
           stale: [{ id: 'mod_stale' } as any], 
@@ -512,7 +540,7 @@ describe('kerith check', () => {
         const cmd = checkCommand();
         await cmd.parseAsync(['node', 'test', '--module', 'orders']);
         
-        expect(process.exitCode).toBe(1);
+        expect(process.exitCode).toBe(0);
 
         // Restore
         process.exitCode = originalExitCode;
@@ -548,6 +576,98 @@ describe('kerith check', () => {
       
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Pre-loader version mismatch'));
       consoleSpy.mockRestore();
+    });
+
+    it('rejects invalid --level and --format values (B-06)', async () => {
+      const cmdLevel = checkCommand();
+      await expect(
+        cmdLevel.parseAsync(['node', 'test', '--level', 'bogus']),
+      ).rejects.toThrow(/Invalid --level "bogus"/);
+
+      const cmdFormat = checkCommand();
+      await expect(
+        cmdFormat.parseAsync(['node', 'test', '--format', 'nope']),
+      ).rejects.toThrow(/Invalid --format "nope"/);
+    });
+
+    it('emits valid JSON to stdout and routes preloader warnings to stderr with --format json (B-01)', async () => {
+      vi.spyOn(fs, 'existsSync').mockImplementation((p: any) => {
+        if (typeof p === 'string' && p.includes('preload.js')) return false;
+        return true;
+      });
+
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const cmd = checkCommand();
+      try {
+        await cmd.parseAsync(['node', 'test', '--format', 'json']);
+      } catch {
+        // Violations in fixture are expected to throw after printing JSON
+      }
+
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Pre-loader not detected'));
+      expect(logSpy).toHaveBeenCalledTimes(1);
+      expect(() => JSON.parse(logSpy.mock.calls[0][0])).not.toThrow();
+
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    });
+
+    it('blocks with --strict when only warn-level system violations exist (B-02)', async () => {
+      const tmpRoot = path.join(fixturePath, '..', `strict-warn-tmp-${Date.now()}`);
+      const aDir = path.join(tmpRoot, 'src', 'modules', 'alpha');
+      fs.mkdirSync(aDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(aDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('alpha', { imports: ['beta'] });\n",
+      );
+      const bDir = path.join(tmpRoot, 'src', 'modules', 'beta');
+      fs.mkdirSync(bDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(bDir, 'index.ts'),
+        "import { Module } from '@kerith/core';\nModule('beta', { imports: [] });\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpRoot, 'kerith.config.js'),
+        "export default { modules: 'src/modules/*', strict: false, nits: { enabled: false } };",
+      );
+
+      const originalCwd = process.cwd();
+      const loadSpy = vi.spyOn(configModule, 'loadConfig').mockResolvedValue({
+        modules: 'src/modules/*',
+        origin: undefined,
+        prefix: '',
+        strict: false,
+        resolveAliases: false,
+        aliases: {},
+        logger: () => {},
+        logLevel: 'error',
+        logFormat: 'pretty',
+        nits: { enabled: false },
+        requirePreloader: false,
+        shutdownTimeoutMs: 10000,
+        handleProcessErrors: false,
+        rules: { moduleLoadTimeout: 30000, stalePurgeCycles: 5 },
+        resolvedAliases: new Map(),
+        resolvedRules: DEFAULT_QUALITY_RULES,
+      } as any);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        process.chdir(tmpRoot);
+        const cmd = checkCommand();
+        await expect(
+          cmd.parseAsync(['node', 'test', '--strict', '--format', 'json']),
+        ).rejects.toThrow(/Structural integrity violations found/);
+      } finally {
+        process.chdir(originalCwd);
+        loadSpy.mockRestore();
+        logSpy.mockRestore();
+        errSpy.mockRestore();
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
   });
 });

@@ -17,6 +17,7 @@ import {
   buildUpdatedNitsRegistry,
 } from "../../src/nits/nits-reconciler.js";
 import { NITS_REGISTRY_VERSION } from "../../src/nits/constants.js";
+import * as pinoModule from "../../src/core/pino-instance.js";
 import type {
   NitsRegistry,
   NitsModuleRecord,
@@ -444,17 +445,18 @@ describe("NITS Reconciler — Shadow File Cloning", () => {
       makeDisc("auth-copy", `${CWD}/src/auth-copy`, "mod_aabbccdd"),
     ];
 
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy, info: vi.fn() } as any);
 
     reconcile(discovered, previous, CWD);
 
     const cloneWarnings = warnSpy.mock.calls.filter(
-      ([msg]) => typeof msg === "string" && msg.includes("Duplicate module identity detected")
+      ([_meta, msg]) => typeof msg === "string" && msg.includes("Duplicate module identity detected")
     );
     // Exactly ONE warning per collision (the clone, not the original)
     expect(cloneWarnings).toHaveLength(1);
 
-    warnSpy.mockRestore();
+    pinoSpy.mockRestore();
   });
 
   it("two discovered with same shadowFile.id, neither in previous registry → both get new IDs, at-least-one warning", async () => {
@@ -471,7 +473,8 @@ describe("NITS Reconciler — Shadow File Cloning", () => {
       makeDisc("beta",  `${CWD}/src/beta`,  "mod_deadbeef"), // shares ID with alpha
     ];
 
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    const pinoSpy = vi.spyOn(pinoModule, "getPinoInstance").mockReturnValue({ warn: warnSpy, info: vi.fn() } as any);
 
     const result = reconcile(discovered, previous, CWD);
 
@@ -493,11 +496,11 @@ describe("NITS Reconciler — Shadow File Cloning", () => {
     // At least one warning is emitted (one per cloned disc — both are treated as
     // clones when there is no prev registry record to anchor the original)
     const cloneWarnings = warnSpy.mock.calls.filter(
-      ([msg]) => typeof msg === "string" && msg.includes("Duplicate module identity detected")
+      ([_meta, msg]) => typeof msg === "string" && msg.includes("Duplicate module identity detected")
     );
     expect(cloneWarnings.length).toBeGreaterThanOrEqual(1);
 
-    warnSpy.mockRestore();
+    pinoSpy.mockRestore();
   });
 });
 

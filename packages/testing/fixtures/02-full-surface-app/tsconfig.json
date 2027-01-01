@@ -23,14 +23,8 @@
       "@modules/catalog": [
         "./src/modules/catalog/index.ts"
       ],
-      "@modules/catalog/*": [
-        "./src/modules/catalog/*"
-      ],
       "@modules/health": [
         "./src/modules/health/index.ts"
-      ],
-      "@modules/health/*": [
-        "./src/modules/health/*"
       ],
       "@provider/data": [
         "./src/infrastructure/data.provider.ts"

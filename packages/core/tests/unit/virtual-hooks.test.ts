@@ -166,7 +166,7 @@ describe('virtual-hooks (core/src/aliases/virtual-hooks.ts)', () => {
   it('verifies real Node.js ESM resolve+load and LIFO precedence in native process', () => {
     // Tests resolve+load end-to-end in real Node ESM subprocess where registerHooks loader thread is active
     const script = `
-      import { registerVirtualAliasHooks, activateAliasResolver, getAliasRuntime } from './dist/index.js';
+      import { registerVirtualAliasHooks, activateAliasResolver, getAliasRuntime } from './dist/internal/index.js';
 
       const runtime = getAliasRuntime();
       runtime.declare({

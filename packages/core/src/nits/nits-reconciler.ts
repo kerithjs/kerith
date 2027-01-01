@@ -5,6 +5,7 @@ import { generateModuleId } from './nits-id.js';
 import { generateModuleId as generateShadowId, deleteShadowFile, writeShadowFile } from './shadow-file.js';
 import { SHADOW_FILE_VERSION } from './shadow-file.types.js';
 import { KerithError } from '../core/errors.js';
+import { defaultLogHandler } from '../core/logger.js';
 import { normalizePath } from '../core/utils/paths.js';
 import type {
   NitsRegistry,
@@ -62,10 +63,11 @@ export function reconcile(
   // Internal log helper — routes through the framework logger when available,
   // falls back to console.* so calls from CLI/tests without a logger still work.
   const nitsWarn = (msg: string) =>
-    options.log ? options.log.warn(msg, { _module: 'nits' }) : console.warn(msg);
+    options.log ? options.log.warn(msg, { _module: 'nits' }) : defaultLogHandler('warn', msg, { _module: 'nits' });
   const nitsInfo = (msg: string) =>
-    options.log ? options.log.info(msg, { _module: 'nits' }) : console.info(msg);
+    options.log ? options.log.info(msg, { _module: 'nits' }) : defaultLogHandler('info', msg, { _module: 'nits' });
 
+  const persist = options.persist !== false;
   const result: ReconciliationResult = {
     confirmed: [],
     moved: [],
@@ -163,13 +165,15 @@ export function reconcile(
           nitsWarn(
             `[NITS] Duplicate module identity detected. "${disc.dirPath}" was assigned a new ID (${newId}). Was it copied from "${originalPath}"?`
           );
-          deleteShadowFile(disc.dirPath);  // remove the cloned ID
-          writeShadowFile(disc.dirPath, {  // write the corrected ID
-            version: SHADOW_FILE_VERSION,
-            id: newId,
-            name: disc.name,
-            createdAt: new Date().toISOString(),
-          });
+          if (persist) {
+            deleteShadowFile(disc.dirPath);  // remove the cloned ID
+            writeShadowFile(disc.dirPath, {  // write the corrected ID
+              version: SHADOW_FILE_VERSION,
+              id: newId,
+              name: disc.name,
+              createdAt: new Date().toISOString(),
+            });
+          }
           const record = createRecord(newId, disc, 'active', 'shadow-file');
           usedIds.add(newId);
           result.newModules.push(record);

@@ -18,14 +18,8 @@
       "@modules/health": [
         "./src/modules/health/index.ts"
       ],
-      "@modules/health/*": [
-        "./src/modules/health/*"
-      ],
       "@modules/items": [
         "./src/modules/items/index.ts"
-      ],
-      "@modules/items/*": [
-        "./src/modules/items/*"
       ]
     }
   },

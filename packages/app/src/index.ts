@@ -84,9 +84,9 @@ export async function createApp(app: any, options: AppCreateAppOptions = {}): Pr
 // Re-export the full public surface.
 // Note: our explicit createApp export above overrides the one from @kerith/core.
 export * from '@kerith/core'
-// @ts-expect-error -- AliasIdentifierOptions and Logger are also exported from @kerith/core
+// @ts-expect-error -- Logger is also exported from @kerith/core
 export * from '@kerith/identifiers'
-export type { IdentifierCategory, IdentifierMetadata } from '@kerith/core'
+export type { IdentifierCategory, IdentifierMetadata } from '@kerith/core/extension'
 
 /**
  * Augment this interface to provide types for `@prefix/name` alias-channel imports.

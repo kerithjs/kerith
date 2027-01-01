@@ -27,8 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Configurable `shutdownTimeoutMs` (default `10000` ms) in `KerithConfig`, closing idle keep-alive connections (`closeIdleConnections()`) on shutdown and forcing `closeAllConnections()` on timeout.
   - Opt-in `handleProcessErrors` (`false` by default) in `KerithConfig` to handle `uncaughtException` and `unhandledRejection`, logging under `[system]` or `[app]`, running graceful shutdown, and exiting with code `1`.
 
+- **`kerith sync-types` module & domain declarations (E3-1, E3-6)**: `kerith sync-types` (and `sync-tsconfig` / `kerith dev`) now generates `.kerith/types/modules.d.ts` with `KerithModules` and `KerithDomains` declaration merging for `@kerith/core` using static scanning (`scanFromConfig` + `readIndexExports`, without executing user code). `Module()`, `Domain()`, `Service()`, `Repository()`, and `Schema()` validate and autocomplete against the generated names/exports, falling back to `string` when no generated file exists.
+- **Public surface split (`@kerith/core/internal`, E4-3)**: Replaced wildcard `export *` in `src/index.ts` with explicit named exports and moved shared internal helpers to the `@unstable` `@kerith/core/internal` subpath.
+
 ### Changed
 
+- **Strict & read-only public types (E3-5)**:
+  - `ModuleOptions.shared` narrowed to `'@shared'[]`.
+  - `RepositoryOptions.source` and `SchemaOptions.library` use `(string & {})` for literal autocomplete.
+  - `RegisteredModule` (`imports`, `exports`, `controllers`) and `KerithApp` (`modules`, `routes`) are now `readonly`.
+  - `MiddlewareResolver.getHandlers` now returns `Array<RequestHandler | ErrorRequestHandler>`.
+  - Removed `modules` and `subModules` from `DomainOptions` (D-19).
 - `DEFAULT_QUALITY_RULES.unusedExports` is now `false` by default until symbol-level reimplementation; `rules.circularDependency` is now also honoured during runtime validation (`step-07-validations.ts`).
 - `SUBMODULE_DIRECT_SIBLING` now emits a warning in both runtime (`normal`/`strict`) and `kerith check`.
 

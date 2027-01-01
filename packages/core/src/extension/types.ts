@@ -1,3 +1,4 @@
+import type { RequestHandler, ErrorRequestHandler } from 'express';
 import type { ControllerEntry } from '../types/index.js';
 
 export interface AliasProvider {
@@ -26,7 +27,7 @@ export interface MiddlewareResolver {
    * mounted controller. A resolver that builds a new closure per call will
    * be mounted once per controller instead of once total.
    */
-  getHandlers(controller: ControllerEntry): unknown[];
+  getHandlers(controller: ControllerEntry): Array<RequestHandler | ErrorRequestHandler>;
 }
 
 export interface ScheduleProvider {

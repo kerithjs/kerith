@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { loadNitsRegistry, saveNitsRegistry, initNitsRegistry, inferProjectName } from '../../src/nits/nits-store.js';
 import { NITS_REGISTRY_VERSION } from '../../src/nits/constants.js';
+import * as pinoModule from '../../src/core/pino-instance.js';
 import fs from 'node:fs';
 
 vi.mock('node:fs', () => ({
@@ -410,12 +411,13 @@ describe('T-01: loadNitsRegistry — type-level field validation', () => {
     vi.mocked(fs.promises.readFile).mockResolvedValue(
       seedRegistry(makeRecord({ identifiers: null }))
     );
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
     const result = await loadNitsRegistry('/mock/project');
 
     expect(result).toBeNull();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/identifiers/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/identifiers/));
   });
 
   it('T-01b: returns null when status is not in NitsStatus enum (strict enum guard added)', async () => {
@@ -425,12 +427,13 @@ describe('T-01: loadNitsRegistry — type-level field validation', () => {
     vi.mocked(fs.promises.readFile).mockResolvedValue(
       seedRegistry(makeRecord({ status: 'zombie' }))
     );
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
     const result = await loadNitsRegistry('/mock/project');
 
     expect(result).toBeNull();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/zombie/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/zombie/));
   });
 
   it('T-01c: identifiers:[123, 456] still accepted — Array.isArray passes, no element-type guard', async () => {
@@ -483,13 +486,14 @@ describe('§1.2 [BLOCKER]: loadNitsRegistry — strict type validation', () => {
     // The warning must identify both the field name and the module record ID.
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.promises.readFile).mockResolvedValue(seed({ identifiers: null }));
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
     const result = await loadNitsRegistry('/mock/project');
 
     expect(result).toBeNull();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/identifiers/));
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/mod_a1b2c3d4/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/identifiers/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/mod_a1b2c3d4/));
   });
 
   it('[BLOCKER] §1.2-2: returns null + warning when status is outside the NitsStatus enum', async () => {
@@ -497,13 +501,14 @@ describe('§1.2 [BLOCKER]: loadNitsRegistry — strict type validation', () => {
     // Accepting unknown status values would allow reconcile() to operate on undefined state.
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.promises.readFile).mockResolvedValue(seed({ status: 'zombie' }));
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
     const result = await loadNitsRegistry('/mock/project');
 
     expect(result).toBeNull();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/zombie/));
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/mod_a1b2c3d4/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/zombie/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/mod_a1b2c3d4/));
   });
 
   it('§1.2-3: all valid NitsStatus values are accepted (regression guard for VALID_NITS_STATUSES)', async () => {
@@ -523,12 +528,13 @@ describe('§1.2 [BLOCKER]: loadNitsRegistry — strict type validation', () => {
     vi.mocked(fs.promises.readFile).mockResolvedValue(
       seed({ identifiers: { 0: 'UserService' } })
     );
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    vi.spyOn(pinoModule, 'getPinoInstance').mockReturnValue({ warn: warnSpy } as any);
 
     const result = await loadNitsRegistry('/mock/project');
 
     expect(result).toBeNull();
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/identifiers/));
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ module: 'nits' }), expect.stringMatching(/identifiers/));
   });
 });
-
+

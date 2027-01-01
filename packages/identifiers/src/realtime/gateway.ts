@@ -1,5 +1,5 @@
 // src/realtime/gateway.ts
-import { getFileCallerInfo } from '@kerith/core';
+import { getFileCallerInfo } from '@kerith/core/internal';
 import { registerBindingPlugin } from '../channels/index.js';
 
 export interface GatewayOptions {
